@@ -264,6 +264,9 @@ def _pieces(i0, dim, B, nb):  # noqa: N803 -- B the block size
     a = i0 // B
     nk = (i0 + dim - 1) // B - a + 1
     tot = np.prod(nk, -1)
+    if np.all(tot == 1):  # each range in one block already (``_near``'s pieces): the same pieces, without the cut
+        org = a * B
+        return np.arange(len(i0)), (a[:, 0] * nb[1] + a[:, 1]) * nb[2] + a[:, 2], org, i0 - org, dim
     rep = np.repeat(np.arange(len(i0)), tot)
     q = np.arange(int(tot.sum())) - np.repeat(np.cumsum(tot) - tot, tot)
     nr = nk[rep]
