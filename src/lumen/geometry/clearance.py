@@ -100,7 +100,7 @@ def _leaf_eval(L, g, xl):  # noqa: N803 -- L the leaf tables
 
     y0 = xl - L["O"][g][:, None, :]
     dp = jnp.abs(jnp.einsum("kni,kpi->knp", y0, L["PN"][g]) - L["PH"][g][:, None, :]) / L["PNn"][g][:, None, :]
-    cv = jnp.min(jnp.where(L["PM"][g][:, None, :], dp, jnp.inf), -1)
+    cv = jnp.min(jnp.where(L["PM"][g][:, None, :], dp, jnp.inf), -1, initial=jnp.inf)  # (no planes: inf)
     bl, bh = L["BL"][g][:, None, :], L["BH"][g][:, None, :]
     out = jnp.maximum(jnp.maximum(bl - xl, xl - bh), 0.0)
     dout = jnp.sqrt(jnp.sum(out * out, -1))
@@ -121,7 +121,24 @@ def _leaf_eval(L, g, xl):  # noqa: N803 -- L the leaf tables
     return jnp.where((L["TYP"][g] == 2)[:, None], jnp.minimum(cv, tor), cv)
 
 
-EVALS = 1 << 27  # bytes of leaf planes per device call: memory per call only, the result does not depend on it
+EVALS = 1 << 27  # bytes of leaves and planes per device call: memory per call only, the result does not depend on it
+
+
+def _planes(L, l0, nl):  # noqa: N803 -- L the leaf tables
+    """Return per kind (first plane, planes, the most planes of a leaf, whether pass B takes its planes flat) and the
+    plane table (each row a plane of a leaf, its leaf's origin; the leaf tables' own values), the planes of a kind's
+    leaves l0[k] .. l0[k] + nl[k] - 1 consecutive. Flat where that is under half the slots of the leaves padded to
+    the most planes (speed only: either way the same terms).
+    """  # noqa: D205
+    npl = L["PM"].sum(1)
+    pk = np.array([max(1, int(npl[a : a + b].max(initial=1))) for a, b in zip(l0, nl, strict=True)], np.int64)
+    g, j = np.nonzero(L["PM"])  # by leaf, then plane: a leaf's planes, then the next leaf's
+    first = np.concatenate([[0], np.cumsum(npl)]).astype(np.int64)
+    q0, nq = first[l0], first[l0 + nl] - first[l0]
+    Q = dict(O=L["O"][g], PN=L["PN"][g, j], PH=L["PH"][g, j], PNn=L["PNn"][g, j])
+    if not len(g):  # no plane anywhere: one row no slot reads
+        Q = dict(O=np.zeros((1, 3)), PN=np.zeros((1, 3)), PH=np.zeros(1), PNn=np.ones(1))
+    return q0, nq, pk, 2 * (nl + nq) < nl * pk, Q
 
 
 @functools.cache
@@ -158,8 +175,8 @@ def _kernels():
         ok = m[:, 0, :, None, None] & m[:, 1, None, :, None] & m[:, 2, None, None, :] & (dd > 0)
         return out.at[f].min(jnp.where(ok, dd, jnp.inf), mode="drop")
 
-    @functools.partial(jax.jit, static_argnums=(1, 2, 3))
-    def inner(out, E, NL, P, e0, start, i0, dim, vol, mesh, lo, h, n, R, t, kind, l0, nl, L, VLO, VHI):  # noqa: N803, PLR0913 -- pass B
+    @functools.partial(jax.jit, static_argnums=(1, 2, 3, 4))
+    def inner(out, E, NL, P, F, e0, start, i0, dim, vol, mesh, lo, h, n, R, t, kind, l0, nl, q0, nq, L, Q, VLO, VHI):  # noqa: N803, PLR0913 -- pass B
         k, ok, x, flat = nodes(e0, E, start, i0, dim, lo, h, n)
         v = vol[k]
         o = jnp.maximum(jnp.maximum(VLO[v] - x, x - VHI[v]), 0.0)
@@ -167,10 +184,21 @@ def _kernels():
         xl = jnp.einsum("ei,eij->ej", x - t[v], R[v])  # R^T (x - t): the volume's frame
         kv = kind[v]
         slot = jnp.arange(NL)
-        L = dict(L, PN=L["PN"][:, :P], PH=L["PH"][:, :P], PM=L["PM"][:, :P], PNn=L["PNn"][:, :P])  # the chunk's planes
+        Pl = 0 if F else P  # F: the planes flat, below; else P per leaf (the most planes of a leaf of the kind)
+        L = dict(L, PN=L["PN"][:, :Pl], PH=L["PH"][:, :Pl], PM=L["PM"][:, :Pl], PNn=L["PNn"][:, :Pl])
         g = jnp.clip(l0[kv][:, None] + slot[None], 0, L["TYP"].shape[0] - 1)  # (E, NL) the kind's leaves
         cv = _leaf_eval(L, g.reshape(-1), jnp.repeat(xl, NL, 0)[:, None, :])[:, 0].reshape(E, NL)
         cv = jnp.min(jnp.where(slot[None] < nl[kv][:, None], cv, jnp.inf), -1)
+        if not F:
+            return out.at[jnp.where(ok, flat, out.shape[0])].min(jnp.where(mesh[k], 0.0, cv), mode="drop")
+        # the kind's leaves' planes, flat (``_planes``: P slots, not NL times the most planes of a leaf), with the
+        # leaf's arithmetic: a node's bound is the minimum of every term of every leaf, in any grouping
+        ps = jnp.arange(P)
+        qq = jnp.clip(q0[kv][:, None] + ps[None], 0, Q["PH"].shape[0] - 1).reshape(-1)  # (E P,) the kind's planes
+        y0 = jnp.repeat(xl, P, 0)[:, None, :] - Q["O"][qq][:, None, :]
+        dp = jnp.abs(jnp.einsum("kni,kpi->knp", y0, Q["PN"][qq][:, None, :]) - Q["PH"][qq][:, None, None])
+        dp = (dp / Q["PNn"][qq][:, None, None])[:, 0, 0].reshape(E, P)
+        cv = jnp.minimum(cv, jnp.min(jnp.where(ps[None] < nq[kv][:, None], dp, jnp.inf), -1, initial=jnp.inf))
         val = jnp.where(mesh[k], 0.0, cv)
         return out.at[jnp.where(ok, flat, out.shape[0])].min(val, mode="drop")
 
@@ -267,6 +295,14 @@ def _pass_a(boxes, U, vol, i0, dim, cap, dev):  # noqa: N803, PLR0913 -- U the b
     return out.reshape(nb * B)[: n[0], : n[1], : n[2]]
 
 
+def _items(dim, seen):
+    """Return the boxes with nodes in their ranges (dims dim), but the volumes the navigator cannot be in (``seen``
+    false: such a volume bounds nothing a photon meets); the meshes' boxes follow the volumes'."""  # noqa: D205, D209
+    cnt = np.prod(dim, -1)
+    cnt[: len(seen)] = np.where(seen, cnt[: len(seen)], 0)
+    return np.flatnonzero(cnt > 0)
+
+
 def bound(nav, lo, h, n, cap):
     """Return the proven clearance (float32, shape n) at the nodes lo + h i, at most ``cap`` (m) before the band.
 
@@ -299,34 +335,33 @@ def bound(nav, lo, h, n, cap):
     seen[navigable(A)] = True
     with enable_x64():
         boxes, inner = _kernels()
-        Ld = {k: jnp.asarray(v) for k, v in _leaf_tables(T).items()}
+        Lh = _leaf_tables(T)
+        Ld = {k: jnp.asarray(v) for k, v in Lh.items()}
+        q0, nq, pk, fk, Qh = _planes(Lh, l0, nl)
+        Qd = {k: jnp.asarray(v) for k, v in Qh.items()}
         out = jnp.full(int(np.prod(n)) + 1, cap)  # the last cell takes the dropped evaluations
         dev = dict(lo=jnp.asarray(lo), h=jnp.asarray(h, jnp.float64), n=jnp.asarray(n), VLO=jnp.asarray(lo_w),
                    VHI=jnp.asarray(hi_w), R=jnp.asarray(R), t=jnp.asarray(tt), kind=jnp.asarray(kind_all),
-                   l0=jnp.asarray(l0), nl=jnp.asarray(nl))  # fmt: skip
-        npl = np.asarray(T["np_"], np.int64)  # per kind: its leaves (NL) and the most planes of one of them (P)
-        pk = np.array([max(1, int(npl[a : a + b].max(initial=1))) for a, b in zip(l0, nl, strict=True)], np.int64)
+                   l0=jnp.asarray(l0), nl=jnp.asarray(nl), q0=jnp.asarray(q0), nq=jnp.asarray(nq))  # fmt: skip
         i0, dim = _ranges(lo_w, hi_w, lo, h, n, 0.0)  # pass B
-        cnt = np.prod(dim, -1)
-        cnt[:nv] = np.where(seen, cnt[:nv], 0)  # a volume the navigator cannot be in bounds nothing it meets
-        items = np.flatnonzero(cnt > 0)
-        key = np.stack([np.where(items < nv, nl[kind_all[items]], 1), np.where(items < nv, pk[kind_all[items]], 1)], -1)
-        groups = [(NL, P, items[g], i0[items[g]], dim[items[g]])  # one group per (leaves, planes)
-                  for NL, P in np.unique(key, axis=0) for g in [np.all(key == (NL, P), -1)]]  # fmt: skip
-        for NL, P, it, gi0, gdim in groups:  # its calls sized to it
+        items = _items(dim, seen)
+        ka, vm = kind_all[items], items < nv
+        F = vm & fk[ka]  # (NL, P, flat): a mesh's (1, 1, padded)
+        key = np.stack([np.where(vm, nl[ka], 1), np.where(F, nq[ka], np.where(vm, pk[ka], 1)), F], -1)
+        for NL, P, Fl in np.unique(key, axis=0):  # one group per key, its calls sized to it
+            sel = np.all(key == (NL, P, Fl), -1)
+            it, gi0, gdim = items[sel], i0[items[sel]], dim[items[sel]]  # its calls sized to it
             start = np.concatenate([[0], np.cumsum(np.prod(gdim, -1))]).astype(np.int64)
             sd, i0d, dimd = jnp.asarray(start), jnp.asarray(gi0), jnp.asarray(gdim)
             vol, mesh = jnp.asarray(it), jnp.asarray(it >= nv)
-            E = 1 << max(10, int(np.log2(EVALS // (32 * int(NL) * int(P)))))
+            E = 1 << max(10, int(np.log2(EVALS // (32 * (int(NL) + int(P) if Fl else int(NL) * int(P))))))
             for e0 in range(0, int(start[-1]), E):
-                out = inner(out, E, int(NL), int(P), e0, sd, i0d, dimd, vol, mesh, dev["lo"], dev["h"], dev["n"],
-                            dev["R"], dev["t"], dev["kind"], dev["l0"], dev["nl"], Ld, dev["VLO"],
-                            dev["VHI"])  # fmt: skip
+                out = inner(out, E, int(NL), int(P), bool(Fl), e0, sd, i0d, dimd, vol, mesh, dev["lo"], dev["h"],
+                            dev["n"], dev["R"], dev["t"], dev["kind"], dev["l0"], dev["nl"], dev["q0"], dev["nq"], Ld,
+                            Qd, dev["VLO"], dev["VHI"])  # fmt: skip
         U = np.asarray(out[:-1]).reshape(tuple(n))
         i0, dim = _ranges(lo_w, hi_w, lo, h, n, cap)  # pass A: the pieces of its ranges that may lower the bound so far
-        cnt = np.prod(dim, -1)
-        cnt[:nv] = np.where(seen, cnt[:nv], 0)
-        items = np.flatnonzero(cnt > 0)
+        items = _items(dim, seen)
         vol, i0, dim = _near(U, items, i0[items], dim[items], lo_w, hi_w, lo, h, n)
         out = _pass_a(boxes, U, vol, i0, dim, cap, dev)
     scale = float(np.max(np.abs(np.concatenate([lo, lo + h * (n - 1)])))) + float(cap)
