@@ -234,6 +234,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Faster
 
+- **A first fast run on a CPU**: building the clearance grid did a search and a one-element update per node-to-box
+  distance, which a CPU runs slowly (up to 5e9 of them); each box is now evaluated densely over the blocks of nodes it
+  reaches, and a CSG kind whose leaves differ widely in plane count is evaluated plane by plane instead of padded to
+  the largest. The same grid bit for bit. With empty caches, on 32 CPU cores, HK takes 310 s (was 4528 s), WCTE
+  490 s (2306 s), SK 130 s (1143 s), SBND 77 s (445 s); on an RTX 2080 Ti, SK 56 s (65 s) and HK 55 s (139 s).
 - **A first fast run of a detector**: the diffusion jump's clearance grid evaluated every volume's box distance at
   every grid node within reach of it (SK: 33k boxes at 16.7M nodes); a box is now evaluated only on the blocks of
   nodes where it may lower the bound the leaf bounds already gave, the same grid bit for bit. The navigator's
