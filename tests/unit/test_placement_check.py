@@ -4,13 +4,14 @@ pass-through reported."""
 
 import numpy as np
 import pytest
-from nav_toys import nav_of, scene_mesh, scene_overlap, scene_split
+from nav_toys import defn, make_scene, mesh_def, nav_of, scene_mesh, scene_overlap, scene_split, tet_tris
 from test_api import RECIPE, _toy
 from test_importer import write
 
 import lumen
 from lumen.build import lowering, placements
-from lumen.geometry import scene
+from lumen.compare import ownership
+from lumen.geometry import scene, solids
 
 
 def test_check_finds_overlap_and_protrusion(toys):
@@ -64,6 +65,24 @@ def test_check_meshes_reports_a_pass_through(toys):
     m = placements.check_meshes(nav, n_pts=64)
     assert any(nav.defs[v] == "box" for (_, v) in m["pairs"]), m
     assert placements.check_meshes(toys("nest")[1])["n_points"] == 0
+
+
+def test_check_meshes_passes_a_mesh_inside_an_ancestor():
+    """a mesh in a daughter not proved inside its mother: the mother is one of the daughter's candidates and holds
+    the mesh's points, as it should (the mesh lies in it); no pass-through is reported, and the ownership export finds
+    no overlap the navigator does not link"""
+    sc = make_scene({
+        "world": defn("world", solids.g4_box(2.0, 2.0, 2.0), 1, [("m", np.eye(3), (0, 0, 0))]),
+        "m": defn("m", solids.g4_box(0.4, 0.4, 0.4), 2, [("p", np.eye(3), (0.15, 0, 0))]),  # p reaches out of m
+        "p": defn("p", solids.g4_box(0.2, 0.2, 0.2), 3, [("tet", np.eye(3), (-0.06, 0, 0))]),  # the mesh in m too
+        "tet": mesh_def("tet", 0.3 * tet_tris(), 6),
+    })  # fmt: skip
+    nav = nav_of(sc)
+    assert [(nav.defs[v], nav.defs[a]) for v, a in nav.clipped] == [("p", "m")], nav.clipped
+    m = placements.check_meshes(nav, n_pts=64)
+    assert not m["pairs"] and not m["protrude"], m
+    pairs, prot = ownership.found(nav)
+    assert not pairs and {nav.defs[u] for u in prot} == {"p"}, (pairs, prot)
 
 
 def test_convert_records_the_placement_check_and_warns_on_an_overlap(tmp_path, recwarn):

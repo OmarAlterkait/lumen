@@ -120,6 +120,13 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
+  placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
+  mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that
+  ancestor among its candidates: it holds the whole mesh, as it should. The pair (ancestor, mesh) has no link in the
+  navigator, so `lumen.compare.ownership.export`, and with it the ANNIE geometry check, raised "the placement check
+  finds overlaps the navigator does not link". An ancestor is no longer counted; the conversion report's mesh line
+  drops the pair. Transport is unchanged.
 - **A fit no longer refuses data a cell of the model cannot produce.** A cell with no light in either run and counts
   in the data has no Poisson likelihood; `lumen.tools.fit` and `descend` raised "the data are impossible at the start
   values" and stopped. The Newton step, the information and the covariance always left such a cell out (its 1 / mu is
