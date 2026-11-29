@@ -285,6 +285,63 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
         api._memory(lay, False, 100, "auto")
 
 
+def test_a_readout_launch_the_device_cannot_place_runs_as_its_halves(converted, monkeypatch):
+    """A readout launch whose buffers the device cannot give in one piece (``lumen.run.placeable``: the free bytes
+    ``plan`` counted are not one piece) runs as its halves (``fill.halve``), down to one sensor apart from the
+    arrivals: the same run, bit for bit; a later run plans its blocks within the larger half (``api._UNPLACED``), so
+    the device is not asked for the refused piece again. A launch of one sensor or of the arrivals alone runs as
+    planned."""
+    import jax
+
+    from lumen import api, sources
+    from lumen import run as runner
+    from lumen.readout import fill
+
+    b = fill.Block(((0, 5), None, (2, 3)), True)
+    for halves in (fill.halve(b), fill.halve(fill.halve(b)[0]), fill.halve(fill.Block(((2, 3),), True))):
+        assert len(halves) == 2 and [h.arrivals for h in halves] == [halves[0].arrivals, False]
+    assert fill.halve(b) == (fill.Block(((0, 5), None, None), True), fill.Block((None, None, (2, 3)), False))
+    assert fill.halve(fill.Block(((0, 5),), False)) == (fill.Block(((0, 2),), False), fill.Block(((2, 5),), False))
+    assert fill.halve(fill.Block(((2, 3),), True)) == (fill.Block((None,), True), fill.Block(((2, 3),), False))
+    assert fill.halve(fill.Block(((2, 3),), False)) == () == fill.halve(fill.Block((None,), True))
+    assert runner.placeable(1e30, "cpu")  # the host: no pool of JAX's
+
+    det = lumen.load(converted)
+    src = sources.Point(INSIDE, n_photons=1e3, lam=400.0)
+    want = lumen.simulate(det, src, samples=256, seed=4, backend="xla")
+    r = tuple(x.layout for x in api._layouts(det, None))
+    n_all = r[0].n_sensors if r[0].index is None else len(r[0].index)
+    small = runner.readout_bytes(max(fill.sensor_cells(r[0]), len(fill.ARRIVALS) * n_all), False, "xla")
+    rebuild, asked, ran = runner.rebuild, [], []
+
+    def launched(readout, *a, **k):
+        ran.append(runner.readout_bytes(sum(c for c, _ in readout.outputs().values()), False, "xla"))
+        return rebuild(readout, *a, **k)
+
+    def placeable(nbytes, backend):  # the device gives no buffer past one sensor's launch or the arrivals'
+        asked.append(nbytes)
+        return nbytes <= small
+
+    monkeypatch.setattr(runner, "rebuild", launched)
+    monkeypatch.setattr(runner, "placeable", placeable)
+    monkeypatch.setattr(api, "_UNPLACED", type(api._UNPLACED)())
+    got = lumen.simulate(det, src, samples=256, seed=4, backend="xla")
+    assert max(asked) > small and max(ran) <= small and len(ran) >= 2  # asked, then run in pieces
+    assert list(api._UNPLACED[det.parts].values()) == [max(ran)]  # the larger half
+    asked[:] = []
+    lumen.simulate(det, src, samples=256, seed=4, backend="xla")
+    assert asked and max(asked) <= small  # planned within it: not asked for the refused piece again
+    for k in ("arrivals", "arrivals_error", "mean_arrival_time"):
+        assert np.array_equal(np.asarray(getattr(got, k)), np.asarray(getattr(want, k))), k
+    for name, h in (want.groups or {}).items():
+        for x, y in zip(jax.tree_util.tree_leaves(h), jax.tree_util.tree_leaves(got.groups[name]), strict=True):
+            assert np.array_equal(np.asarray(x), np.asarray(y)), name
+    small, ran[:] = 0, []  # not even one sensor fits: each piece runs as planned
+    api._UNPLACED.clear()
+    again = lumen.simulate(det, src, samples=256, seed=4, backend="xla")
+    assert np.array_equal(np.asarray(again.arrivals), np.asarray(want.arrivals)) and len(ran) >= 2
+
+
 def test_record_counts_and_readout_cells_never_wrap_int32():
     """tallymap's record counts are int32: a count past the slots, a drop and a wrapped (negative) count are each an
     overflow, and past MAX_RECORDS no launch holds it (review7 F2 #2). The readout's launches keep every output's
