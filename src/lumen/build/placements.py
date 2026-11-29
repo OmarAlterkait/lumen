@@ -245,8 +245,8 @@ def _mesh_one(nav, P, seed, kmax):  # noqa: N803 -- P the probe arrays
         mv = P["cmoth"][c]
         out_m = (mv < n) & ~nav.holds_point(jnp.minimum(mv, n - 1), p)
 
-        def visit(i, a):
-            hit_ = (i < n) & nav.holds_point(jnp.minimum(i, n - 1), p)
+        def visit(i, a):  # an ancestor of the mother (a candidate it is not proved inside) holds the mesh: no overlap
+            hit_ = (i < n) & ~nav.is_ancestor(i, mv) & nav.holds_point(jnp.minimum(i, n - 1), p)
             slot = jnp.argmax(a < 0)
             return jnp.where(hit_ & (a[slot] < 0), a.at[slot].set(i), a)
 
@@ -260,8 +260,9 @@ def check_meshes(nav, n_pts=MESH_POINTS, seed=0, kmax=K_MAX, backend=None):
     """Return the mesh check: n_pts points on each triangle chunk (a random triangle, a random barycentric point).
 
     A daughter of the mesh's mother holding one: the mesh passes through that volume (Geant4 does not see it from
-    inside); the mother not holding one: the mesh protrudes. Returns dict(pairs {(mesh, volume): points}, protrude
-    {mesh: points}, n_points).
+    inside); the mother not holding one: the mesh protrudes. An ancestor of the mother among its candidates (one it is
+    not proved inside) holding one is no pass-through: the mesh lies in it. Returns dict(pairs {(mesh, volume):
+    points}, protrude {mesh: points}, n_points).
     """
     if not nav.n_mesh:
         return dict(pairs={}, protrude={}, n_points=0)
