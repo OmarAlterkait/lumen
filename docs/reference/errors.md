@@ -194,7 +194,7 @@ its values there bound it at every wavelength.
 |---|---|---|
 | `no calibration <name> in <directories>` | `FileNotFoundError` | save it in a directory on `LUMEN_DETECTORS`, or check the name |
 | `calibration <path> exists: choose a new name` | `FileExistsError` | calibrations are never overwritten |
-| `calibration <name>: unknown keys <keys>` | `KeyError` | the calibration was made for another detector, or for a key it does not have |
+| `calibration <name>: '<key>' is not a parameter of this detector. Did you mean [<keys>]? (<n> unknown keys; ...)` | `UnknownParamKey` | the calibration was made for another detector, or for a response's key the detector was loaded without (`lumen.load(..., responses=)`) |
 
 ### Sensor value sets (`SensorValuesError`)
 
@@ -329,7 +329,7 @@ that converted cleanly. If you see one, open an issue with the GDML, the recipe 
 Four have a user-side fix:
 
 - `BoundaryError: <pre> -> <post>: type <surface type> (<reason>) would put the photon into the opaque medium
-  <medium>`: a surface of a registered surface model (no Geant4 reading says what happens there) transmits into a
+  <medium>`: a surface entry with no Geant4 reading for its far side (none says what happens there) transmits into a
   material without RINDEX. Give the material a RINDEX, or bind a surface Geant4 reads (lumen follows Geant4's rule for
   its type and finish).
 - `navigator: tessellated volume <name> is a sensor: a mesh reports its first hit only; select a volume of a CSG
