@@ -23,8 +23,11 @@ from dataclasses import KW_ONLY, dataclass, field
 
 import numpy as np
 
-SCHEMA = "lumen-detector/7"  # the one version of a detector directory and its sensor sets: a file of another version
-# is refused (convert the detector again)
+SCHEMA = "lumen-detector/7"  # the version of a detector directory (detector.json): a file of another version is
+# refused (convert the detector again)
+SENSORS_SCHEMA = "lumen-detector/6"  # the sensor set's own format (sensors.json), unchanged since lumen-detector/6:
+# its string is kept, so a detector whose content did not change keeps its content digest (which covers the sensor
+# set's files) and its calibrations
 
 
 @dataclass(frozen=True)

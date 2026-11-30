@@ -28,7 +28,7 @@ from pathlib import Path
 
 from lumen.format import atomic
 from lumen.format.io import FormatError, check_format, dumps
-from lumen.format.schema import SCHEMA  # the detector directory's one version
+from lumen.format.schema import SENSORS_SCHEMA as SCHEMA  # the sensor set's own format version
 
 RULES = ("border_into", "any_entry")
 COUNTS = ("volume", "entry")  # an any_entry group's setting "count"; the first is the default
