@@ -39,7 +39,8 @@ def toy_detector(gdml, spec, toy=None):
     group = SensorGroup("slab", rule="any_entry", lv=spec["sensor_lv"], settings={"entry_efficiency": 1.0})
     toy = toy or gdml.stem
     recipe = Recipe(toy, spec["world"], groups=(group,))
-    out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{sha256_file(gdml).removeprefix('sha256:')[:16]}.lumen"
+    sha = sha256_file(gdml).removeprefix("sha256:")[:16]  # and the file's name, which the detector file records
+    out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{Path(gdml).stem}-{sha}.lumen"
     return lumen.load(api._convert_once(gdml, recipe, out))  # a cache entry: concurrent runs place it once
 
 
