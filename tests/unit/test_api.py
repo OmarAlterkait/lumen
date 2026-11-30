@@ -85,6 +85,30 @@ def test_params_keys_info_and_precedence(converted):
         p.set("materials/Water/ABSLENGTH", Table(np.array([2.0, 3.0, 4.5]), np.array([1.0, 2.0, 3.0])))
 
 
+def test_a_source_parameter_without_a_default_is_set_and_required_by_simulate(converted):
+    """Its key had no spec once merged, so ``set`` refused it as unknown and no run could give it."""
+    import jax
+    from test_extend import _led
+
+    det = lumen.load(converted)
+    led = _led(m_default=None)
+    p = led.parameters(det.params())
+    assert "source/led/m" not in p and p.info("source/led/m").default is None
+    with pytest.raises(KeyError, match="declared without a default and not set"):
+        p["source/led/m"]
+    with pytest.raises(KeyError, match=r"source/led/m is declared without a default and not set: set it with led"):
+        lumen.simulate(det, led, p, samples=256, seed=0, backend="xla")
+    q = p.set("source/led/m", 4.0)
+    assert q["source/led/m"] == 4.0 and q.explain("source/led/m") == "user"
+    with pytest.raises(ValueError, match="outside"):
+        p.set("source/led/m", 60.0)
+    with pytest.raises(ValueError, match="shape"):
+        p.set("source/led/m", (1.0, 2.0))
+    got, want = led.values(q), _led(4.0).values(None)  # what a run reads: the set value as the default would be
+    assert all(np.array_equal(np.asarray(got[k]), np.asarray(want[k])) for k in ("x", "m"))
+    jax.jit(lambda m: led.check(q.set("source/led/m", m)) or 0.0)(4.0)  # traced: no default to draw the check at
+
+
 def test_a_value_set_again_keeps_the_treedef(converted):
     """The layers ride along a Params' flatten without being part of its treedef: a value set again (another layer)
     retraces nothing; the keys and declarations are the treedef."""

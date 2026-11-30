@@ -721,6 +721,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `optics model <name>: two models of one name` | `ValueError` | `lumen.models` |
 | `(a message built at run time)` | `UnknownParamKey` | `lumen.params` |
 | `(a message built at run time)` | `ValueError` | `lumen.params` |
+| `<key> is declared without a default and not set: set it (Params.set)` | `KeyError` | `lumen.params` |
 | `<key>: shape <shape> expected, got <shape>` | `ValueError` | `lumen.params` |
 | `<prefix><name>: declare a lumen.Param, not <__name__>` | `TypeError` | `lumen.params` |
 | `Param: default <default> has shape <shape>, declared <shape>` | `ValueError` | `lumen.params` |
@@ -729,7 +730,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `lumen.response: parameter <k> must be a lumen.Param that does not move the light` | `TypeError` | `lumen.readout.custom` |
 | `lumen.response: parameter name <k> (no '/')` | `ValueError` | `lumen.readout.custom` |
 | `response <name> reads group <group>, the histograms are <group>'s` | `ValueError` | `lumen.readout.custom` |
-| `response <name>: <prefix> has no default; set it in the params` | `KeyError` | `lumen.readout.custom` |
+| `response <name>: <prefix> is declared without a default and not set: set it with <name>.parameters(params).set(<prefix>, value)` | `KeyError` | `lumen.readout.custom` |
 | `readout: expected lumen.readout.Histograms (or a light of one modelled group), got <light>` | `TypeError` | `lumen.readout.detection` |
 | `readout: sensor group <group> has no sensor model: give the group a value set (SensorGroup.values)` | `ValueError` | `lumen.readout.detection` |
 | `readout: the light holds the histograms of the sensor groups <groups>: give light.group(name)` | `TypeError` | `lumen.readout.detection` |
@@ -829,7 +830,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `concat: no photons` | `ValueError` | `lumen.sources.function` |
 | `lumen.source: name <n> (no '/')` | `ValueError` | `lumen.sources.function` |
 | `lumen.source: parameter <k> must be a lumen.Param` | `TypeError` | `lumen.sources.function` |
-| `source <name>: <prefix> has no default; set it in the params` | `KeyError` | `lumen.sources.function` |
+| `source <name>: <prefix> is declared without a default and not set: set it with <name>.parameters(params).set(<prefix>, value)` | `KeyError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> has shape <shape> <dtype>, expected <shape> <k> (n = <n>)` | `SourceError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> is not finite at the defaults` | `SourceError` | `lumen.sources.function` |
 | `source <name>: directions are not unit vectors (\|d\| up to <max>)` | `SourceError` | `lumen.sources.function` |

@@ -55,7 +55,10 @@ class Response:
         for k, decl in self.declared:
             x = p[self.prefix + k] if self.prefix + k in p else decl.value()
             if x is None:
-                raise KeyError(f"response {self.name!r}: {self.prefix + k} has no default; set it in the params")
+                raise KeyError(
+                    f"response {self.name!r}: {self.prefix + k} is declared without a default and not set: "
+                    f"set it with {self.name}.parameters(params).set({self.prefix + k!r}, value)"
+                )
             v[k] = x
         return v
 
