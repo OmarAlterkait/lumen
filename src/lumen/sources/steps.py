@@ -9,8 +9,8 @@ A step's light counts over ``step_length`` when given (Geant4's G4Step::GetStepL
 photon number and the Birks dE/dx use it), else over the chord; its photons are emitted along the chord. A photon
 draws step i with probability p_i proportional to a fixed reference light e_i (Cherenkov L q^2 (1 - 1 / (beta
 n_max)^2)_+, scintillation the visible energy) and is one photon of that step as the segment sources emit it, weighted
-by 1 / (samples p_i). A ``label`` per step (int, (n,)) is the label of the photons drawn from it (one label: all of
-them).
+by 1 / (samples p_i); Cherenkov keeps a defensive share for the moving steps dark at the reference. A ``label`` per
+step (int, (n,)) is the label of the photons drawn from it (one label: all of them).
 
 Cherenkov: a step's speed is the mean of its ends (G4Cerenkov's). Its photons are placed as G4Cerenkov 10.7.4 places
 them (PostStepDoIt): at a fraction f of the step drawn from the density linear between the photon numbers at the pre-
@@ -31,6 +31,7 @@ from lumen._core import rng
 from lumen._core.safe import safe_div
 from lumen.params import Param
 from lumen.record import Photons
+from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.sources import scintillation as sc
 from lumen.sources._base import F32, INF, POSITION, TIME, Source, lit, photon_uniforms
 from lumen.sources.cherenkov import LAYOUT, CherenkovSegment, along_step, bounds, cone, photons_per_length
@@ -103,14 +104,27 @@ class CherenkovSteps(Source):
         beta, n_max = 0.5 * (r["beta_start"] + r["beta_end"]), jnp.max(r[self.reads()[0]].value)
         return path * r["charge"] ** 2 * jnp.maximum(1.0 - 1.0 / (beta * beta * n_max * n_max), 0.0)
 
+    def _proposal(self, r):
+        """Return the step choice's shares at the reference ``r``: its light (``_reference_light``) under the one
+        defensive mixture (``lumen.rules.choices.DEFENSIVE_SHARE`` e): e of the draws over the moving steps the
+        reference leaves dark (below threshold at its n_max), by L q^2, since a live RINDEX can light them; the light
+        itself where there are none (e is not paid), as ``lumen.media.spectra.covered`` covers a spectrum."""  # noqa: D205, D209
+        e = self._reference_light(r)
+        beta = 0.5 * (sg(r["beta_start"]) + sg(r["beta_end"]))
+        g = jnp.where((beta > 0.0) & (e <= 0.0), _paths(sg(r))[1] * sg(r["charge"]) ** 2, 0.0)
+        G = jnp.sum(g)
+        mixed = (1.0 - DEFENSIVE_SHARE) * safe_div(e, jnp.sum(e)) + DEFENSIVE_SHARE * safe_div(g, G)
+        return jnp.where(G > 0.0, mixed, e)
+
     def draw(self, v, ref, key, n, first_id, samples):
-        """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``."""
+        """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``,
+        with a defensive share (``_proposal``)."""  # noqa: D205, D209
         a, b, t0, q = v["start"], v["end"], v["t_start"], v["charge"]
         length, path = _paths(v)
         beta = 0.5 * (v["beta_start"] + v["beta_end"])
         lay = rng.Layout(step=1, **dict(LAYOUT.sizes))
         rand = lay.split(photon_uniforms(key, lay.n, n, first_id))
-        i, scale = _steps(self._reference_light(ref), rand["step"][:, 0], samples)
+        i, scale = _steps(self._proposal(ref), rand["step"][:, 0], samples)
         index = v[self.reads()[0]]
         axis = (b - a) / jnp.where(length > 0.0, length, 1.0)[:, None]
         tab = (index.energy, index.value)
