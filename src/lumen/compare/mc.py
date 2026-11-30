@@ -199,7 +199,7 @@ CACHES = ("LUMEN_CACHE", "TALLYMAP_CACHE", "TALLYMAP_CUDA_CACHE", "JAX_COMPILATI
 def _isolated(path=(), cache=None) -> dict:
     from lumen import _env
 
-    return _env.child_environment(path, CACHES, cache)
+    return _env.child_environment(list(path), CACHES, cache)
 
 
 def _run(cmd, env=None):
@@ -256,10 +256,11 @@ def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, d
     for e in entries:
         name = e["name"]
         ph = out / f"{name}_photons.npz"
-        rc, msg = _run([*here, "photons", package, e.get("sources", name), str(ph), str(n), "0"])
+        rc, msg = _run([*here, "photons", package, e.get("sources", name), str(ph), str(n), "0"],
+                       _env.child_environment())  # fmt: skip
         if rc:
             raise RuntimeError(f"gate: the photons of {name} (working tree): {msg}")
-        sides = (("base", there, base_envv), ("work", here, None))
+        sides = (("base", there, base_envv), ("work", here, _env.child_environment()))
         recs = _records(package, e, ph, out, sides, k, n, data, log, failed)
         if len(recs) < 2:
             same_all = False

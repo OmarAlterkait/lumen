@@ -136,6 +136,14 @@ def package_references(packages) -> list:
 
 
 def _gate(argv) -> int:
+    import os
+
+    from lumen import _env
+
+    if not _env.gate_parent():  # the coordinator holds no device: it runs again on the CPU, in place of this process
+        os.execve(
+            sys.executable, [sys.executable, "-m", "lumen.compare", "gate", *argv], _env.gate_parent_environment()
+        )
     g = argparse.ArgumentParser(prog="python -m lumen.compare gate", description=mc.__doc__.splitlines()[0])
     g.add_argument("names", nargs="*", help="the package's mc entries (default: all)")
     g.add_argument("--package", required=True, help="the detector package (its REFERENCES and DETECTORS)")

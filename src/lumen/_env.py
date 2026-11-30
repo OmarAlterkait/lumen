@@ -15,8 +15,10 @@ What it reads, and the function that reads it:
 - the process's memory limit (``host_memory``): its cgroup's, else the RAM; what it leaves now (``host_available``):
   a CPU run's memory.
 - ``LUMEN_GATE_ENVS`` (``gate_envs``): where the MC gate installs a base ref's environment; unset, ``gate`` under the
-  cache root. ``child_environment`` gives a child process this environment less what would leak packages or caches
-  into it (the gate's base side).
+  cache root. The gate's coordinating process runs JAX on the CPU (``gate_parent``, ``gate_parent_environment``: it
+  re-executes itself with ``JAX_PLATFORMS=cpu``, keeping the caller's value in ``LUMEN_GATE_PLATFORMS``), so the device
+  is the sides' alone; ``child_environment`` gives a side the caller's platforms back, and, for the base side, this
+  environment less what would leak packages or caches into it.
 - ``TALLYMAP_CACHE`` (``tallymap_cache``): tallymap's kernel cache (CUDA and CPU kernels); unset,
   ``<cache root>/tallymap`` (set here for tallymap).
 
@@ -134,10 +136,32 @@ def gate_envs() -> Path:
     return Path(value) if value else cache_dir() / "gate"
 
 
-def child_environment(path=(), caches=(), cache=None) -> dict:
-    """Return this process's environment for a child that imports only its own packages: no PYTHONPATH, PYTHONHOME,
-    VIRTUAL_ENV or user site from here; ``path`` as its PYTHONPATH; each of ``caches`` under ``cache`` (its own)."""  # noqa: D205, D209
-    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
+GATE_PLATFORMS = "LUMEN_GATE_PLATFORMS"  # the caller's JAX_PLATFORMS while the gate's coordinator runs on the CPU
+
+
+def gate_parent() -> bool:
+    """Return whether this process is the MC gate's coordinator, re-run on the CPU (``gate_parent_environment``)."""
+    return GATE_PLATFORMS in os.environ
+
+
+def gate_parent_environment() -> dict:
+    """Return the environment the gate's coordinator re-executes in: JAX on the CPU, the caller's platforms kept."""
+    return dict(os.environ, JAX_PLATFORMS="cpu", **{GATE_PLATFORMS: os.environ.get("JAX_PLATFORMS", "")})
+
+
+def child_environment(path=None, caches=(), cache=None) -> dict:
+    """Return the environment of a gate side: the caller's JAX platforms back (``gate_parent_environment``); with
+    ``path`` (the base side) one that imports only its own packages: no PYTHONPATH, PYTHONHOME, VIRTUAL_ENV or user
+    site from here, ``path`` as its PYTHONPATH, each of ``caches`` under ``cache`` (its own)."""  # noqa: D205, D209
+    env = dict(os.environ)
+    platforms = env.pop(GATE_PLATFORMS, None)
+    if platforms is not None:
+        env.pop("JAX_PLATFORMS", None)
+        if platforms:
+            env["JAX_PLATFORMS"] = platforms
+    if path is None:
+        return env
+    env = {k: v for k, v in env.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
     env["PYTHONNOUSERSITE"] = "1"
     if path:
         env["PYTHONPATH"] = os.pathsep.join(str(x) for x in path)
