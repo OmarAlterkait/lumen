@@ -143,7 +143,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   reported with its detected weight as the sample size). On the 0.2.2 records' detectors every entry gated on Geant4
   passes both. IWCD, gated on WCSim, fails the shape test on one source: WCSim (Geant4 10.3.3) carries light 0.18 % faster
   than Geant4 10.7.4 in WCTE's water and 0.04 % in SK's (its times a uniform scale of g4ref's on the same sources), a
-  reference difference, not lumen's. `photons.detected` returns the total's second moment ("total_Q2").
+  reference difference, not lumen's. `photons.detected` returns the total's second moment ("total_Q2"). A
+  comparison's summary (`charge.compare_band`, `event.compare(...)["summary"]`) holds the times as "mean_time" (its
+  `dt`, `dt_err`, `z`, `passed`) and "times" (the means, widths and KS); its top-level `dt`, `dt_err`, `ks_d` and `ks_p`
+  are gone.
 
 - **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
   device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
