@@ -54,9 +54,12 @@ def moment_error(q2, s, n: int):
     distributed (a source drawing its rows at random). Rows that are fixed (``FromArrays``) are independent but not
     identically distributed: the estimate then includes the spread between the rows, the error of a run of rows drawn
     like them, and is larger than the spread over seeds of the same rows. It has no derivative (``stop_gradient``).
+    Below 2 photons there is no spread to estimate it from: NaN.
     """
-    n = float(max(int(n), 2))
     q2, s = jax.lax.stop_gradient(q2), jax.lax.stop_gradient(s)
+    if int(n) < 2:
+        return jnp.full(jnp.broadcast_shapes(jnp.shape(q2), jnp.shape(s)), jnp.nan, jnp.result_type(q2, s))
+    n = float(int(n))
     return jnp.sqrt(jnp.maximum(n / (n - 1.0) * (q2 - s * s / n), 0.0))
 
 
