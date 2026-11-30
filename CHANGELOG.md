@@ -291,10 +291,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   event is found: the same candidates in the same order, the same outputs bit for bit (every query of the traced
   states of NEXT-100, SK, WCTE and a tank). Per query on an A100: NEXT-100's gas volume 90 -> 79 ns (float32), SK
   123 -> 113 ns, the tank 4.3 -> 3.4 ns.
-- **The photon loop's registers**: tallymap's kernel kept 168 registers per thread, so 12 warps fit an SM of an A100;
-  lumen now asks tallymap for 8 resident blocks per SM (`lumen.run.MIN_BLOCKS`, tallymap's `min_blocks_per_sm`): 64
-  registers, the rest spilled to local memory, and the outputs the same bit for bit. Per photon on an A100: NEXT-100
-  (float64) -7.5 %, SK -20 %, WCTE -23 %, a tank -11 % (10, 12 and 16 blocks were slower).
+- **The photon loop on tallymap v0.9.0**: its kernel's lanes in a warp take their steps together, and lumen no longer
+  caps the kernel's registers (tallymap ignores the cap now). The same outputs bit for bit (the seven released detectors
+  and NEXT-100, both loops). Per run on an A100, 2^20 photons: MicroBooNE 1.50x faster, ANNIE 1.39x, SBND 1.30x, SK
+  1.23x, WCTE 1.23x, IWCD 1.20x, HK 1.20x; NEXT-100 2.5 % slower.
 - **Relocation after a crossing**: going down into the daughter it had just found holding the ray, the walk tested
   that daughter's solid again, and going up out of a volume it searched that volume's daughters first. Neither is
   done now: the same volumes, the same outputs bit for bit. Per query on an A100: NEXT-100 70 ns (was 82, float64)
@@ -327,7 +327,7 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Pinned
 
-- tallymap v0.8.2 (was v0.8.1).
+- tallymap v0.9.0 (was v0.8.2).
 
 ## 0.2.1 (2026-11-23)
 
