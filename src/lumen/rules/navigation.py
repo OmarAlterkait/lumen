@@ -11,7 +11,8 @@ the float32 resolution of the coordinates, the **band**. The rules, each with th
 - **Tolerance.** One form, ``band(scale) = 8 eps scale + 1e-9 m`` at a coordinate scale (m), and named multiples:
   the query and the CSG evaluator at ``|x| + |t|`` of a crossing, the step's push unit at a point's ``max |x|``
   (``step_band``), the placement check's step in ``K_ON`` bands (``check_step_in``), a zero-length step below
-  ``ZERO_STEP_BANDS``, a WLS box thinner than one band (refused: ``lumen.build.import_rules``).
+  ``ZERO_STEP_BANDS``, a WLS or sensor volume thinner than ``contact`` (its detector float64:
+  ``lumen.build.import_rules.thin_layers``).
 - **Surface identity.** A face within ``K_ON`` bands of the start (perpendicular to it) is the face the photon sits
   on: the direction decides which side it is on (G4Navigator's fEntering / fExiting). A face that close along the ray
   but farther perpendicularly is looked for up to ``GRAZE`` times farther: a ray leaving its face at an angle theta
