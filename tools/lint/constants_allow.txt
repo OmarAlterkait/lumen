@@ -81,6 +81,7 @@ compare/overlaps.py | <module> | 3 | 1 | choice | no stated reason in place
 compare/overlaps.py | lumen_toy | 0.001 | 1 | derivable | m per mm: units.MM
 compare/recipes.py | <module> | 1000 | 1 | choice | photons per Geant4 event of a reference run (g4ref --batch, WCSim /gps/number): the 0.2.x products' batch
 compare/recipes.py | <module> | 100 | 1 | choice | Geant4 events per chunk of a reference run: about 1e5 photons, seconds to a minute per chunk
+compare/recipes.py | <module> | 12 | 1 | choice | hex digits of a reference key in its directory name (48 bits: no collision among a store's few dozen)
 compare/records.py | _tree.git | 30 | 1 | choice | no stated reason in place
 diagnostics.py | <module> | 65536 | 1 | derivable | 2**16: an int32's two halves (derive from the bit width)
 diagnostics.py | last_event | -2 | 1 | structural | a sentinel code (an identity, not a quantity)

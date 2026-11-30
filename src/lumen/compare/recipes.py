@@ -48,6 +48,7 @@ from lumen import _env
 
 EVENT = 1000  # photons per Geant4 event (g4ref --batch, WCSim's /gps/number)
 CHUNK_EVENTS = 100  # Geant4 events per chunk
+KEY_DIGITS = 12  # hexadecimal digits of a reference's key in its directory's name
 CHUNK = re.compile(r"^chunk(\d+)_hits\.npy$")
 
 
@@ -237,13 +238,13 @@ def _body(name: str, extra, inputs: Path) -> dict:
             "tool": tool(r).identity(r)}  # fmt: skip
 
 
-def _digest(body: dict, n: int = 64) -> str:
+def _digest(body: dict, n: int | None = None) -> str:
     return hashlib.sha256(_canon(body).encode()).hexdigest()[:n]
 
 
 def key(name: str, extra=(), inputs: Path | None = None) -> str:
     """Return a recipe's key (see the module docstring)."""
-    return _digest(_body(name, extra, inputs or prepare(name, extra)) | {"toolchain": toolchain()}, 12)
+    return _digest(_body(name, extra, inputs or prepare(name, extra)) | {"toolchain": toolchain()}, KEY_DIGITS)
 
 
 def nchunks(cfg: Path) -> int:
