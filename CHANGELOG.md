@@ -12,8 +12,10 @@ now, and what to do.
   34 of 34, geometry 12 of 12. The g4ref references' hit totals agree with the products' within 0.2 %, and lumen's
   ratios to them move within their errors (largest change 2.4 sigma over 21 entries). WCSim now runs on Geant4 10.7.4
   (it ran on 10.3.3): its hit totals agree within 0.1 %; its times are still 0.2 % short of g4ref's on WCTE (median
-  0.9978), and on Hyper-K's OD sources, whose light is wavelength-shifted, 22 % short (lumen's times there are now 28
-  to 45 ns later than WCSim's, were within 0.4 ns): a reported cross-check, not gated (`hk_od_g4` gates). The overlap
+  0.9978), and on Hyper-K's OD sources 22 % short (lumen's times there are now 28 to 45 ns later than WCSim's, were
+  within 0.4 ns): Geant4 10.7's photon speed after a boundary step, which g4ref corrects and WCSim does not (g4ref
+  with `--no-fix-velocity` gives WCSim's times on that source, median 59.8 ns against 59.7, 1e6 photons; the WLS time
+  profile moves neither). A reported cross-check, not gated (`hk_od_g4` gates). The overlap
   toys now run on each toy's overlap-free export, as the 0.2.0 product's runs did (its archive held the toys' original
   GDMLs).
 - **float32 crosses a layer more than one band thick.** A face more than one band from the photon is now met at its own
