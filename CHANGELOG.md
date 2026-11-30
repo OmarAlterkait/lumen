@@ -186,6 +186,12 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Added
 
+- **Validation of polarisation end to end, Mie scattering at detector scale and the CPU target's reverse mode.** A pile
+  of glass plates at Brewster's angle against the exact transmission with the polarisation carried through ten faces
+  (0.68274; 0.55595 if it were dropped at each); two 10 m Mie cubes (forward/backward Henyey-Greenstein, one
+  water-like), each slab's detected fraction and mean time against Geant4 10.7.4 (`tests/data/g4ref_mie_cube`, made by
+  `tools/g4ref/mie_cube.py`); `jax.grad` on the CPU target against its forward mode.
+
 - **`lumen.tools.toy_counts(model, space, x, *, seed)`**: one Poisson draw of the model's counts at `x`, its mean from
   `TRUTH_SEEDS` runs at the seeds `seed` .. `seed + TRUTH_SEEDS - 1`. This is the recipe `coverage` fits its toys from,
   so toy data never come from a seed the fit itself runs at; `coverage` calls it now, once per toy (each toy's truth is
