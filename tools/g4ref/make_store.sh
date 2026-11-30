@@ -32,11 +32,12 @@ p = json.load(open(sys.argv[1]))
 p.update(tool="g4ref", geant4="10.7.4", image=os.environ["IMAGE"],
          source=os.environ["G4REF_SRC"], physics="G4OpticalPhysics, photons as primaries", run=json.loads(sys.argv[5]))
 sha = sys.argv[3].rsplit("-", 1)[1]
-if sys.argv[4] != "-":  # a run on the overlap-free export: its record, and the run on the original GDML
-    rec = json.load(open(os.path.splitext(p["gdml"])[0] + ".json"))
-    if rec["sha256"] != "sha256:" + p["gdml_sha256"] or not rec["lossless"]:
+record = os.path.splitext(p["gdml"])[0] + ".json"  # python -m lumen.compare export writes it beside the GDML
+if sys.argv[4] != "-" or os.path.exists(record):  # a run on the overlap-free export: its record (and the original's run)
+    rec = json.load(open(record))
+    if rec.get("tool") != "lumen.compare.ownership" or rec["sha256"] != "sha256:" + p["gdml_sha256"] or not rec["lossless"]:
         raise SystemExit(f"{p['gdml']}: not the lossless export its record describes")
-    p["export"] = dict(rec, original=f"{sys.argv[4]}-{sha}")
+    p["export"] = dict(rec, **({"original": f"{sys.argv[4]}-{sha}"} if sys.argv[4] != "-" else {}))
 json.dump(p, open(sys.argv[2], "w"), indent=1)
 EOF
   local cfg

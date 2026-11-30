@@ -102,23 +102,27 @@ def test_a_missing_product_is_fetched_from_its_release_asset_and_checked(tmp_pat
 
 
 def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_reported(tmp_path):
-    """One rule for every detector: g4ref on the export (its producer's ``export`` names the run on the original GDML)
-    gates; g4ref on the original GDML is reported; another simulation gates only where its detector has no export
-    reference (an original-GDML g4ref run alone does not demote it)."""
+    """One rule for every detector: g4ref on the export (its producer's ``export``, naming the run on the original GDML,
+    or none where the export rewrote nothing) gates; g4ref on the original GDML is reported; another simulation gates
+    only where its detector has no export reference (an original-GDML g4ref run alone does not demote it)."""
     g4 = dict(binary=references.REFERENCE_ENGINE)
     products = {"g4-a": dict(files={}, producer=g4), "g4-a-owned": dict(files={}, producer=dict(g4, export=dict(
                 tool="lumen.compare.ownership", sha256="sha256:0", original="g4-a"))),
                 "sim-a": dict(files={}, producer=dict(tool="WCSim")), "g4-b": dict(files={}, producer=g4),
-                "sim-b": dict(files={}, producer=dict(tool="WCSim"))}  # fmt: skip
+                "sim-b": dict(files={}, producer=dict(tool="WCSim")), "sim-c": dict(files={}, producer=dict(tool="WCSim")),
+                "g4-c-owned": dict(files={}, producer=dict(g4, export=dict(tool="lumen.compare.ownership",
+                                                                           sha256="sha256:1")))}  # fmt: skip
     named = (("a_g4", "a", "g4-a-owned"), ("a_g4_original", "a", "g4-a"), ("a", "a", "sim-a"), ("b_g4", "b", "g4-b"),
-             ("b", "b", "sim-b"))  # fmt: skip
+             ("b", "b", "sim-b"), ("c_g4", "c", "g4-c-owned"), ("c", "c", "sim-c"))  # fmt: skip
     entries = [dict(name=n, detector=d, reference=r) for n, d, r in named]
     path = tmp_path / "references.json"
     path.write_text(json.dumps(dict(schema=references.SCHEMA, checks={"charge": entries}, products=products)))
     m = (path,)
     gate = {e["name"]: references.gated("charge", references.spec("charge", e["name"], m), m) for e in entries}
-    assert gate == {"a_g4": True, "a_g4_original": False, "a": False, "b_g4": False, "b": True}
+    assert gate == {"a_g4": True, "a_g4_original": False, "a": False, "b_g4": False, "b": True, "c_g4": True,
+                    "c": False}
     assert references.original("g4-a-owned", m) == "g4-a" and references.original("g4-a", m) is None
+    assert references.original("g4-c-owned", m) is None and references.export("g4-c-owned", m)["sha256"] == "sha256:1"
     assert references.original("sim-a", m) is None
 
 

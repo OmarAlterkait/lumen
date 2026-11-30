@@ -120,6 +120,12 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **Geant4 on an overlap-free export gates without a run on the original GDML.** A g4ref product's producer carries
+  the export's record whenever its GDML is `python -m lumen.compare export`'s output (`tools/g4ref/make_store.sh`);
+  `references.gated` gates on that record (`references.export`), with or without the original run, which an export
+  that rewrote nothing does not need. `tools/g4ref/mc_photons.py` writes an MC-gate photon file (isotropic rows from a
+  gradients entry's sources) and the keys a first record differentiates.
+
 - **The charge check gates the arrival times.** Each source and band gets two timing rows, each at the ratio's level
   (ALPHA over the check's sources and bands) and gated by the same rule as the ratio (Geant4 on the export gates; another simulation gates only where
   there is none): "mean time lumen - reference" (lumen's mean over every arrival, with its Monte Carlo error from its photons'

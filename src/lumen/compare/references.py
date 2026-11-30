@@ -71,20 +71,27 @@ def followed(pid: str, extra=()) -> bool:
     return isinstance(producer, dict) and producer.get("binary") == REFERENCE_ENGINE
 
 
+def export(pid: str, extra=()) -> dict | None:
+    """Return the export record of product ``pid`` when it is the reference engine on the overlap-free export of the
+    detector's geometry (its producer's ``export``: ``lumen.compare.ownership``'s record, the export's sha256), else
+    None."""  # noqa: D205, D209
+    rec = (_entry(pid, extra).get("producer") or {}).get("export") if followed(pid, extra) else None
+    return rec if isinstance(rec, dict) else None
+
+
 def original(pid: str, extra=()) -> str | None:
-    """Return the product on the original GDML that product ``pid`` pairs with: ``pid`` the reference engine on the
-    overlap-free export of the detector's geometry (its producer's ``export``: ``lumen.compare.ownership``, the
-    export's sha256 and ``original``, the engine's run of the same sources on the GDML the detector file was converted
-    from), else None."""  # noqa: D205, D209
-    export = (_entry(pid, extra).get("producer") or {}).get("export") if followed(pid, extra) else None
-    return export.get("original") if isinstance(export, dict) else None
+    """Return the product on the original GDML that export product ``pid`` pairs with (its export record's
+    ``original``: the engine's run of the same sources on the GDML the detector file was converted from), or None: not
+    an export, or an export written as the detector file is (nothing rewritten, no original run needed)."""  # noqa: D205, D209
+    rec = export(pid, extra)
+    return rec.get("original") if rec else None
 
 
 def gated(check: str, spec_: dict, extra=()) -> bool:
     """Return whether an entry's rows gate (pass or fail) or are reported only.
 
     One rule for every detector: the reference engine (``followed``) on the overlap-free export of the detector's
-    geometry (``original``) gates. lumen resolves overlapping volumes statically (a volume proved inside a sibling
+    geometry (``export``) gates, with or without a run on the original GDML (an export that rewrote nothing needs none). lumen resolves overlapping volumes statically (a volume proved inside a sibling
     owns the shared region, else the one placed first), and the export writes that resolution out, so Geant4
     navigates the geometry lumen simulates; on a GDML whose volumes really overlap Geant4's answer depends on the
     path a photon takes, so the engine on the original GDML is reported, never gated (the charge check shows
@@ -95,9 +102,9 @@ def gated(check: str, spec_: dict, extra=()) -> bool:
     docs/explanation/validation.md).
     """
     if followed(spec_["reference"], extra):
-        return original(spec_["reference"], extra) is not None
+        return export(spec_["reference"], extra) is not None
     same = [e for m in manifests(extra) for e in m["checks"].get(check, ()) if e["detector"] == spec_["detector"]]
-    return not any(original(e["reference"], extra) is not None for e in same)
+    return not any(export(e["reference"], extra) is not None for e in same)
 
 
 def names(check: str, extra=()) -> list:
