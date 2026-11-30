@@ -183,15 +183,17 @@ def test_save_calibration_keeps_the_detector_s_keys_of_params_with_source_keys(c
     assert set(c.values) == {"materials/Water/ABSLENGTH"}
 
 
-def test_the_detector_and_its_sensor_set_carry_one_version_a_calibration_its_own(converted):
+def test_the_detector_its_sensor_set_and_a_calibration_carry_their_own_versions(converted):
+    """detector.json says the directory's version, sensors.json its own (unchanged since lumen-detector/6, so an
+    unchanged detector keeps its digest), a calibration its own."""
     import json
 
     from lumen.format import schema
 
     det = lumen.load(converted)
     path = det.save_calibration(det.params().scale("materials/Water/ABSLENGTH", 0.9), "v", converted / "calibrations")
-    heads = [converted / "detector.json", converted / "sensors.json"]
-    assert {json.loads(f.read_text())["schema"] for f in heads} == {schema.SCHEMA}
+    assert json.loads((converted / "detector.json").read_text())["schema"] == schema.SCHEMA == "lumen-detector/7"
+    assert json.loads((converted / "sensors.json").read_text())["schema"] == schema.SENSORS_SCHEMA == "lumen-detector/6"
     assert json.loads(path.read_text())["schema"] == cal.SCHEMA == "lumen-calibration/1"
 
 
