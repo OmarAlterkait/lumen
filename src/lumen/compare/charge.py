@@ -5,7 +5,8 @@
 
 The reference (WCSim or Geant4 through g4ref, reduced into the store) launched isotropic monochromatic photons at
 t = 0 from each source of its config and recorded a hit per photon its sensors absorbed. lumen runs the same sources
-through ``lumen.simulate`` at its default controls, with ``photons_factor`` times the reference's photons, and
+through ``lumen.simulate`` at its default controls, with ``photons_factor`` times the reference's photons (as many by
+default, for every entry; less only to be quick, as the notebooks do, its noise then in the errors), and
 histograms per sensor and wavelength band the detected weight with its per-photon second moment (lumen's Monte Carlo
 variance, ``photons.Detected``), and the arrival times pooled over sensors on the reference's time nodes. Sensors are
 matched by placement centre (``tol_mm``); placements at one centre count as one sensor.
@@ -54,7 +55,7 @@ from lumen.sensors import group_model
 from lumen.tools import stats
 from lumen.units import HC
 
-DEFAULTS = dict(per_call=1 << 20, photons_factor=2.0, seed=20261107, tol_mm=5.0, distance_groups=6,
+DEFAULTS = dict(per_call=1 << 20, photons_factor=1.0, seed=20261107, tol_mm=5.0, distance_groups=6,
                 dt=1.0, nt=700)  # fmt: skip
 COINCIDENT_MM = 1e-3  # sensors whose centres are closer than this are one placement duplicated
 

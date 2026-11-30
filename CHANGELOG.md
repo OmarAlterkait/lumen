@@ -138,6 +138,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The charge check runs as many photons as its reference, for every entry.** `photons_factor` defaulted to 2 and
+  lumen-tpc's manifest set 1 on each of its entries: one choice with two values. The default is 1 and no manifest sets
+  it; the argument (`charge.check(photons_factor=...)`, `--photons-factor`) stays for a quick run (the notebooks take
+  0.1, lumen's noise then in the errors). lumen-wc's checks run half the photons they did.
+
 - **The MC gate compares the working tree with a base ref, on the same GPU; nothing is stored.** `python -m
   lumen.compare gate --package PKG [--base REF]` installs lumen at the base ref (default: the latest release tag) with
   its own pinned dependencies (its own tallymap) into an isolated environment (`--envs`, `LUMEN_GATE_ENVS`, else
