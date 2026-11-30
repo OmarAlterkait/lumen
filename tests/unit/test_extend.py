@@ -314,6 +314,31 @@ def test_the_model_refusals(lined):
     assert dataclasses.is_dataclass(twice) and twice.name == "test:twice"
 
 
+def test_a_medium_model_s_code_is_in_the_detector_s_digest(lined, tmp_path, monkeypatch):
+    """The file records a model's name only: the digest (and a calibration's check) adds each model of your own by
+    its structure (its code and declarations), so another function under the same name is another detector; the same
+    code in another object is the same one, and a detector with none has its file's digest as before."""
+    from lumen.format import calibrations as cal
+    from lumen.format import io, sensorsets
+
+    ex = _examples()
+    plain = lumen.load(lined)
+    hg = lumen.load(lined, parts={"materials/Water": ex.water_hg})
+    declared = dict(ex.water_hg.declared)
+    twin = lumen.medium_model("mylab:water_hg", params=declared)(ex.water_hg.fn)  # another object, the same code
+    other = lumen.medium_model("mylab:water_hg", params=declared)(
+        lambda m, b: b.with_channel("rayleigh", lobe=lumen.media.henyey_greenstein("g")))  # fmt: skip
+    assert plain.digest == io.content_digest(io.to_files(plain.file), sensorsets.files(plain.sensor_set))
+    assert lumen.load(lined, parts={"materials/Water": twin}).digest == hg.digest
+    assert len({plain.digest, hg.digest, lumen.load(lined, parts={"materials/Water": other}).digest}) == 3
+    hg.save_calibration(hg.params().set("materials/Water/g", 0.5), "hg", tmp_path)
+    monkeypatch.setenv("LUMEN_DETECTORS", str(tmp_path))
+    back = lumen.load(lined, calibration="hg", parts={"materials/Water": twin})
+    assert back.params()["materials/Water/g"] == 0.5
+    with pytest.raises(cal.CalibrationMismatch, match="made for detector file"):
+        lumen.load(lined, calibration="hg", parts={"materials/Water": other})
+
+
 def test_a_lobe_is_checked_against_its_density():
     from lumen._core.errors import ModelError
     from lumen.tools.extend import check_lobe

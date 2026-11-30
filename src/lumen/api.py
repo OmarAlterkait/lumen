@@ -73,9 +73,9 @@ class Detector:
 
     @property
     def digest(self) -> str:
-        """Return the detector's digest: its file's content and its sensor set (groups, value sets, id map); a
-        calibration records it as ``detector_digest``."""  # noqa: D205, D209
-        return io.content_digest(io.to_files(self.file), sensorsets.files(self.sensor_set))
+        """Return the detector's digest: its file's content, its sensor set (groups, value sets, id map) and the medium
+        models of your own it was loaded with, by their code; a calibration records it as ``detector_digest``."""  # noqa: D205, D209
+        return _digest(self.file, self.sensor_set, self.parts.models.values())
 
     def save_calibration(self, params, name: str, directory=None, *, note: str = "") -> Path:
         """Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its
@@ -117,6 +117,21 @@ class Detector:
                 f"{', '.join(g.name for g in self.sensor_set.groups)}\n"
                 f"  calibration      {self.calibration}\n"
                 f"  precision        {self.precision}")  # fmt: skip
+
+
+def _digest(df, sset, models=()) -> str:
+    """Return a detector's digest: its content digest, and each medium model of your own by name and structure.
+
+    The models are those passed to ``load(..., parts=)``; a model's structure is ``lumen._core.static.digest``'s (its
+    code and declarations). The file records a model's name only, so two functions under one name would otherwise be
+    one detector. Without such models it is the content digest itself: a detector of lumen's own models keeps the
+    digest its calibrations were made with.
+    """
+    from lumen._core import static
+
+    d = io.content_digest(io.to_files(df), sensorsets.files(sset))
+    own = sorted((m.name, static.digest(m)) for m in models)
+    return d if not own else io.sha256_bytes(json.dumps([d, own]).encode())
 
 
 def _same(a, b) -> bool:
@@ -320,7 +335,8 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     channel of Geant4's reading (``lumen.media.phase_function``), its keys ``materials/<M>/<channel>/<name>``}: the
     materials read by those models instead of the file's (``lumen.models``). The build's model table holds the values;
     the loaded detector's file carries their names (never code: a file naming a part not passed here is refused), so
-    its digest (and a calibration saved from it) records the choice. Which parts are hooks: docs/howto/extending.md.
+    its digest (and a calibration saved from it) records the choice, with each model's code (a calibration loads with
+    the same models only). Which parts are hooks: docs/howto/extending.md.
     ``responses``: sensor responses (``lumen.response``) whose parameters join (each response's keys
     ``sensors/<group>/<name>``, at their defaults; a key the sensor model has already is refused) before the
     calibration is applied, so a calibration that sets them loads.
@@ -352,7 +368,7 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     c = None
     if calibration != cal.NOMINAL:
         c = cal.read(cal.find(calibration, [path / "calibrations", *_env.detector_path()]))
-        cal.check_digest(c, io.content_digest(io.to_files(df), sensorsets.files(sset)), path)
+        cal.check_digest(c, _digest(df, sset, values), path)
     parts = build.build(df, sset, values)
     params = build.parameters(df, sset, parts, c, tuple(responses))
     det = Detector(df.name, path, df, sset, parts, columns, calibration, params, prec.name)

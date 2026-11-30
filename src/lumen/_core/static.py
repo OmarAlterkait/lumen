@@ -110,6 +110,22 @@ def structure(obj: Any) -> Any:  # noqa: C901 -- one case per kind of value
     return walk(obj)
 
 
+def _canonical(s: Any) -> str:
+    """Return a ``structure`` as text that is the same in every process: a set's items in sorted order (a frozenset
+    iterates in the order of its hashes, which change between processes)."""  # noqa: D205, D209
+    if isinstance(s, tuple):
+        return "(" + ",".join(_canonical(v) for v in s) + ")"
+    if isinstance(s, frozenset):
+        return "{" + ",".join(sorted(_canonical(v) for v in s)) + "}"
+    return repr(s)
+
+
+def digest(obj: Any) -> str:
+    """Return 'sha256:' and the hex digest of obj's ``structure``: equal for objects of one structure, in any process
+    of the same Python (a function's structure is its bytecode)."""  # noqa: D205, D209
+    return "sha256:" + hashlib.sha256(_canonical(structure(obj)).encode()).hexdigest()
+
+
 _GONE = object()
 
 
