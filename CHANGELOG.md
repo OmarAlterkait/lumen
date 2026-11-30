@@ -120,6 +120,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **Docs: the roulette's default ε is 0.01** (`docs/explanation/known-limits.md` said 0.1; 0.01 since 0.2.0).
+- **Why the photon loop runs tallymap's step schedule, re-measured** on an A100 with tallymap 0.9.0 (the comment cited
+  L40S numbers from tallymap 0.6): against the item schedule, forward within 5 %, value and gradient up to 2.18x
+  faster (SK 2.18x, HK 1.89x, WCTE 1.56x, NEXT-100 1.00x). No result moves.
 - **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
   device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
   still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100

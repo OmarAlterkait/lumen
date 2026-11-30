@@ -82,7 +82,7 @@ the only way a weight ends a photon). With photons of weight 1, ε = 1 is analog
 above 1 (more real photons than samples) is weighted until its weight falls below ε, whatever ε. The weight the
 lottery reads is the reference weight (the weight had the live values been the reference: `simulate(reference=)`, by
 default the run's own values). The result is unbiased at any ε > 0, for the light and its derivatives; ε trades run
-time against noise. The default is 0.1. Deciding on the reference weight keeps the decision out of
+time against noise. The default is 0.01. Deciding on the reference weight keeps the decision out of
 the live values: with the reference fixed, the light at a seed is a smooth function of them, so a fixed-reference
 finite difference is the derivative `simulate` gives, at the same ε. One ε then serves values, derivatives, fits and
 checks.
