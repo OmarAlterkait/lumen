@@ -53,10 +53,12 @@ from lumen.sources.arrays import FromArrays
 from lumen.tools import stats
 from lumen.transport.step import Controls
 
+SEEDS = 1 << 4  # the gate's record: 16 seeds (independent runs) ...
+PHOTONS = 1 << 16  # ... of 65,536 photons each, the arrivals and a derivative per key on every one
 GROUPS = 20  # sensor groups of ``agree`` (consecutive sensors in arrival order), as the gradient check's
 
 
-def record(det, photons, keys, *, seed0: int = 0, k: int = 16, n: int = 65536, controls=None, jump=True,  # noqa: PLR0913 -- the gate's settings
+def record(det, photons, keys, *, seed0: int = 0, k: int = SEEDS, n: int = PHOTONS, controls=None, jump=True,  # noqa: PLR0913 -- the gate's settings
            log=None) -> dict:  # fmt: skip
     """Return the gate's record of a loaded detector on a photon file (see the module docstring)."""
     import jax
@@ -209,13 +211,13 @@ def _run(cmd, env=None):
     return r.returncode, "\n".join((r.stdout + r.stderr).strip().splitlines()[-25:])
 
 
-def _records(package, e, ph, out, sides, k, n, data, log, failed) -> dict:  # noqa: PLR0913 -- one entry's runs
+def _records(package, e, ph, out, sides, data, log, failed) -> dict:  # noqa: PLR0913 -- one entry's runs
     """Return {side: record} of one entry run on each side (a side that fails is named in ``failed``)."""
     name, keys, recs = e["name"], [str(x) for x in e["keys"]], {}
     for tag, cmd, env in sides:
         o = out / tag / f"{name}.npz"
-        rc, msg = _run([*cmd, "record", package, e["detector"], str(ph), str(o), json.dumps(keys), str(k), str(n),
-                        str(out / tag / f"{name}.lumen"), *([data] if data else [])], env)  # fmt: skip
+        rc, msg = _run([*cmd, "record", package, e["detector"], str(ph), str(o), json.dumps(keys), str(SEEDS),
+                        str(PHOTONS), str(out / tag / f"{name}.lumen"), *([data] if data else [])], env)  # fmt: skip
         log(msg.splitlines()[-1] if rc == 0 and msg else f"== {name} ({tag}) failed:\n{msg}")
         if rc:
             failed.append(f"{name} ({tag})")
@@ -224,8 +226,7 @@ def _records(package, e, ph, out, sides, k, n, data, log, failed) -> dict:  # no
     return recs
 
 
-def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, data=None, k: int = 16,  # noqa: PLR0913
-         n: int = 65536, log=print) -> int:  # fmt: skip
+def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, data=None, log=print) -> int:  # noqa: PLR0913
     """Run the gate of a detector package's ``mc`` entries (see the module docstring); return the exit status."""
     import importlib
     import shutil
@@ -243,7 +244,7 @@ def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, d
     for side in ("base", "work"):
         (out / side).mkdir(parents=True, exist_ok=True)
     log(f"gate: {package}, base {base_name} ({commit[:12]}) against the working tree ({work[:12]}{work[40:]}), "
-        f"{len(entries)} entries, {k} seeds x {n} photons each; outputs in {out}")  # fmt: skip
+        f"{len(entries)} entries, {SEEDS} seeds x {PHOTONS} photons each; outputs in {out}")  # fmt: skip
     base_py, base_dir = base_env(repo, commit, envs, log)
     side = out / "gate_side.py"  # run by path from a directory of its own: nothing beside it to import
     shutil.copyfile(Path(__file__).with_name("gate_side.py"), side)
@@ -256,12 +257,12 @@ def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, d
     for e in entries:
         name = e["name"]
         ph = out / f"{name}_photons.npz"
-        rc, msg = _run([*here, "photons", package, e.get("sources", name), str(ph), str(n), "0"],
+        rc, msg = _run([*here, "photons", package, e.get("sources", name), str(ph), str(PHOTONS), "0"],
                        _env.child_environment())  # fmt: skip
         if rc:
             raise RuntimeError(f"gate: the photons of {name} (working tree): {msg}")
         sides = (("base", there, base_envv), ("work", here, _env.child_environment()))
-        recs = _records(package, e, ph, out, sides, k, n, data, log, failed)
+        recs = _records(package, e, ph, out, sides, data, log, failed)
         if len(recs) < 2:
             same_all = False
             continue
@@ -316,8 +317,8 @@ def main(argv=None) -> int:
     r.add_argument("out")
     r.add_argument("--keys-from", required=True, help="the reference record whose keys to differentiate")
     r.add_argument("--seed0", type=int, default=0)
-    r.add_argument("--k", type=int, default=16)
-    r.add_argument("--n", type=int, default=65536)
+    r.add_argument("--k", type=int, default=SEEDS)
+    r.add_argument("--n", type=int, default=PHOTONS)
     r.add_argument("--roulette", type=float, help="the step's roulette ε (default: lumen.Controls' own)")
     r.add_argument("--speed", default="fast", choices=("fast", "exact"),
                    help="exact: the plain Rayleigh walk instead of the diffusion jump (validation)")  # fmt: skip

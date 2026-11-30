@@ -72,10 +72,6 @@ compare/gradients.py | family | 8 | 1 | choice | stated in place: the ladder's s
 compare/gradients.py | _brief | 3 | 1 | structural | presentation (decimals of a report's scores)
 compare/gradients.py | _reverse | 7 | 1 | choice | no stated reason in place
 compare/mc.py | <module> | 20 | 1 | choice | stated in place: sensor groups of ``agree`` (consecutive sensors in arrival order), as the gradient check's
-compare/mc.py | record | 16 | 1 | choice | no stated reason in place
-compare/mc.py | record | 65536 | 1 | choice | no stated reason in place
-compare/mc.py | main | 16 | 1 | choice | no stated reason in place
-compare/mc.py | main | 65536 | 1 | choice | no stated reason in place
 compare/oracle.py | <module> | 0.125 | 1 | choice | stated in place: an instance covering more than this fraction of the grid's cells is tested everywhere
 compare/oracle.py | <module> | 2000000 | 1 | choice | stated in place: the grid has at most about this many cells
 compare/oracle.py | <module> | 4.0 | 1 | choice | stated in place: the ray is scanned in chunks of this many cells

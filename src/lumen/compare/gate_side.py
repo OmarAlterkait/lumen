@@ -1,6 +1,6 @@
 """One side of the MC gate: run by path, in the base ref's environment and in the working tree's, never imported there.
 
-    python gate_side.py photons PACKAGE NAME OUT.npz [N SEED]          # the working tree only: the gate's photons
+    python gate_side.py photons PACKAGE NAME OUT.npz N SEED            # the working tree only: the gate's photons
     python gate_side.py record PACKAGE DETECTOR PHOTONS.npz OUT.npz KEYS_JSON K N DET_OUT [DATA]
 
 ``photons`` writes fixed emission rows of the package's gradients entry NAME (its ``sources``, about its ``volume``'s
@@ -42,7 +42,7 @@ def environment() -> dict:
                 date=time.strftime("%Y-%m-%d %H:%M"))  # fmt: skip
 
 
-def photons(package, name, out, n=65536, seed=0) -> None:
+def photons(package, name, out, n, seed) -> None:
     """Write the gate's photon file of the package's gradients entry ``name`` (see the module docstring)."""
     import importlib
 

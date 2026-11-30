@@ -152,10 +152,8 @@ def _gate(argv) -> int:
     g.add_argument("--envs", help="where the base's environment is installed (default: LUMEN_GATE_ENVS, else lumen's "
                    "cache root); a few GB, kept per commit")  # fmt: skip
     g.add_argument("--data", help="the package's data directory (default: LUMEN_DATA)")
-    g.add_argument("--k", type=int, default=16, help="seeds")
-    g.add_argument("--n", type=int, default=65536, help="photons per seed")
     a = g.parse_args(argv)
-    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data, k=a.k, n=a.n)
+    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
 
 
 def main(argv=None) -> int:
