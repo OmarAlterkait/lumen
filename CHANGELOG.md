@@ -120,6 +120,16 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The charge check gates the arrival times.** Each source and band gets two timing rows, each at the ratio's level
+  (ALPHA over the check's sources and bands) and gated by the same rule as the ratio (Geant4 on the export gates; another simulation gates only where
+  there is none): "mean time lumen - reference" (lumen's mean over every arrival, with its Monte Carlo error from its photons'
+  moments, against the reference hits' mean; was reported with the reference's error only, over the time window) and
+  "arrival times agree" (Kolmogorov-Smirnov on the check's time nodes, lumen's sample its effective photons, Kish; was
+  reported with its detected weight as the sample size). On the 0.2.2 records' detectors every entry gated on Geant4
+  passes both. IWCD, gated on WCSim, fails the shape test on one source: WCSim (Geant4 10.3.3) carries light 0.18 % faster
+  than Geant4 10.7.4 in WCTE's water and 0.04 % in SK's (its times a uniform scale of g4ref's on the same sources), a
+  reference difference, not lumen's. `photons.detected` returns the total's second moment ("total_Q2").
+
 - **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
   device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
   still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100

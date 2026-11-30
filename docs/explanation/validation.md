@@ -16,6 +16,11 @@ page states the pass rules that are choices rather than plain statistics.
   variance. That variance is each sensor's per-photon second moment (the sum over lumen's photons of the square of
   what each added to the sensor), known to the precision of its many photons, so the null and Var are Pearson's 1 and
   2. (An earlier estimate from 8 replicas put the null near 1.03: its noise sat in the denominator.)
+- **Arrival times.** Per source, two tests at the ratio's level. The mean arrival time over every arrival (lumen's error
+  from its photons' moments of the total and its time-weighted total, the reference's from its hits' spread) passes as
+  the ratio does. The distribution of the times on the check's nodes passes Kolmogorov-Smirnov, lumen's sample size its
+  effective number of photons. Splitting times onto nodes can only shrink the distance, so the binning needs no rule
+  of its own. They gate where the ratio gates.
 
 ## Gradients
 

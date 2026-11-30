@@ -583,8 +583,9 @@ def test_a_charge_row_where_lumen_detects_nothing_fails():
     assert t["passed"] is False and t["err"] > 0 and t["z"] == pytest.approx(-10.0) and t["ratio"] == 0.0
     assert stats.ratio_test(0.0, 0.0, 3.0)["passed"] is None and stats.ratio_test(52.0, 4.0, 50.0)["passed"] is True
     s, nt = 2, 10  # sensors, time nodes
-    r = dict(charge=np.zeros((s, 1)), charge_var=np.zeros((s, 1)), Q2=np.zeros((s, 1)), total_var=np.zeros(1),
-             photons=1000, H=np.zeros((1, 1, nt)))  # fmt: skip
+    r = dict(charge=np.zeros((s, 1)), charge_var=np.zeros((s, 1)), Q2=np.zeros((s, 1)), photons=1000,
+             H=np.zeros((1, 1, nt)), **dict.fromkeys(("total", "total_Q2", "total_var", "Tw_total", "Tw_total_var",
+                                                       "cov_total"), np.zeros(1)))  # fmt: skip
     ctx = dict(can=np.arange(s), types=np.array(["pmt", "pmt"]), dist=np.array([1.0, 2.0]), launched=500.0,
                distance_groups=1, p_group=np.ones(1), t_ref=np.full(60, 3.0), dt=1.0, tests=1)  # fmt: skip
     row = charge.compare_band(r, 0, np.array([30.0, 30.0]), np.ones(s), ctx)
@@ -599,6 +600,53 @@ def test_a_charge_row_where_lumen_detects_nothing_fails():
         "toy", {"reference": "ref"}, [dict(row, src=0, band=0)], dict(health, lost=2.0), {"gated": True}
     )
     assert {x["quantity"]: x for x in rows}["lost and abandoned weight"]["pass"] is False
+
+
+def _timed(rng, n, scale, shift=0.0, weighted=False):
+    """A lumen-like sample of n photons (weight 1, or roulette-like: half dropped, the rest weight 2) detected at
+    exponential times: its totals' moments, and its times split onto nodes as ``Detected`` does."""
+    t = rng.exponential(scale, n) + shift
+    w = np.where(rng.random(n) < 0.5, 0.0, 2.0) if weighted else np.ones(n)
+    tw = w * t
+    var = lambda a, b: n / (n - 1.0) * ((a * b).sum() - a.sum() * b.sum() / n)  # noqa: E731
+    mom = dict(total=w.sum(), total_Q2=(w * w).sum(), Tw_total=tw.sum(), total_var=var(w, w), Tw_total_var=var(tw, tw),
+               cov_total=var(w, tw))  # fmt: skip
+    h = np.zeros(400)
+    j = np.floor(t).astype(int)
+    f = t - j
+    for jj, ww in ((j, 1.0 - f), (j + 1, f)):
+        ok = jj < 400
+        np.add.at(h, jj[ok], (w * ww)[ok])
+    return mom, h
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_time_tests_hold_their_level_and_see_a_shift(weighted):
+    """The arrival-time tests (``stats.mean_time_test``, ``stats.times``) on samples of one distribution pass at
+    about their level (lumen's error from its photons' moments, the KS sample its Kish count); a shift of a tenth of
+    the times' spread over 1e5 hits fails both."""
+    rng = np.random.default_rng(7)
+    level = stats.ALPHA
+    zs, fails = [], 0
+    for _ in range(200):
+        mom, hl = _timed(rng, 20000, 20.0, weighted=weighted)
+        ref = rng.exponential(20.0, 10000)
+        mt = stats.mean_time_test(mom["total"], mom["Tw_total"], mom["total_var"], mom["Tw_total_var"],
+                                  mom["cov_total"], ref, level)  # fmt: skip
+        n_eff = float(stats.effective_count(mom["total"], mom["total_Q2"]))
+        tm = stats.times(hl, stats.node_split(ref, 1.0, 400)[0], 1.0, n_eff, level)
+        zs.append(mt["z"])
+        fails += (mt["passed"] is False) + (tm["ks_passed"] is False)
+    assert abs(np.mean(zs)) < stats.z_limit(df=199) / np.sqrt(200) and 0.8 < np.std(zs) < 1.2, (np.mean(zs), np.std(zs))
+    assert fails <= 2  # 400 tests at 0.27 %: about 1 expected
+    mom, hl = _timed(rng, 200000, 20.0, shift=2.0, weighted=weighted)
+    ref = rng.exponential(20.0, 100000)
+    mt = stats.mean_time_test(mom["total"], mom["Tw_total"], mom["total_var"], mom["Tw_total_var"], mom["cov_total"],
+                              ref, level)  # fmt: skip
+    n_eff = float(stats.effective_count(mom["total"], mom["total_Q2"]))
+    tm = stats.times(hl, stats.node_split(ref, 1.0, 400)[0], 1.0, n_eff, level)
+    assert mt["passed"] is False and mt["dt"] == pytest.approx(2.0, abs=0.3) and tm["ks_passed"] is False
+    assert stats.mean_time_test(10.0, 100.0, 1.0, 1.0, 0.0, np.full(3, 5.0), level)["passed"] is None  # no power
 
 
 def test_gpu_sh_refuses_a_cpu_fallback(tmp_path, monkeypatch):

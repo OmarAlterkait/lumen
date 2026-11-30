@@ -10,6 +10,9 @@ Rules (docs/dev/architecture.md, "Validation and tests"; docs/dev/decisions.md, 
 - K seeds give a t statistic with K - 1 degrees of freedom: E[t^2] = (K - 1) / (K - 3) (``t_null``) and
   Var[t^2] = ``t_var``;
 - two Monte Carlo estimates of the same outputs agree when ``mean_test`` passes (the comparisons' one test, below);
+- arrival times agree with a reference's hits when the mean time's difference passes as a ratio does (|z| within
+  the level's two-sided score, lumen's error from its photons' moments, ``mean_time_test``) and the times'
+  distribution passes Kolmogorov-Smirnov at the level (``times``);
 - a test reports one of three results: True (passes), False (fails) or None (no power: it cannot reject at its level,
   or its error model has nothing to work with). Several results combine by one rule (``verdict``): a failure fails;
   with none passing (none given, or none with power) there is no verdict, never a pass; else they pass. A gate (a
@@ -143,22 +146,50 @@ def node_split(t, dt, nt):
     return h, late, early
 
 
-def times(h_lumen, h_ref, dt, n_lumen):
-    """Return the time comparison of two node histograms: mean and width each, the mean's difference and error, KS.
+def times(h_lumen, h_ref, dt, n_lumen, level=None):
+    """Return the shape comparison of two arrival-time node histograms: mean and width each, and the two-sample
+    Kolmogorov-Smirnov distance ``ks_d`` with its p-value ``ks_p``.
 
-    The KS test uses the reference's hit count and lumen's detected weight ``n_lumen`` as the samples' sizes.
+    The samples' sizes are the reference's hit count and ``n_lumen``, lumen's effective number of photons (Kish, the
+    weighted sample's size: ``effective_count`` of its total). Times split linearly onto common nodes give each sample
+    a coarser CDF than its hits', so the distance can only shrink under the null: the p-value is conservative, and no
+    binning rule is needed. With ``level`` also ``ks_passed``: ks_p >= level, None without power (the reference's count
+    at most ``power_floor(level)``, as ``ratio_test``).
     """
     tn = dt * np.arange(len(h_ref))
     sl, sr = h_lumen.sum(), h_ref.sum()
     if sl <= 0 or sr <= 0:
-        return dict(t_lumen=np.nan, t_ref=np.nan, dt=np.nan, dt_err=np.nan, ks_d=np.nan, ks_p=np.nan)
+        return dict(t_lumen=np.nan, t_ref=np.nan, w_lumen=np.nan, w_ref=np.nan, ks_d=np.nan, ks_p=np.nan,
+                    ks_passed=None)  # fmt: skip
     ml, mr = (h_lumen * tn).sum() / sl, (h_ref * tn).sum() / sr
     wl = np.sqrt((h_lumen * (tn - ml) ** 2).sum() / sl)
     wr = np.sqrt((h_ref * (tn - mr) ** 2).sum() / sr)
     d = float(np.max(np.abs(np.cumsum(h_lumen) / sl - np.cumsum(h_ref) / sr)))
-    en = np.sqrt(sr * n_lumen / (sr + n_lumen))
-    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, dt=ml - mr, dt_err=wr / np.sqrt(sr), ks_d=d,
-                ks_p=float(kstwobign.sf(d * en)))  # fmt: skip
+    en = np.sqrt(sr * n_lumen / (sr + n_lumen)) if n_lumen > 0 else 0.0
+    p = float(kstwobign.sf(d * en))
+    ok = None if level is None or sr <= power_floor(level) or n_lumen <= power_floor(level) else bool(p >= level)
+    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok)
+
+
+def mean_time_test(q, tw, var_q, var_tw, cov, t_ref, level=ALPHA) -> dict:
+    """Return the test that lumen's mean arrival time equals the reference's, over every time (no window).
+
+    lumen's mean is the ratio of its detected weight's time moment to the weight, m = ``tw`` / ``q``, with the
+    ratio's Monte Carlo variance from the photons' moments (``var_q``, ``var_tw``, their covariance ``cov``: the
+    delta method, (var_tw - 2 m cov + m^2 var_q) / q^2); the reference's is its hits' ``t_ref`` mean, with variance
+    s^2 / n. The difference ``dt`` over its standard error ``dt_err`` is ``z``; ``passed`` |z| within the level's
+    two-sided score, None without power (the reference's count at most ``power_floor(level)``, as ``ratio_test``).
+    """
+    t = np.asarray(t_ref, np.float64)
+    n = len(t)
+    if q <= 0 or n < 2:
+        return dict(t_lumen=np.nan, t_ref=np.nan, dt=np.nan, dt_err=np.nan, z=np.nan, passed=None)
+    ml, mr = tw / q, float(t.mean())
+    var = max((var_tw - 2.0 * ml * cov + ml * ml * var_q) / (q * q), 0.0) + float(t.var(ddof=1)) / n
+    se = math.sqrt(var)
+    z = (ml - mr) / se if se > 0 else 0.0
+    ok = None if n <= power_floor(level) else bool(abs(z) <= norm.isf(level / 2.0))
+    return dict(t_lumen=ml, t_ref=mr, dt=ml - mr, dt_err=se, z=z, passed=ok)
 
 
 def effective_count(sum_abs, sum_sq):
