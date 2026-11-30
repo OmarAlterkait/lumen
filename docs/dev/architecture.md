@@ -21,7 +21,7 @@ It does three jobs:
 
 Built:
 - one Geant4-style navigator, with Geant4's overlap, facet and stuck rules;
-- one detector structure (`lumen.format`, schema `lumen-detector/6`) with GDML import and export (frozen as built),
+- one detector structure (`lumen.format`, schema `lumen-detector/7`) with GDML import and export (frozen as built),
   YAML in both directions; the tests build their toys (`toy_sphere`, `toy_cube`, `toy_tank`) with a builder of their
   own (`tests/unit/builder.py`);
 - Geant4's surface rule (border, then skin, then material default) over the Geant4 surface types (Surfaces);
@@ -222,7 +222,7 @@ None is the geometry's reach (`Model.reach`: the diagonal of the box holding eve
 
 ## The detector file
 
-### Layout and schema `lumen-detector/6`
+### Layout and schema `lumen-detector/7`
 
 Canonical JSON (sorted keys, one-space indent, shortest round-trip floats, one record per line) and one `.npy` per
 array, its sha256 in the manifest. The full world is kept; the detector volume is cut out at load. The files, the

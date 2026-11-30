@@ -131,6 +131,7 @@ def import_structure(df: schema.DetectorFile, sensor_set: SensorSet | None = Non
     if grown:
         df = dataclasses.replace(df, detector_volume=closed, report=tuple(df.report) + grown)
     sset = sensor_set or SensorSet(())
+    df = import_rules.thin_layers(df, sset.is_sensor)  # the precision a thin WLS or sensor volume needs
     loaded = lowering.lower(df, detector=df.detector_volume, sensors=sset.is_sensor)
     ids = tuple(loaded.sensors[i] for i in sorted(loaded.sensors))
     columns = sensor_columns(df, ids) if sensor_columns else sset.columns

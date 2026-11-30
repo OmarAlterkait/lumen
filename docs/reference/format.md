@@ -1,6 +1,6 @@
 # The detector file
 
-A detector file (`lumen-detector/6`) is a `<name>.lumen/` directory of canonical JSON (sorted
+A detector file (`lumen-detector/7`) is a `<name>.lumen/` directory of canonical JSON (sorted
 keys, one-space indent, floats as the shortest text that reads back exactly, one record per line) and one float64
 `.npy` file per array, each file's digest in the manifest of `detector.json` (an array's: the sha256 of its dtype,
 shape and bytes). Beside them: `sensors.json` and `sensors.ids.json` (the sensor set and its id map), and
@@ -23,8 +23,8 @@ Values are in m, ns, eV and rad, or in the unit the field's name gives.
 
 | File | Fields |
 |---|---|
-| `detector.json` | `name`, `provenance`, `report`, `precision`, `schema`, `manifest` |
-| `volumes.json` | `world`, `detector_volume`, `volumes` |
+| `detector.json` | `name`, `provenance`, `report`, `schema`, `manifest` |
+| `volumes.json` | `world`, `detector_volume`, `volumes`, `precision` |
 | `solids.json` | `solids`, `meshes` |
 | `placements.json` | `placements` |
 | `materials.json` | `materials` |

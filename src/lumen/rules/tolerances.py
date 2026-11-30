@@ -65,6 +65,8 @@ count of operations; ``BAND_FLOOR`` is a choice (a point at the origin), not der
 - ``IDENT_ATOL``, ``IDENT_RTOL``: a rotation this close to the identity is no BVH frame group (grouping, not a result).
 - ``HOLE_KEY_DECIMALS``: a hole's position rounded to this many decimals (m) names it (``HOLE_POSE_TOL``'s 1e-9).
 - ``ORACLE_MAX_SKIPS``: invisible label changes the oracle passes before a ray gives up (the referee's budget).
+- ``WALL_LINES``: the lines of a solid's wall-thickness census (``lumen.geometry.walls``): its median comes from
+  that many chords, far more than the edges' share needs to stay a minority.
 """
 
 from lumen.format.check import (  # noqa: F401 (the format layer's own, which imports nothing above it)
@@ -137,3 +139,4 @@ IDENT_ATOL = 1e-9  # np.allclose(R, I, atol=1e-9): an identity rotation is no fr
 IDENT_RTOL = 1e-5
 HOLE_KEY_DECIMALS = 9  # a hole's position rounded to this many decimals (m) names it
 ORACLE_MAX_SKIPS = 64  # invisible changes the oracle passes before a ray gives up
+WALL_LINES = 4096  # lines of a solid's wall-thickness census (lumen.geometry.walls)

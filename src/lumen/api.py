@@ -315,12 +315,13 @@ def _check_x64(what: str, precision: str, asked: str = ""):
 
 
 class PrecisionWarning(UserWarning):
-    """A detector is loaded at another precision than its recipe asks for (``load``)."""
+    """A detector is loaded at another precision than its detector file asks for (``load``)."""
 
 
 def _warn_precision(name: str, want: str, got: str) -> None:
-    warnings.warn(f"{name}: its recipe asks for precision {want!r} and it is loaded as {got!r}: the layers it needs "
-                  f"{want} for are not tracked (docs/explanation/known-limits.md)",
+    warnings.warn(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
+                  f"thinner than float32 resolves: its report says which) and it is loaded as {got!r}: the layers it "
+                  f"needs {want} for are not tracked (docs/explanation/known-limits.md)",
                   PrecisionWarning, stacklevel=3)  # fmt: skip
 
 
@@ -342,12 +343,14 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     calibration is applied, so a calibration that sets them loads.
     ``precision``: the navigator's, "float32" or "float64": its coordinates, frames, roots and intervals
     and the photon's position in that precision, the physics in float32 (``lumen.rules.navigation``). float64 tracks
-    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at about
-    a quarter more time on a GPU with fast float64 (an A100), several times more on one without; it needs JAX's 64-bit
-    mode, on before any array is made (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``).
-    Left out, the detector's own precision is used: the one its recipe states (``lumen.recipe.Recipe``), stored in the
-    detector file, else "float32". Passing it wins over the file's, and loading a detector whose recipe asks for
-    float64 in float32 warns (``PrecisionWarning``), since that is the detector the recipe says lumen gets wrong.
+    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at 1.9 to
+    4.3 times float32's time on an A100 (measured on the released detectors and NEXT-100), more on a GPU without fast
+    float64 (NEXT-100: 3.2 times on an RTX 2080 Ti); it needs JAX's 64-bit mode, on before any array is made
+    (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
+    precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
+    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the
+    file's, and loading such a detector in float32 warns (``PrecisionWarning``): that is the detector lumen gets
+    wrong in float32.
     """
     from lumen.build import build
     from lumen.build import values as value_checks

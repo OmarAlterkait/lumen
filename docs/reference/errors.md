@@ -137,7 +137,6 @@ or surface.
 | `material <name>: no <keys> for Geant4 <version><hint>` | the material lacks Geant4 11's scintillation keys (a GDML's complete Geant4-10 keys are read as them at import) |
 | `<what>: a complex index on a ground finish (the facet's Fresnel) is not supported` | use a polished finish |
 | `opticalsurface <name>: its reading detects nothing` | the surface in front of a `border_into` sensor is read as any surface is (the same refusals) and cannot detect the way Geant4 would. Use a detecting form, or the `any_entry` rule |
-| `WLS boxes <lvs> are thinner than the band where they are placed: ...` | a wavelength-shifting film the navigator cannot resolve: lumen lowers no film; thicken it in the recipe (SBND's CPA foil split, lumen-tpc) |
 
 ### The recipe and the sensor groups
 
@@ -410,7 +409,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: component <i>'s rise time <got> != <rise>` | `AssertionError` | `lumen.build.import_rules` |
 | `<what>: component <i>'s share <f> != Geant4 10.7's <share>` | `AssertionError` | `lumen.build.import_rules` |
 | `<what>: component <i>'s spectrum differs from Geant4 10.7's` | `AssertionError` | `lumen.build.import_rules` |
-| `WLS boxes <thin> are thinner than the band where they are placed: the navigator does not resolve them, and lumen lowers no film; thicken them in the recipe (a coated foil: split it into a coating half and a substrate half)` | `ImportRuleError` | `lumen.build.import_rules` |
 | `<section> <name>: parameter <join> has no recorded source (a reader that adds a parameter must record where it comes from)` | `LibraryError` | `lumen.build.library` |
 | `<what>: optics model <name> is not one this build reads as a <kind> (<table>; a model of your own is passed as a value: lumen.load(..., parts=))` | `LibraryError` | `lumen.build.library` |
 | `border surface <s>: its instances are read two ways (<sel> of <pvs> as a sensor, <hows> ways)` | `OpticsError` | `lumen.build.library` |

@@ -23,7 +23,7 @@ from dataclasses import KW_ONLY, dataclass, field
 
 import numpy as np
 
-SCHEMA = "lumen-detector/6"  # the one version of a detector directory and its sensor sets: a file of another version
+SCHEMA = "lumen-detector/7"  # the one version of a detector directory and its sensor sets: a file of another version
 # is refused (convert the detector again)
 
 
@@ -291,7 +291,8 @@ class DetectorFile:
     name.
     ``provenance`` records the source file, its sha256, the importer and recipe, and ``report`` every normalisation
     and decision, in words. ``precision`` is the navigator precision this detector needs, which its recipe states
-    (``lumen.recipe.Recipe``) and ``lumen.load`` uses when the caller passes none.
+    (``lumen.recipe.Recipe``) or a thin WLS or sensor volume sets (``lumen.build.import_rules.thin_layers``), and
+    ``lumen.load`` uses when the caller passes none: content (in the digest; float32, the default, is not written).
     """
 
     name: str = field(metadata={"file": "detector.json"})
@@ -310,7 +311,7 @@ class DetectorFile:
     meshes: dict[str, np.ndarray] = field(default_factory=dict, metadata={"file": "solids.json"})
     provenance: dict = field(default_factory=dict, metadata={"file": "detector.json"})
     report: tuple[str, ...] = field(default=(), metadata={"file": "detector.json"})
-    precision: str = field(default="float32", metadata={"file": "detector.json"})
+    precision: str = field(default="float32", metadata={"file": "volumes.json"})
 
 
 def placements_of(df: DetectorFile, spec: str) -> list[tuple[int, ...]]:
