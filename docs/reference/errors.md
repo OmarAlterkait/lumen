@@ -87,7 +87,7 @@ These mean the file is not GDML as Geant4 10.7 or 11 reads it. Geant4 refuses ea
 | `<where>: <label> <ref> is not defined` · `matrix <name> is not defined` | a reference to a missing define (position, rotation, matrix) |
 | `<what>: scaleref <ref> is not defined` · `<what>: vertex <ref> is not defined` · `<what>: facet vertex <ref> is not defined` | a reference to a missing define in a scaled or tessellated solid |
 | `gdml <path>: conflicting re-definition of <tag> <name>` | one name defined twice with different values. Rename one |
-| `gdml <path>: <where>: <literal> overflows a double (Geant4 refuses it)` | a number too large for a double |
+| `gdml <path>: <tag> <name> <attribute>: <literal> is overflow as a double: Geant4 refuses it too` | a number too large for a double |
 | `gdml <path>: matrix <name>: <detail>` · `coldim <n>` | a malformed matrix |
 | `<what>: <detail>` | an expression in an attribute did not evaluate; the detail is one of the next rows |
 | `cyclic definition of <name>` · `unknown identifier <name>` · `missing value` · `bad token in <text> at <pos>` · `trailing tokens in <text>` · `bad call of <name>` · `unknown function <name>` · `unknown matrix <name>` · `index out of range: <name><index>` · `missing )` · `unexpected token <token>` | the expression evaluator's errors, as Geant4's CLHEP evaluator would give them. Fix the expression |
@@ -125,7 +125,7 @@ or surface.
 | `<what>: unified ground dielectric_dielectric (facet refraction) is not supported` | as above (a glisur ground one reads: GLISUR's facet refraction) |
 | `<what>: <key> is not supported` · `<what>: <key> (<why>) is not supported` | a property lumen does not read (SURFACEROUGHNESS, for example). Remove it, or ask for it |
 | `<what>: polish <value> outside [0, <max>] (or exactly 1)` · `<what>: sigma_alpha <value> outside [<min>, <max>] (or exactly 0)` | the opticalsurface `value` is outside the range lumen's facet samplers cover (sigma_alpha 0 is read as Geant4 reads it: the lobe is the spike; above 1 rad, G4OpticalSurface's default, Geant4's own facet draw departs from the unified distribution: `lumen.rules.choices`, `SIGMA_MAX`) |
-| `<what>: GROUPVEL must hold positive speeds (m / ns)` | a GROUPVEL table times the photons, as in Geant4; fix its values |
+| `<what>: GROUPVEL must hold speeds in (0, c] in m / ns (c = <c> m / ns), got <min> to <max>: in mm / ns it is 1000 times too fast` | a GROUPVEL table times the photons, as in Geant4; give its speeds in m / ns (one written in mm / ns, Geant4's internal unit, is 1000 times too fast) |
 | `<what>: <key> must be a table` · `<what>: <key> must be a constant (G4OpMieHG reads a constant property)` | the property has the wrong shape for what Geant4 reads |
 | `<what>: MIEHG without MIEHG_FORWARD_RATIO: G4OpMieHG aborts (mat202) at the first Mie event; add MIEHG_FORWARD_RATIO` | add the property |
 | `<what>: MIEHG_FORWARD_RATIO <r> without <key>: G4OpMieHG aborts (mat202) at the first <lobe> Mie event; add <key>` | add MIEHG_FORWARD or MIEHG_BACKWARD |
@@ -137,7 +137,6 @@ or surface.
 | `material <name>: no <keys> for Geant4 <version><hint>` | the material lacks Geant4 11's scintillation keys (a GDML's complete Geant4-10 keys are read as them at import) |
 | `<what>: a complex index on a ground finish (the facet's Fresnel) is not supported` | use a polished finish |
 | `opticalsurface <name>: its reading detects nothing` | the surface in front of a `border_into` sensor is read as any surface is (the same refusals) and cannot detect the way Geant4 would. Use a detecting form, or the `any_entry` rule |
-| `opticalsurface <name>: its reader returned no detecting SensorEntry` | a reader that is not a detecting reading; the sensor group's `surface` is `lumen:geant4` or a registered reader |
 | `WLS boxes <lvs> are thinner than the band where they are placed: ...` | a wavelength-shifting film the navigator cannot resolve: lumen lowers no film; thicken it in the recipe (SBND's CPA foil split, lumen-tpc) |
 
 ### The recipe and the sensor groups
@@ -145,23 +144,21 @@ or surface.
 | Message | Error | Meaning and fix |
 |---|---|---|
 | `no volume, physvol or physvol path <name> placed under the world` | `ValueError` | the recipe's `detector_volume` names no logical volume, physvol or physvol path placed under the world (names are stored without Geant4's pointer suffix where unique) |
-| `detector volume <name> is placed <n> times (<paths>): give the physvol path of the one to simulate` | `ValueError` | the recipe's `detector_volume` is a logical volume placed more than once: give one placement's physvol path |
-| `gdml: no volume of material matching <materials>` | `ValueError` | `detector_volume="auto:<materials>"` found no such volume |
+| `detector volume <name> is placed <n> times (<paths>): lumen simulates one placement of the detector volume; to simulate all of them give their common mother, detector volume <mother>; or give the physvol path of the one to simulate` | `ValueError` | the recipe's `detector_volume` is a logical volume placed more than once: give their common mother to simulate every placement, or one placement's physvol path (when the paths are not distinct the message says so: rename the placements) |
+| `no volume of a material named <names> (ignoring case): name one of the detector's materials (<materials>)` | `ValueError` | `detector_volume="auto:<materials>"` found no such volume |
 | `recipe <name> needs the inputs <names>` | `ValueError` | pass `inputs={...}` to `lumen.convert` |
 | `sensor group <name>: rule <rule> is not one of ('border_into', 'any_entry')` | `ValueError` | spell the rule |
 | `sensor group <name>: give exactly one of lv and lv_pattern` | `ValueError` | select by name or by pattern, not both |
 | `sensor groups <a> and <b> share the volume <lv> but read its surfaces differently` | `LibraryError` | `border_into` groups that share a volume (by the id map's columns) read it with one surface reader and one efficiency on entry |
-| `sensor group <name>: border_into reads its surfaces with one of <readers>, not <surface>` | `LibraryError` | the surface reader is `SensorGroup.surface`: `lumen:geant4` or a registered reader |
-| `sensor group <name>: any_entry counts every entry and reads no surface (got surface <surface>; lumen:counting is removed): leave surface unset` | `ValueError` | an `any_entry` group takes no surface reader |
 | `sensor group <name>: a group with a value set has every absorption entering counted and its value set's efficiency applied after tracking: drop the setting entry_efficiency` | `ValueError` | drop the setting; the value set's `efficiency` applies after tracking |
 | `sensor group <name>: a name is letters, digits and '_', not starting with a digit (it is a segment of the keys sensors/<group>/<field>)` · `two sensor groups are named <name>` | `ValueError` | rename the group |
 | `volume <lv> is selected by the sensor groups <names>: a sensor is in one group` | `LibraryError` | narrow the groups' `lv` or `lv_pattern` |
 | `sensor group <name>: any_entry counts with its setting 'entry_efficiency' or a value set (its sensor model applies the efficiency after tracking)` | `LibraryError` | give the group `settings={"entry_efficiency": ...}`, or a value set (`values=`) |
 | `sensor group <name>: unknown settings <unknown> (the settings are <SETTINGS>)` · `<what>: unknown setting <key> (known: <keys>)` · `<what>: setting <key> must be <type>, got <value>` | `ValueError` | a misspelt sensor-group or optics setting (`entry_efficiency`, not `efficiency`) |
-| `material <name>: optics model <model> is not one this library reads` · `surface <name>: optics model <model>; a surface is read by Geant4's reading, 'geant4'` | `LibraryError` | a recipe bound an optics model that is not installed |
+| `surface <name>: optics model <model>; a surface is read by Geant4's reading, 'geant4'` | `LibraryError` | a recipe bound an optics model to a surface: lumen reads every surface as Geant4 does |
 | `material <name>: medium <medium> is defined by another material already` · `material <name> of the tree is not in the detector file` | `LibraryError` | a recipe decision about materials that does not fit the file |
 | `logical volume <lv> has two skin surfaces (<a>, <b>): Geant4 keeps the first registered; refusing the ambiguity` | `LibraryError` | a recipe added a second skin |
-| `WCSim PMT <type> (<class>): QE tables of <n> / <m> points, not 20` · `glass_faces: <path>: interior LV <lv> has glass faces of <faces>` · `ANNIE: PMTwiseQE on (pmt_qe.txt by WCSim tube id) is not implemented` | `ValueError` | the shipped WCSim recipes (SK, WCTE, ANNIE) check the GDML and the WCSim source they read. Use the GDML and WCSim version they were written for |
+| `glass_faces: <path>: interior LV <lv> has glass faces of <faces>` | `ValueError` | the shipped WCSim recipes (SK, WCTE, ANNIE) check the GDML and the WCSim source they read. Use the GDML and WCSim version they were written for |
 | `sbnd: OpDet channels are not unique` · `LArSoft table <key>: length unit <unit> is not one of <units>` | `ValueError` | the same for the shipped LArSoft recipes (SBND, MicroBooNE) |
 
 ### Material tables (`LawError`)
@@ -182,15 +179,14 @@ its values there bound it at every wavelength.
 | `<path>: written by another lumen (format <schema>); this lumen reads <format>: <remedy>` | `FormatError` | a detector file, sensor set or calibration written by another lumen version: lumen reads no other format. The remedy says how to write it again: convert the detector again (detector files and sensor sets), or save the calibration again from a detector this lumen loads |
 | `<path>: <file> does not match the manifest (changed since it was written)` | `FormatError` | a file inside the detector file was edited. Convert again; never edit a detector file by hand |
 | `load(parts=): <target> is not materials/<M> of this detector` | `ValueError` | name a material record of the detector (a surface's parts are not hooks in 0.2) |
-| `<record>: optics model <name> is not lumen's own nor registered (...)` | `LibraryError` | import the module that registers the model (or install its package) before `lumen.load` |
-| `<record>: optics model <name> is not a medium model` (or surface) | `LibraryError` | a surface model bound to a material, or the reverse |
-| `<what>: outcome probabilities outside [0, 1] or not summing to 1 at <params>` | `ModelError` | the model's `probs` over the six outcomes, checked at its first build over incidences and its parameters' range corners |
+| `material <name>: optics model <model> is not one this build reads as a medium (<names>; a model of your own is passed as a value: lumen.load(..., parts=))` | `LibraryError` | the material's optics model is neither lumen's own nor passed to the load: pass it, `lumen.load(..., parts={"materials/<M>": model})` |
+| `load(parts=): <target>: <model> is neither a medium model (lumen.medium_model) nor one of lumen's own (<names>)` | `LibraryError` | pass a medium model, or the name of one of lumen's own |
 | `<what>: its sampler does not draw its density (chi2/ndf <x>)` | `ModelError` | the lobe's `sample` and `logpdf` disagree; fix one |
 | `load(responses=): <name> declares <keys>, keys the detector has already (rename them)` | `ValueError` | a response parameter named like a sensor model's value (lumen:sensor has `gain`, `qe`, ...): rename it |
 | `<path> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.convert(..., overwrite=True)`, or another path |
 | `non-finite number <x>: the detector file stores finite numbers only` · `cannot store <type> in JSON` · `two arrays at <path>` | `FormatError` | a recipe decision produced a value the format cannot store |
 | `no detector file at <path> (a detector is its file: convert it first, lumen.convert)` | `FileNotFoundError` | pass the detector file's path, or convert it first |
-| `<group>: <name> is registered already` | `ValueError` | two packages register the same name |
+| `optics model <name>: two models of one name` | `ValueError` | two medium models passed to one load share a name: rename one |
 
 ### Calibrations
 
@@ -198,7 +194,6 @@ its values there bound it at every wavelength.
 |---|---|---|
 | `no calibration <name> in <directories>` | `FileNotFoundError` | save it in a directory on `LUMEN_DETECTORS`, or check the name |
 | `calibration <path> exists: choose a new name` | `FileExistsError` | calibrations are never overwritten |
-| `calibration parent cycle through <name>` | `ValueError` | two calibrations name each other as parent |
 | `calibration <name>: unknown keys <keys>` | `KeyError` | the calibration was made for another detector, or for a key it does not have |
 
 ### Sensor value sets (`SensorValuesError`)
@@ -234,24 +229,21 @@ A value set whose status is `unverified`, or which carries a `warning`, loads wi
 
 | Message | Error | Meaning and fix |
 |---|---|---|
-| `simulate: one sensor group with a sensor model (lumen.sensors) is supported, the sensor set has <names>` | `ValueError` | lumen reads at most one group with a sensor model; the other groups (counting) give arrivals only, and a detector without one gives arrivals and no histograms. Several PMT types in one group share one value set |
 | `simulate: the source is a <type>, not a lumen.sources.Source: give photons you have as FromArrays, a source of your own as a @lumen.source function` | `TypeError` | `simulate` takes a source only |
-| `the histograms need <x> GB (<each> GB by sensor group) and the photons in flight <r> GB, over the device's <y> GB: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
+| `the readout's cells need <x> GB (float32; with the photons in flight <r> GB), over the device's <y> GB: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
 | `the photon loop expects the GPU (<why>) but JAX runs on <backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | a GPU job whose JAX did not start CUDA. Check `jax.devices()` |
 | `tallymap: the kernel backend cannot run on the CPU here: <why> Fix: install g++ (or point $CXX at GCC or Clang with OpenMP; Linux only); or pass backend='xla' (plain JAX, much slower)` | `tallymap.UnsupportedError` | from tallymap, running on the CPU (`backend="auto"` without a GPU, or `"cpu"`): no C++ compiler with OpenMP. Install g++ (or set `CXX`), or pass `backend="xla"` |
 | `simulate: a launch of <n> photons appends <records> deposit records, over the <slots> that fit the device beside the readout's cells: give a smaller chunk` | `MemoryError` | a given `chunk` whose launch's records do not fit beside the readout (the default chunk runs such a launch again, smaller). Give a smaller chunk, or leave it out |
 | `<source> emits its <n> rows, one photon each: simulate it with samples=<n> (or None), not <samples>` | `ValueError` | a source of one photon per row (`FromArrays`, a `Point` with per-row fields) is traced row by row, each once: fewer samples would drop rows, more would trace empty ones. Leave `samples` out |
 | `<source>: its per-row fields have different numbers of rows <counts>: give each the same rows (or one value for all)` | `ValueError` | the columns of a per-row source differ in length. Give every column the same rows |
-| `source <name>: a parameter that moves its photons (declare it moves=True and give it in wrt)` | `GradientNotAvailable` | a tangent reached the photons' position, direction or wavelength without the moving-source method: declare the parameter `moves=True` and list its key in `wrt`; a wavelength or intensity parameter enters by `reweight` |
-| `source <name>: Photons.<field> has shape <s>, expected <s> float (n = 256)` | `SourceError` | the function's output, checked at first use with n = 256 |
+| `source <name>: a tangent reaching its photons' x, d or lam moves where the light starts: a source-position derivative is not available in this version (docs/explanation/known-limits.md)` · `<source>.<field> moves where the light starts: ...` | `GradientNotAvailable` | a derivative reached where the photons start (their position, direction or wavelength): it is not available in this version. Calibrate that value by value |
+| `source <name>: Photons.<field> has shape <s> <dtype>, expected <s> float (n = 256)` | `SourceError` | the function's output, checked at first use with n = 256 |
 | `source <name>: host callbacks [...] (a source is plain JAX)` | `SourceError` | remove `jax.pure_callback` / `io_callback` from the source |
-| `simulate: '<key>' carries a derivative but is not in wrt: name every key you differentiate in wrt (it decides the derivative's roulette, its one-sided derivative at a range's edge and the moving-source method)` | `GradientNotAvailable` | a key carries a tangent (`jax.jvp`, `jax.grad`) but `wrt` does not name it: add it to `wrt`, and give the same `wrt` to the runs you compare with |
-| `simulate: diagnostics run in one chunk (their cells are indexed by the photon); samples <n> > chunk <c>` | `ValueError` | give `chunk >= samples` with `diagnostics=` |
+| `simulate: a probe diagnostic runs in one chunk (its cells are indexed by the photon); samples <n> > chunk <c>: pass chunk >= samples` | `ValueError` | give `chunk >= samples` with `diagnostics=` |
 | `<source> reads <key>: pass the detector's parameters` | `KeyError` | a source that reads detector values (scintillation yields) was emitted without them |
-| `<material>: no <keys> (Geant4 <version> emits none)` | `KeyError` | a scintillation source in a material without scintillation properties |
+| `<material>: no <keys> (Geant4 11 emits none or aborts<hint>)` | `KeyError` | a scintillation source in a material without scintillation properties |
 | `Point: give a wavelength (lam) or a spectrum, not both` | `ValueError` | give exactly one |
-| `time spread <name>: a scintillation emission profile combines in closed form only with the 'gaussian' time spread; use form 'gaussian' for scintillation light` | `ValueError` | use a gaussian time spread in the value set for scintillation light |
-| `<name>: ascending wavelengths and a non-negative, non-zero spectrum of the same length` · `spectrum <name>: needs a non-negative intensity with positive integral` · `spectrum <name>: negative intensities` | `ValueError` | fix the source spectrum |
+| `spectrum <name>: needs a non-negative intensity with positive integral` | `ValueError` | fix the source spectrum |
 | `the photon loop (<name>) closes over <n> float array(s) <names>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | a plug-in captured a number in a closure; such a number would silently get a zero derivative. Declare it as a parameter |
 | `max_vertices must be >= 1, got <n>` · `photon_chunks: samples >= 0 and chunk > 0, got <a>, <b>` | `ValueError` | invalid run settings |
 
@@ -299,7 +291,7 @@ both, and the lost light comes from an overlap of an opaque volume and a transpa
 | `sensor group <name>: value set <set> has no waveform readout (readout <readout>); use a value set with a pulse and readout 'waveform'` | `ValueError` | as the message says |
 | `waveform_nll: data of shape <shape>, the expected waveform is <shape>` | `ValueError` | the data must have one row per channel and one column per sample |
 | `node_spacing: the narrowest time spread must be > 0 ns; declare its range in the value set` | `ValueError` | a value set whose timing ranges do not define a time grid |
-| `Grid: give lam_edges or lam_knots, not both` · `Grid.<name>: at least two ascending values` · `Grid: nt >= 0 and dt > 0` | `ValueError` | a histogram grid built by hand with invalid values |
+| `Axis <name>: exactly one of knots or edges, at least two ascending values` · `Grid: distinct axis names, got <names>` · `Grid: nt >= 0 and dt > 0` | `ValueError` | a histogram grid built by hand with invalid values |
 
 ## Exporting to GDML (`ExportError`)
 
@@ -314,9 +306,7 @@ both, and the lost light comes from an overlap of an opaque volume and a transpa
 | `solid <name>: type <type> has no GDML spelling in the exporter (supported: <types>)` · `solid <name> (<type>): attributes <names> are not <type> attributes` | a solid the exporter cannot write |
 | `the placements are not in an order a GDML file can hold (...)` | (a verbatim message) a detector file built in an order GDML cannot express |
 | `a matrix and a position share a name` · `matrix <name>: Geant4 would define the constant <c> twice` | a name clash in the written file; report it |
-| `surface <name>: lumen:larsoft_reflector needs REFLECTIVITY and DIFFUSE_FRACTION tables on the same energies` · `surface <name>: lumen:larsoft_reflector is a dielectric_metal, unified, ground surface with sigma_alpha 0` (`ValueError`) | a LArSoft reflector surface whose record cannot be written in its Geant4 form |
-| `unknown Geant4 target(s) <names>: the exporter knows <names>` · `<option>=<value>: one of <allowed>` (`ValueError`) | an export option spelt wrongly |
-| `no sensor set <name> (the detector file has <names>)` | pass an existing sensor set |
+| `on_lossy=<value>: one of ('error', 'omit')` (`ValueError`) | an export option spelt wrongly |
 
 ## Validation checks
 
@@ -325,7 +315,7 @@ both, and the lost light comes from an overlap of an opaque volume and a transpa
 | `<url>: cannot fetch the release asset (<reason>)` | `ReferenceStoreError` | the reference data is fetched on first use from its release asset: check the network, set `LUMEN_ASSETS` to a mirror of the release assets, or set `LUMEN_DATA` to a directory that already holds the products |
 | `no <check> check named <name>; the manifests list <names>` · `no reference product <id> in the manifests` · `<path>: missing from the store` · `<path>: sha256 differs from the manifest (<digest>)` · `<url>: sha256 differs from the manifest (<digest>)` · `<path>: schema <schema>, this lumen reads <schema>` | `ReferenceStoreError` | the reference data is missing, or not the one the manifest names |
 | `<path> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | outputs never go into the reference store |
-| `the geometry check needs Geant4's answers: give the g4ref binary (--g4ref)` · `<gdml> is not the GDML <path> was converted from (<sha256>)` | `ValueError` | the geometry check compares against the GDML the detector was converted from |
+| `the geometry check probes two GDMLs (the export and the original): give the g4ref binary` · `<gdml> is not the GDML <path> was converted from (<sha256>)` | `ValueError` | the geometry check compares against the GDML the detector was converted from |
 | `g4ref failed (<code>): <output>` · `<csv>: <n> answers for <m> points (probed on other points?)` | `RuntimeError` | g4ref did not run, or answered for other points |
 | `sensor match: <n> reference sensors farther than <tol> mm from any lumen sensor (largest <d> mm)` | `ValueError` | the reference was made from another geometry |
 | `<n> sensors but <m> sensor volumes in the navigator` | `ValueError` | internal; report it |
@@ -342,8 +332,9 @@ Four have a user-side fix:
   <medium>`: a surface of a registered surface model (no Geant4 reading says what happens there) transmits into a
   material without RINDEX. Give the material a RINDEX, or bind a surface Geant4 reads (lumen follows Geant4's rule for
   its type and finish).
-- `navigator: mesh definition <name> is a sensor` or `navigator: mesh definition <name> with daughters`: not
-  supported. Make the sensor a solid, or move the daughters out of the mesh.
+- `navigator: tessellated volume <name> is a sensor: a mesh reports its first hit only; select a volume of a CSG
+  solid` or `navigator: tessellated volume <name> has daughters: a mesh is opaque (first hit only), so place them in
+  its mother`: not supported. Make the sensor a solid, or move the daughters out of the mesh.
 - `sensor PV <name> also has a skin surface <s> on its LV`: remove the skin from the sensor's logical volume.
 - `bordersurface <name> (<a> -> <b>): no adjacent world instances (...)`: a border from the detector volume into a
   volume outside it other than its mother or a sibling that encloses it. lumen's outside is one region: choose a
