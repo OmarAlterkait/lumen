@@ -1,0 +1,111 @@
+# lumen-sim: the lumen image (lumen.def) with the Geant4 tool chain the reference recipes run in: Geant4 10.7.4
+# (sequential, GDML, every dataset), ROOT 6.26/16, WCSim e2dc7a48 (WCSim/WCSim, with the patches in wcsim/), and a C++
+# compiler (g4ref is compiled from lumen's source on first use). /opt/lumen-sim/toolchain.json identifies the tool
+# chain; a reference's key hashes it (lumen.compare.recipes), never the image's digest. Build and use: docs/howto/images.md.
+#
+#   cd tools/images && apptainer build lumen-sim.sif lumen-sim.def      (lumen.sif built first, in this directory)
+
+Bootstrap: docker
+From: ubuntu:22.04
+Stage: build
+
+%files
+  wcsim /opt/src/wcsim-patches
+
+%post
+  set -eu
+  export DEBIAN_FRONTEND=noninteractive
+  G4=10.07.p04; G4_SHA=66bb263042af5e122034c29935b89908c45b85f30d2e9e3c454805b99a603e29
+  ROOT=6.26.16; ROOT_SHA=5defb828d382649dc689440550f8241476a4071e0f0c6029697163baddb29e7b
+  WCSIM=e2dc7a48b1f83c74a541123542606a90d7b67a6f
+  N=$(nproc)
+  apt-get update
+  apt-get install -y --no-install-recommends build-essential cmake git curl ca-certificates python3 \
+    libxerces-c-dev libexpat1-dev zlib1g-dev liblzma-dev libzstd-dev liblz4-dev libxxhash-dev libpcre3-dev \
+    libfreetype6-dev libgsl-dev libtbb-dev
+  cd /opt/src
+  t0=$(date +%s)
+  curl -fsSL -o g4.tgz https://geant4-data.web.cern.ch/releases/geant4.$G4.tar.gz
+  echo "$G4_SHA  g4.tgz" | sha256sum -c
+  tar xzf g4.tgz
+  G4_OPTS="-DCMAKE_BUILD_TYPE=Release -DGEANT4_BUILD_CXXSTD=17 -DGEANT4_USE_GDML=ON -DGEANT4_BUILD_MULTITHREADED=OFF \
+    -DGEANT4_INSTALL_DATA=ON -DGEANT4_INSTALL_EXAMPLES=OFF -DGEANT4_USE_SYSTEM_EXPAT=ON -DGEANT4_USE_SYSTEM_ZLIB=ON"
+  cmake -S geant4.$G4 -B g4b -DCMAKE_INSTALL_PREFIX=/opt/geant4 $G4_OPTS
+  cmake --build g4b -j$N && cmake --install g4b
+  t1=$(date +%s)
+  curl -fsSL -o root.tgz https://root.cern/download/root_v$ROOT.source.tar.gz
+  echo "$ROOT_SHA  root.tgz" | sha256sum -c
+  tar xzf root.tgz
+  ROOT_OPTS="-DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=17 -Dx11=OFF -Dopengl=OFF -Dxrootd=OFF \
+    -Dbuiltin_xrootd=OFF -Droofit=OFF -Dtmva=OFF -Dpyroot=OFF -Dmathmore=OFF -Dhttp=OFF -Dwebgui=OFF -Droot7=OFF \
+    -Ddavix=OFF -Dfftw3=OFF -Dmysql=OFF -Dpgsql=OFF -Dsqlite=OFF -Dssl=OFF -Dimt=OFF -Dgdml=OFF -Dclad=OFF \
+    -Dvdt=OFF -Dasimage=OFF -Dgviz=OFF -Dfitsio=OFF -Dtesting=OFF -Dspectrum=OFF"
+  cmake -S root-$ROOT -B rb -DCMAKE_INSTALL_PREFIX=/opt/root $ROOT_OPTS
+  cmake --build rb -j$N && cmake --install rb
+  t2=$(date +%s)
+  # WCSim: the commit the WC references name, with lumen's patches (a GDML writer; the stepping action's boundary
+  # cast, which crashes on Geant4 10.7; HyperK's obsolete-geometry exit removed; the C++ standard ROOT needs); built
+  # against the Geant4 and ROOT above
+  git clone -q https://github.com/WCSim/WCSim.git wcsim-src
+  git -C wcsim-src checkout -q $WCSIM
+  for p in /opt/src/wcsim-patches/*.patch; do git -C wcsim-src apply "$p"; done
+  bash -c ". /opt/root/bin/thisroot.sh; . /opt/geant4/bin/geant4.sh; \
+    cmake -S wcsim-src -B wb -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/wcsim -DWCSim_Geant4_UIVis=OFF && \
+    cmake --build wb -j$N && cmake --install wb"
+  t3=$(date +%s)
+  mkdir -p /opt/lumen-sim
+  python3 - "$G4" "$G4_SHA" "$G4_OPTS" "$ROOT" "$ROOT_SHA" "$ROOT_OPTS" "$WCSIM" "$((t1-t0))" "$((t2-t1))" "$((t3-t2))" "$N" <<'PY'
+import hashlib, json, pathlib, platform, subprocess, sys
+g4, g4sha, g4o, root, rootsha, rooto, wcsim, tg4, troot, twc, n = sys.argv[1:]
+run = lambda *c: subprocess.run(c, capture_output=True, text=True).stdout.strip()
+patches = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(pathlib.Path("/opt/src/wcsim-patches").glob("*.patch"))}
+tool = {"geant4": {"version": "10.7.4", "tarball": f"geant4.{g4}.tar.gz", "sha256": g4sha, "options": g4o.split()},
+        "root": {"version": root, "sha256": rootsha, "options": rooto.split()},
+        "wcsim": {"repository": "https://github.com/WCSim/WCSim", "commit": wcsim, "patches": patches},
+        "compiler": run("g++", "--version").splitlines()[0], "glibc": run("ldd", "--version").splitlines()[0],
+        "os": run("sh", "-c", ". /etc/os-release; echo $PRETTY_NAME"), "machine": platform.machine()}
+json.dump(tool, open("/opt/lumen-sim/toolchain.json", "w"), indent=1, sort_keys=True)
+json.dump({"build_seconds": {"geant4": int(tg4), "root": int(troot), "wcsim": int(twc)}, "cores": int(n)},
+          open("/opt/lumen-sim/build-stats.json", "w"), indent=1)
+PY
+  # the environment, explicit (geant4.sh and thisroot.sh need bash; %environment is sourced by sh)
+  { echo "export ROOTSYS=/opt/root"
+    echo "export PATH=/opt/geant4/bin:/opt/root/bin:/opt/wcsim/bin:\$PATH"
+    echo "export LD_LIBRARY_PATH=/opt/geant4/lib:/opt/root/lib:/opt/wcsim/lib\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+    echo "export CMAKE_PREFIX_PATH=/opt/geant4:/opt/root"
+    /opt/geant4/bin/geant4-config --datasets | awk '{print "export " $2 "=" $3}'
+  } > /opt/lumen-sim/env.sh
+  cat /opt/lumen-sim/env.sh /opt/lumen-sim/build-stats.json
+  du -sh /opt/geant4 /opt/root /opt/wcsim
+
+Bootstrap: localimage
+From: lumen.sif
+Stage: final
+
+%files from build
+  /opt/geant4
+  /opt/root
+  /opt/wcsim
+  /opt/lumen-sim
+
+%post
+  set -eu
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update
+  apt-get install -y --no-install-recommends build-essential cmake libxerces-c-dev libexpat1-dev zlib1g-dev \
+    liblzma-dev libzstd-dev liblz4-dev libxxhash-dev libpcre3-dev libfreetype6-dev libgsl-dev libtbb-dev
+  rm -rf /var/lib/apt/lists/*
+
+%environment
+  export PATH=/opt/lumen/bin:$PATH
+  . /opt/lumen-sim/env.sh
+  export WCSIM_BUILD_DIR=/opt/wcsim LUMEN_SIM_TOOLCHAIN=/opt/lumen-sim/toolchain.json
+
+%labels
+  org.lumen.image lumen-sim
+  org.lumen.geant4 10.7.4
+  org.lumen.root 6.26.16
+  org.lumen.wcsim e2dc7a48b1f83c74a541123542606a90d7b67a6f
+
+%help
+  lumen + Geant4 10.7.4, ROOT 6.26/16, WCSim e2dc7a48: python -m lumen.compare reference build NAME. docs/howto/images.md.
