@@ -394,7 +394,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `simulate: truth rows are built on the host from each chunk: run them outside jax.jit and jax.vmap` | `ValueError` | `lumen.api` |
 | `simulate: truth rows decide each photon's fate at the run's own values; a reference= other than params is refused (leave it out)` | `ValueError` | `lumen.api` |
 | `simulate: with truth rows the roulette must be a number <= 1 (got <r>)` | `ValueError` | `lumen.api` |
-| `the readout's cells need <cells> GB (float32; with the photons in flight <fixed> GB), over the device's <limit> GB: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen.api` |
+| `the readout's cells need <cells> GB (float32), twice at the run's end, over the <free> GB free: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen.api` |
 | `<free> sensors are in no sensor group, e.g. <free> (id-map columns <cols>): the groups that select a volume select each of its sensors, in exactly one group` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> declares <taken>, keys the detector has already (rename them)` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> reads group <group>; the groups are <groups>` | `ValueError` | `lumen.build.build` |
