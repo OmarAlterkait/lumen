@@ -583,6 +583,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `the sensor set: <err>: convert the detector again` | `FormatError` | `lumen.format.sensorsets` |
 | `two sensor groups are named <name>` | `ValueError` | `lumen.format.sensorsets` |
 | `(a message built at run time)` | `YAMLError` | `lumen.format.yaml` |
+| `<file_name>, line <line>: the key <key> is given twice in one mapping` | `YAMLError` | `lumen.format.yaml` |
 | `<k> <name> is defined in <where> and in <name>` | `YAMLError` | `lumen.format.yaml` |
 | `<k> is <out> in <where> and <v> in <name>` | `YAMLError` | `lumen.format.yaml` |
 | `<name>: <k> is a list` | `YAMLError` | `lumen.format.yaml` |
