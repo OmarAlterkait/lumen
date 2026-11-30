@@ -90,7 +90,7 @@ These mean the file is not GDML as Geant4 10.7 or 11 reads it. Geant4 refuses ea
 | `gdml <path>: <tag> <name> <attribute>: <literal> is overflow as a double: Geant4 refuses it too` | a number too large for a double |
 | `gdml <path>: matrix <name>: <detail>` · `coldim <n>` | a malformed matrix |
 | `<what>: <detail>` | an expression in an attribute did not evaluate; the detail is one of the next rows |
-| `cyclic definition of <name>` · `unknown identifier <name>` · `missing value` · `bad token in <text> at <pos>` · `trailing tokens in <text>` · `bad call of <name>` · `unknown function <name>` · `unknown matrix <name>` · `index out of range: <name><index>` · `missing )` · `unexpected token <token>` | the expression evaluator's errors, as Geant4's CLHEP evaluator would give them. Fix the expression |
+| `<text> does not evaluate: <reason>` · `cyclic definition of <name>` · `unknown identifier <name>` · `missing value` · `bad token in <text> at <pos>` · `trailing tokens in <text>` · `bad call of <name>` · `unknown function <name>` · `unknown matrix <name>` · `index out of range: <name><index>` · `missing )` · `unexpected token <token>` | the expression evaluator's errors, as Geant4's CLHEP evaluator would give them (`does not evaluate`: a division by zero, an overflow, a function's domain or argument count, or an expression nested too deeply). Fix the expression |
 
 ### Converting the GDML (`ImportRefused`)
 
@@ -640,6 +640,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `opticalsurface <surface>: <attr> <t> is no value of Geant4's enum (0 to <len>: <join>)` | `ImportRefused` | `lumen.gdml.importer` |
 | `tessellated <name>: no facets` | `ImportRefused` | `lumen.gdml.importer` |
 | `(a message built at run time)` | `GDMLError` | `lumen.gdml.reader` |
+| `<s> does not evaluate: <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `<type> <name>: solid <r> is not defined` | `GDMLError` | `lumen.gdml.reader` |
 | `<what>: <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `<what>: <s> is expected to have an integer value (G4GDMLEvaluator::EvaluateInteger)` | `GDMLError` | `lumen.gdml.reader` |

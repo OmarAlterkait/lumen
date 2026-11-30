@@ -166,6 +166,8 @@ class Evaluator:
             v = self._expr()
             if self._p != len(toks):
                 raise GDMLError(f"trailing tokens in {s!r}")
+        except (ArithmeticError, ValueError, TypeError, RecursionError) as e:  # 1/0, exp(1000), log(-1), sin(1, 2)
+            raise GDMLError(f"{s!r} does not evaluate: {e}") from None
         finally:
             self._t, self._p = saved
         return v
