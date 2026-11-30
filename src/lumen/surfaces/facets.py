@@ -445,8 +445,10 @@ def _interface(w0, m, n_a, n_b, er, ei):
     n_a into n_b: R the reflectance of the photon's own state (total reflection included: R = 1)."""  # noqa: D205, D209
     s_ax = polar.s_axis(w0, m)
     comps = polar.components(er, ei, w0, s_ax)
-    amps = fresnel.amplitudes(-jnp.sum(w0 * m, -1), n_a, n_b)
+    c = -jnp.sum(w0 * m, -1)
+    amps = fresnel.amplitudes(c, n_a, n_b)
     R = jnp.clip(fresnel.reflectance(jnp.abs(comps[0]) ** 2, jnp.abs(comps[1]) ** 2, amps[0], amps[1]), 0.0, 1.0)
+    R = jnp.where(outcomes.total_reflection(c, n_a / n_b), jnp.ones_like(R), R)  # all of it, as the types' F
     return R, s_ax, comps, amps
 
 

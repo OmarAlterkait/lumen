@@ -47,7 +47,7 @@ from lumen._core import domains
 from lumen._core.domains import FRACTION, POSITIVE
 from lumen._core.safe import clip01
 from lumen.params import Param
-from lumen.surfaces import fresnel, polar
+from lumen.surfaces import fresnel, outcomes, polar
 from lumen.surfaces.outcomes import (
     BACKSCATTER,
     DIFFUSE,
@@ -253,9 +253,13 @@ def _real(get, ctx, f):
     """Return the two media's interface (G4OpBoundaryProcess::DielectricDielectric): R splits into specular F and
     refraction 1 - F, F the Fresnel reflectance of the amplitudes (``fresnel.amplitudes``: total reflection included),
     at the photon's own state when polarised."""  # noqa: D205, D209
-    amps = fresnel.amplitudes(cos_incidence(ctx), ctx["n1"], ctx["n2"])
+    c = cos_incidence(ctx)
+    amps = fresnel.amplitudes(c, ctx["n1"], ctx["n2"])
     fs, fp = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
     F = jnp.clip(fresnel.reflectance(fs, fp, amps[0], amps[1]), 0.0, 1.0)
+    # total reflection reflects all of it: |r|^2 rounds to within a few ulps of 1 there, and a refraction share drawn
+    # from that rest would put the photon on the far side heading back (the refraction's direction is the mirror)
+    F = jnp.where(outcomes.total_reflection(c, ctx["n1"] / ctx["n2"]), F32(1.0), F)
     zero = F32(0.0)
     return get("R"), (F, zero, zero, zero, 1.0 - F), _amps8(amps)
 
