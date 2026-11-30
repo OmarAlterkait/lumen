@@ -15,6 +15,7 @@ from lumen.format.calibrations import Table
 from lumen.tools.fit import TRUTH_SEEDS
 
 R, ABS, SA = "surfaces/Liner/REFLECTIVITY", "materials/Water/ABSLENGTH", "surfaces/Liner/sigma_alpha"
+RI = "materials/Water/RINDEX"
 AMP = jnp.asarray([400.0, 900.0, 250.0, 1300.0, 700.0, 520.0], jnp.float32)  # six bins
 POW = jnp.asarray([[1.0, 0.0], [0.0, 1.0], [2.0, 1.0], [1.0, 3.0], [0.5, 0.5], [0.0, 0.0]], jnp.float32)
 DIST = jnp.asarray([1.0, 2.0, 0.5, 1.5, 3.0, 2.5], jnp.float32)
@@ -33,13 +34,41 @@ def p0(converted):  # noqa: F811
 
 def test_a_space_is_its_keys_values_transformed_by_their_range(p0):
     s = tools.Space(p0, [R, ABS, SA])
-    assert s.sizes == (2, 2, 1) and s.log(R) and s.log(ABS) and not s.log(SA)
-    x = s.vector()
-    np.testing.assert_allclose(x[:2], np.log(p0[R].value)) and np.testing.assert_allclose(x[4], p0[SA])
-    back = s.params(x + np.r_[0.1, 0.0, 0.0, 0.0, 0.05])
+    assert s.sizes == (2, 2, 1) and [s.transform(k) for k in (R, ABS, SA)] == ["logit", "log", "logit"]
+    assert tools.Space(p0, [RI]).transform(RI) == "value" and p0.info(RI).range == (1.0, np.inf)
+    assert p0.info(R).range == (0.0, 1.0) and p0.info(ABS).range == (0.0, np.inf)
+    (lo, hi), x, r = p0.info(SA).range, s.vector(), np.asarray(p0[R].value, np.float64)
+    np.testing.assert_allclose(x[:2], np.log(r / (1.0 - r)))
+    np.testing.assert_allclose(x[2:4], np.log(p0[ABS].value)) and np.testing.assert_allclose(x[4], np.log(
+        (p0[SA] - lo) / (hi - p0[SA])))  # fmt: skip
+    back = s.params(x + np.r_[0.1, 0.0, 0.2, 0.0, 0.05])
     assert isinstance(back[R], Table) and np.array_equal(back[R].energy, p0[R].energy)
-    np.testing.assert_allclose(back[R].value[0], p0[R].value[0] * np.exp(0.1), rtol=1e-6)
-    np.testing.assert_allclose(back[SA], p0[SA] + 0.05, rtol=1e-6)
+    np.testing.assert_allclose(back[R].value[0], 1.0 / (1.0 + np.exp(-(x[0] + 0.1))), rtol=1e-6)
+    np.testing.assert_allclose(back[ABS].value[0], p0[ABS].value[0] * np.exp(0.2), rtol=1e-6)
+    np.testing.assert_allclose(back[SA], lo + (hi - lo) / (1.0 + np.exp(-(x[4] + 0.05))), rtol=1e-6)
+    np.testing.assert_allclose(s.vector(back), x + np.r_[0.1, 0.0, 0.2, 0.0, 0.05], rtol=1e-5)
+
+
+def test_a_two_sided_range_is_never_left_and_a_fit_refuses_what_a_run_would_count_invalid(p0):
+    """A key with two finite ends is varied in the logit of its place in the range: no step leaves it (in log, a
+    REFLECTIVITY of 0.9 one step of 0.2 up is 1.1), a value at an end is refused; the standard error is the logit's
+    times dv/dx = (v - lo) (hi - v) / (hi - lo). A fit refuses a vector outside a key's range (a key varied as its
+    value, or a factor) and counts or derivatives that are not finite, rather than going on from them."""
+    s = tools.Space(p0, [R])
+    far = s.values(s.vector() + 20.0)[R]
+    assert np.all((far > 0.0) & (far <= 1.0)) and np.all(np.isfinite(far))
+    assert np.all(np.asarray(s.params(s.vector() + 0.2)[R].value) < 1.0)
+    x = s.vector()
+    r = np.asarray(p0[R].value, np.float64)
+    np.testing.assert_allclose(s.sigma(np.diag([0.01, 0.04]), x)[R], [0.1, 0.2] * r * (1.0 - r), rtol=1e-12)
+    with pytest.raises(ValueError, match="at an end of its range"):
+        s.vector(p0.set(R, Table(p0[R].energy, np.array([1.0, 0.8]))))
+    factor = tools.Space(p0, factors=[R])
+    with pytest.raises(ValueError, match=r"outside the declared range of \['surfaces/Liner/REFLECTIVITY'\]"):
+        tools.jacobian(model, factor, factor.vector() + 0.2)  # 0.9 e^0.2 = 1.1
+    sqrt1 = lambda p, seed=0: AMP[:2] * jnp.sqrt(0.85 - p[R].value)  # noqa: E731 -- NaN above 0.85
+    with pytest.raises(ValueError, match="not finite"):
+        tools.fit(sqrt1, s, np.ones(2), steps=2)
 
 
 def test_the_jacobian_is_one_forward_derivative_per_entry(p0):
@@ -94,7 +123,8 @@ def test_a_scan_gives_the_loss_its_derivatives_and_their_differences(p0):
     scale = np.max(np.abs(one.grad))  # the central difference's truncation (h^2 / 6 times the third derivative)
     np.testing.assert_allclose(one.grad[0, 1:-1], one.numerical_grad[0, 1:-1], atol=2e-3 * scale)
     spike = "sensors/pmt/entry_efficiency"  # the model does not read it: its derivative is 0
-    two = tools.scan(loss, tools.Space(p0, [R, SA, spike]), {SA: [0.1, 0.2, 0.3], spike: [0.5, 0.9]})
+    inside = p0.set(spike, 0.95)  # in [0, 1]: varied in logit, inside its ends
+    two = tools.scan(loss, tools.Space(inside, [R, SA, spike]), {SA: [0.1, 0.2, 0.3], spike: [0.5, 0.9]})
     assert two.loss.shape == (3, 2) and two.grad.shape == (2, 3, 2) and np.all(two.grad[1] == 0.0)
     with pytest.raises(ValueError, match="single-number key"):
         tools.scan(loss, s, {R: [0.1, 0.2]})
