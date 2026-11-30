@@ -82,13 +82,15 @@ class Detector:
         path.
 
         A calibration is flat: the values this detector's calibration set (when it was loaded with one) are written
-        with the changes, so it loads on the detector file alone. Written to ``directory`` (default: the first
-        directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector file; it records this
-        file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
+        with the changes, so it loads on the detector file alone. Only the detector's keys are written: the keys of a
+        source function in ``params`` (``FunctionSource.parameters``) are left out. Written to ``directory``
+        (default: the first directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector
+        file; it records this file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
         """  # noqa: D205
         base = self._params
         layer = f"calibration {self.calibration}"
-        changed = {k: params[k] for k in params if base.explain(k) == layer or not _same(params[k], base[k])}
+        changed = {k: params[k] for k in params  # the detector's keys: a source function's are a run's, not its
+                   if k in base and (base.explain(k) == layer or not _same(params[k], base[k]))}  # fmt: skip
         d = Path(directory) if directory is not None else next(iter(_env.detector_path()), None)
         if d is None:
             raise ValueError("save_calibration: give a directory (LUMEN_DETECTORS is not set)")

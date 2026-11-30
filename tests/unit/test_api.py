@@ -143,6 +143,22 @@ def test_save_calibration_and_its_digest_check(converted, tmp_path):
         lumen.load(converted, calibration="other")
 
 
+def test_save_calibration_keeps_the_detector_s_keys_of_params_with_source_keys(converted, tmp_path):
+    """The params a run is given may hold a source function's keys (``FunctionSource.parameters``): a calibration is
+    the detector's, so it holds the detector's changed keys and leaves the source's out (it raised UnknownParamKey)."""
+    from lumen.params import Param
+
+    det = lumen.load(converted)
+
+    @lumen.source(params={"m": Param("", (0, 50), default=4.0)})
+    def led(v, key, n):  # never run: only its keys are in the params
+        raise AssertionError
+
+    p = led.parameters(det.params().scale("materials/Water/ABSLENGTH", 0.5)).set("source/led/m", 2.0)
+    c = cal.read(det.save_calibration(p, "with_source", tmp_path))
+    assert set(c.values) == {"materials/Water/ABSLENGTH"}
+
+
 def test_the_detector_and_its_sensor_set_carry_one_version_a_calibration_its_own(converted):
     import json
 
