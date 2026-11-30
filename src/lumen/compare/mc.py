@@ -147,13 +147,6 @@ def base_commit(base: str | None):
     return repo, name, _git(repo, "rev-parse", "--verify", f"{name}^{{commit}}")
 
 
-def _version(repo, commit: str) -> str:
-    """Return the PEP 440 version of ``commit``: its tag's, or the last tag's with the commit as a local label."""
-    tag = _git(repo, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*", commit)
-    exact = _git(repo, "rev-parse", f"{tag}^{{commit}}") == commit
-    return tag[1:] if exact else f"{tag[1:]}+g{commit[:9]}"
-
-
 def _gpu_extra() -> bool:
     from importlib import metadata
 
@@ -184,9 +177,8 @@ def base_env(repo, commit: str, envs, log=print):
     subprocess.run([sys.executable, "-m", "venv", str(d / "venv")], check=True, env=_isolated())
     spec = f"{d / 'src'}[cuda]" if _gpu_extra() else str(d / "src")
     pip = [str(py), "-m", "pip", "install", "-q", "--no-input", "--no-cache-dir", spec]
-    env = _isolated(cache=d / "cache")  # the archive has no git metadata: its version from git, as installed from git
-    env["SETUPTOOLS_SCM_PRETEND_VERSION_FOR_LUMEN"] = _version(repo, commit)
-    r = subprocess.run(pip, env=env, capture_output=True, text=True, check=False)
+    # its version: the archive's .git_archival.txt (git describe at the commit), as installed from git
+    r = subprocess.run(pip, env=_isolated(cache=d / "cache"), capture_output=True, text=True, check=False)
     if r.returncode:
         raise RuntimeError(f"gate: installing {commit[:12]} failed:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
     (d / "READY").write_text(f"{commit}\n")
