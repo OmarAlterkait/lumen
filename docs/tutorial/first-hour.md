@@ -3,14 +3,14 @@
 This tutorial takes you through lumen on the toy detector that ships with it: you simulate a light source, read what
 the numbers mean, draw a hit map, take derivatives, fit a set of PMT efficiencies, and look at a
 waveform. The code follows `examples/first_hour.py`, which runs as it stands; the outputs shown are from
-lumen 0.1.1 on an NVIDIA A100, sections 2 and 4's optical value from lumen 0.2 on an NVIDIA RTX 2080 Ti. Your numbers can differ in the last digits on another GPU model.
+lumen 0.2.2 on an NVIDIA A100. Your numbers can differ in the last digits on another GPU model.
 
 Before you start, install lumen (see [installing lumen](../howto/install.md)) and choose a directory for your calibrations:
 
 ```bash
 export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations
 mkdir -p $LUMEN_DETECTORS
-python examples/first_hour.py    # the whole tutorial: 193 s on an A100 with an empty cache, 105 s with a full one
+python examples/first_hour.py    # the whole tutorial: 90 s on an A100 with an empty cache, 29 s with a full one
 ```
 
 Units are m, ns, nm and eV everywhere, as plain numbers.
@@ -56,11 +56,12 @@ for i, path in enumerate(det.sensor_table().name):
     print(f"  sensor {i}: {path}")
 ```
 ```
-UserWarning: sensor values toy_pmt@1: illustrative values for the tutorial, not a real PMT
+UserWarning: sensor values toy_pmt: illustrative values for the tutorial, not a real PMT
 example_tank  (from example_tank.gdml)
   detector volume  TankLV; 3 volumes, 3 materials, 1 optical surfaces
   sensors          8 in 1 group(s): pmt
   calibration      nominal
+  precision        float32
   sensor 0: Tank/PMT_0/PMT
   ...
   sensor 7: Tank/PMT_7/PMT
@@ -108,7 +109,7 @@ pe = lumen.readout.pe(light, p0)
   5    528.14   19.94        2.204          129.4
   6    320.36   15.51        2.851           78.5
   7    340.68   16.03        2.844           83.5
-health (photons): {'lost': 0.0, 'abandoned': 0.0, 'escaped': 0.0, 'truncated': 0.0, 'records': 5921.0, 'records_dropped': 0.0, 'records_mismatch': 0.0, 'nonfinite': 0.0, 'invalid': 0.0}
+health (photons): {'lost': 0.0, 'abandoned': 0.0, 'escaped': 0.0, 'distance_cut': 0.0, 'truncated': 0.0, 'absorbed_bulk': 2227.478515625, 'absorbed_surface': 197772.515625, 'rouletted': 0.0, 'reweighted': 0.0, 'pushed': 0.0, 'records': 5735.0, 'records_dropped': 0.0, 'records_mismatch': 0.0, 'nonfinite': 0.0, 'invalid': 0.0}
 ```
 
 | Output | Meaning | Unit |
@@ -191,7 +192,7 @@ def total_pe(s, seed=0, reference=None):
 value, slope = jax.jvp(total_pe, (1.0,), (1.0,))           # d(total PE) / d(scale), one run
 ```
 ```
-total PE 981.24; d/d(ABSLENGTH scale): 8.8562
+total PE 995.26; d/d(ABSLENGTH scale): 9.0102
 ```
 
 Check a derivative against a finite difference before you rely on it. `reference=p0` makes every random choice at
@@ -202,15 +203,15 @@ of the value and a central difference converges to the derivative of that seed:
 fd = (total_pe(1 + h, seed, reference=p0) - total_pe(1 - h, seed, reference=p0)) / (2 * h)
 ```
 ```
-seed 0: derivative 8.8562; finite difference at h = 1/16 8.8911 (+3.9e-03), at h = 1/64 8.8574 (+1.4e-04)
-seed 1: derivative 8.9260; finite difference at h = 1/16 8.9609 (+3.9e-03), at h = 1/64 8.9297 (+4.1e-04)
-seed 2: derivative 8.7609; finite difference at h = 1/16 8.7949 (+3.9e-03), at h = 1/64 8.7637 (+3.2e-04)
-seed 3: derivative 8.8797; finite difference at h = 1/16 8.9141 (+3.9e-03), at h = 1/64 8.8809 (+1.3e-04)
+seed 0: derivative 9.0102; finite difference at h = 1/16 9.0449 (+3.9e-03), at h = 1/64 9.0156 (+6.0e-04)
+seed 1: derivative 8.8924; finite difference at h = 1/16 8.9272 (+3.9e-03), at h = 1/64 8.8965 (+4.6e-04)
+seed 2: derivative 8.9536; finite difference at h = 1/16 8.9878 (+3.8e-03), at h = 1/64 8.9570 (+3.8e-04)
+seed 3: derivative 9.0223; finite difference at h = 1/16 9.0576 (+3.9e-03), at h = 1/64 9.0273 (+5.6e-04)
 ```
 
-At h = 1/16 every seed's difference is 3.9e-3 above its derivative: the curvature of the light in the absorption
-length (a central difference is off by h²/6 times the third derivative). At h = 1/64 the gap shrinks about tenfold,
-to the float32 resolution of the totals (about 3e-4 of the slope here); a smaller step measures rounding, not the
+At h = 1/16 every seed's difference is 3.8e-3 to 3.9e-3 above its derivative: the curvature of the light in the absorption
+length (a central difference is off by h²/6 times the third derivative). At h = 1/64 the gap shrinks seven- to tenfold,
+to the float32 resolution of the totals (4e-4 to 6e-4 of the slope here); a smaller step measures rounding, not the
 derivative. The derivative differs from seed to seed by about 1 %: that is the Monte Carlo error of the slope.
 
 A key at an edge of its range (a reflectivity of exactly 0 or 1) gets its one-sided derivative. The refractive index
@@ -253,9 +254,9 @@ mu1 = n_events * np.asarray(lumen.readout.pe(light, p0), np.float64)        # at
 eff = np.clip(np.asarray(data) / mu1, 0.0, 1.0)
 ```
 ```
-dNLL/d efficiency at 1: [8.0, 394.6, -44.8, 296.9, 110.5, 244.5, 194.8, 28.6]
-fitted efficiency: [0.996, 0.911, 1.0, 0.89, 0.957, 0.905, 0.87, 0.982]
-its error:         [0.024, 0.014, 0.02, 0.018, 0.019, 0.019, 0.024, 0.025]
+dNLL/d efficiency at 1: [10.2, 398.4, -47.0, 269.5, 108.0, 244.9, 204.8, 29.3]
+fitted efficiency: [0.995, 0.911, 1.0, 0.89, 0.957, 0.905, 0.87, 0.982]
+its error:         [0.023, 0.014, 0.019, 0.019, 0.019, 0.019, 0.024, 0.024]
 true efficiency:   [0.97, 0.92, 1.0, 0.88, 0.95, 0.9, 0.85, 0.99]
 ```
 
@@ -285,8 +286,8 @@ ev = lumen.readout.sample(light, p0, seed=1)        # one event: ev.pe, ev.hits,
 ```
 ```
 mean (8, 35) unit ADC t0 -10.0 ns, dt 2.0 ns
-PMT 1: baseline 100.00, peak 2151.7 ADC at 12.0 ns, standard deviation there 145.26
-one event: PE [98, 237, 117, 130, 121, 133, 70, 76] ; waveforms (8, 35) ; hits 982
+PMT 1: baseline 100.00, peak 2175.6 ADC at 12.0 ns, standard deviation there 146.10
+one event: PE [103, 237, 127, 130, 125, 135, 85, 92] ; waveforms (8, 35) ; hits 1033
 ```
 
 `wf.mean` is the expected baseline plus pulses, per PMT and sample; `wf.variance` is the shot noise of the
