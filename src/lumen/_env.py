@@ -19,6 +19,9 @@ What it reads, and the function that reads it:
   re-executes itself with ``JAX_PLATFORMS=cpu``, keeping the caller's value in ``LUMEN_GATE_PLATFORMS``), so the device
   is the sides' alone; ``child_environment`` gives a side the caller's platforms back, and, for the base side, this
   environment less what would leak packages or caches into it.
+- ``LUMEN_SIM_TOOLCHAIN`` (``sim_toolchain``): the tool chain file of the lumen-sim image (Geant4, ROOT, WCSim;
+  set by the image), which a reference recipe's key hashes (``lumen.compare.recipes``); and the image a process runs
+  in (``container``: Apptainer's ``APPTAINER_CONTAINER``, else ``SINGULARITY_CONTAINER``), recorded with a reference.
 - ``TALLYMAP_CACHE`` (``tallymap_cache``): tallymap's kernel cache (CUDA and CPU kernels); unset,
   ``<cache root>/tallymap`` (set here for tallymap).
 
@@ -45,6 +48,22 @@ def data_dir() -> Path:
 def assets_url() -> str | None:
     """Return the base URL of a mirror of the reference products' release assets (``LUMEN_ASSETS``), or None."""
     return os.environ.get("LUMEN_ASSETS") or None
+
+
+def sim_toolchain() -> Path | None:
+    """Return the lumen-sim image's tool chain file (``LUMEN_SIM_TOOLCHAIN``), or None outside that image."""
+    value = os.environ.get("LUMEN_SIM_TOOLCHAIN")
+    return Path(value) if value else None
+
+
+def container() -> str | None:
+    """Return the container image this process runs in (Apptainer's or Singularity's variable), or None."""
+    return os.environ.get("APPTAINER_CONTAINER") or os.environ.get("SINGULARITY_CONTAINER") or None
+
+
+def tool_environment(**extra) -> dict:
+    """Return this process's environment with ``extra`` added: a reference tool's run's (``lumen.compare.recipes``)."""
+    return dict(os.environ, **extra)
 
 
 def detector_path() -> tuple[Path, ...]:

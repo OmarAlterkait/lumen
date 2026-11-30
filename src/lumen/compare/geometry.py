@@ -205,21 +205,30 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
     detector file was converted from), is reported: where volumes really overlap, Geant4 places the shared region by
     its own navigation, lumen by its static rule.
     """
+    import contextlib
     import tempfile
 
-    from lumen.compare import ownership
+    from lumen.compare import ownership, recipes
 
     spec = references.spec("geometry", name, extra)
-    if g4ref is None or str(g4ref).endswith(".csv"):
+    if str(g4ref).endswith(".csv"):
         raise ValueError("the geometry check probes two GDMLs (the export and the original): give the g4ref binary")
-    gdml = references.product(spec["reference"], spec, extra) / spec["gdml"]
+    g4ref = g4ref or recipes.G4ref.binary()  # in the lumen-sim image: compiled from lumen's g4ref.cc once
     path = Path(detector or spec["detector"])  # a detector file's path (lumen.load takes a path only)
     want = io.read(path).provenance["source"]["sha256"]
-    if io.sha256_file(gdml) != want:
-        raise ValueError(f"{gdml} is not the GDML {path} was converted from ({want})")
     work = _env.cache_dir() / "validate" / "geometry"
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
+    with contextlib.ExitStack() as stack:
+        if spec.get("reference"):  # a GDML of a fixed product
+            gdml, ref_name = references.product(spec["reference"], spec, extra) / spec["gdml"], spec["reference"]
+        else:  # the GDML the package's detector is converted from (shipped, or fetched and checked)
+            from lumen import api
+
+            entry = stack.enter_context(api.package_detector(f"{spec['_package']}:{spec['detector']}"))
+            gdml, ref_name = Path(entry.gdml), f"{spec['_package']}:{spec['detector']}"
+        if io.sha256_file(gdml) != want:
+            raise ValueError(f"{gdml} is not the GDML {path} was converted from ({want})")
+        tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=work))
         exported, notes = ownership.export(str(path), Path(tmp) / "owned.gdml")
         lum = located(path)
         r_exp = compare(lum, exported.path, g4ref, Path(tmp) / "export")
@@ -227,7 +236,7 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
     rows = []
     for r, what, ref, passed in ((r_exp, "Geant4 on the overlap-free export", f"export sha256 {exported.sha256}",
                                   r_exp["mismatch_outside_meshes"] == 0),
-                                 (r_orig, "Geant4 on the original GDML", spec["reference"], None)):  # fmt: skip
+                                 (r_orig, "Geant4 on the original GDML", ref_name, None)):  # fmt: skip
         bad = r["mismatch_outside_meshes"]
         extra_ = {k: r[k] for k in KEEP} | ({"export_notes": len(notes)} if passed is not None else {})
         rows.append(records.row("geometry", name, f"points located as {what} locates them (outside opaque meshes)",

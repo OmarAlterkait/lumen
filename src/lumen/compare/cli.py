@@ -11,6 +11,7 @@
     python -m lumen.compare gate --package lumen_wc [sk ...] [--base v0.2.1]     # the MC gate: base against tree
     python -m lumen.compare mc run|compare|agree ...                             # its records (lumen.compare.mc)
     python -m lumen.compare export DET.lumen OUT.gdml                            # lumen.compare.ownership
+    python -m lumen.compare reference list|build NAME --package lumen_wc         # lumen.compare.recipes
 
 A check's name is a manifest entry (``lumen.compare.references``): lumen's own detectors, or a manifest given with
 ``--references`` or by a detector package (``--package PKG``: its ``REFERENCES``). Every check takes its own
@@ -34,8 +35,8 @@ CHECKS = ("charge", "gradients", "geometry", "overlaps")
 
 def _parser() -> argparse.ArgumentParser:
     """Return the parser of the manifest-driven commands: one sub-parser per check, each with its own flags only."""
-    v = argparse.ArgumentParser(prog="python -m lumen.compare", description=__doc__.splitlines()[0],
-                                epilog="also: gate, mc, export, geometry-file (each with its own --help)")  # fmt: skip
+    also = "also: gate, mc, export, reference, geometry-file (each with its own --help)"
+    v = argparse.ArgumentParser(prog="python -m lumen.compare", description=__doc__.splitlines()[0], epilog=also)
     sub = v.add_subparsers(dest="check", required=True)
 
     def check(name, help_):
@@ -63,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
 
     c = check("geometry", "points located as Geant4 locates them, on the entry's GDML")
     c.add_argument("--detector-file", help="the path of the entry's detector file (lumen.load takes a path)")
-    c.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4)")
+    c.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4; default: compiled in the lumen-sim image)")
 
     check("overlaps", "the overlap toys")
 
@@ -164,6 +165,10 @@ def main(argv=None) -> int:
         return _gate(argv[1:])
     if head == ["mc"]:
         return mc.main(argv[1:])
+    if head == ["reference"]:  # build the references the recipes describe (lumen.compare.recipes)
+        from lumen.compare import recipes
+
+        return recipes.main(argv[1:])
     if head == ["export"]:
         return ownership.main(argv[1:])
     if head == ["geometry-file"]:  # the check on a detector file and its GDML, not a manifest entry

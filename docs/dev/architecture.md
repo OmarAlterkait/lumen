@@ -121,8 +121,8 @@ src/lumen/
 The detectors' recipes live in their packages (lumen-wc, lumen-tpc).
 
 Line budgets count code lines only (no blanks, comments or docstrings). Outside `src/`: `tests/` (unit, physics,
-toys), `refs/` (reference production, never packaged), `docs/`, `tools/` (hooks, the readout transcription, the
-Geant4 runner `tools/g4ref`). The
+toys), `refs/` (reference production, never packaged), `docs/`, `tools/` (hooks, the readout transcription, g4ref's
+stand-alone build `tools/g4ref`, the image definitions `tools/images`). The
 repository map and where new code goes: `README.md` in this directory. Detector files,
 caches and reference outputs are not in the repo.
 
@@ -639,10 +639,11 @@ branches in Python on a parameter value, never closes over a parameter array and
 | reference | charge, geometry, overlaps, export | ~1 min per detector |
 | gradients | the gradient check; the per-deposit replay against float64 at fixed random numbers | as measured |
 
-References are reduced products with sha256, read-only in the reference store under `LUMEN_DATA`, listed in
-`lumen/compare/references.json` (a detector package passes its own); the Geant4 runner and the reduction live
-in `tools/g4ref/`. Check outputs never overwrite reference
-products. The report is generated from the JSON records every `python -m lumen.compare` run writes.
+References are built by whoever runs the checks, from the recipes of `lumen/compare/references.json` (a detector
+package passes its own): `python -m lumen.compare reference build` in the lumen-sim image (`lumen/compare/recipes.py`:
+the key, the chunks, the reduction; g4ref's source is `lumen/compare/g4ref.cc`), read-only in the store under
+`LUMEN_DATA` once complete. A few fixed products (release assets, sha256-checked) remain where no recipe can run
+(ANNIE's WCSim on Geant4 10.1.3, the MC gate's records). Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
 
 ## Engineering
 

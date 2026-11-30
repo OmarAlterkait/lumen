@@ -266,7 +266,7 @@ def reduce(out: Path, run: Path):
         "geant4": geant4_version(re.search(r"^geant4 (.*)$", summary, re.M)[1]),
         "launched": launched,
         "gdml_sha256": _sha(out / f"next_toy_{case}.gdml"),
-        "source_sha256": _sha(Path(__file__).with_name("g4ref.cc")),
+        "source_sha256": _sha(Path(__file__).parents[2] / "src" / "lumen" / "compare" / "g4ref.cc"),
     }
     for k, c in sorted(counts.items()) + sorted(sipms.items()):
         rec[k] = c / launched

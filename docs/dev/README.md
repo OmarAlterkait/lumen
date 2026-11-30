@@ -17,7 +17,7 @@ The entry page for developers. Read this first, then the page you need:
 | Path | What | Shipped (wheel) |
 |---|---|---|
 | `src/lumen/` | the package; the module map is in architecture.md, "Package layout" | yes |
-| `src/lumen/compare/references.json` | lumen's own reference manifest (the overlap toys), each product with its release asset | yes |
+| `src/lumen/compare/references.json` | lumen's own reference manifest: the overlap toys' recipes (`src/lumen/compare/toys/`), built by `python -m lumen.compare reference build` | yes |
 | `tests/unit/` | the unit tier (CPU) | no |
 | `tests/physics/` | the physics tier (a GPU): toys with closed forms, GPU against CPU, no-recompile, the persistent cache | no |
 | `tests/data/` | fixtures the tests read | no |
@@ -25,7 +25,8 @@ The entry page for developers. Read this first, then the page you need:
 | `examples/` | the scripts the tutorial and how-to guides follow | no |
 | `tools/ci/gpu.sh` | the GPU part of the checks (GitHub has no GPU) | no |
 | `tools/release_assets.py` | packs a manifest's reference products into release assets and records their URL and sha256 | no |
-| `tools/g4ref/` | g4ref, the Geant4 reference application, its runner, the reduction into reference products, the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
+| `tools/images/` | the image definitions: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim; docs/howto/images.md) | no |
+| `tools/g4ref/` | g4ref's stand-alone build (its source is `src/lumen/compare/g4ref.cc`, compiled by `python -m lumen.compare reference` in lumen-sim), the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
 | `tools/docs/`, `tools/hooks/` | the generated pages' writers; the pre-commit hooks | no |
 
 Where new things go:

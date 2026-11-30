@@ -500,7 +500,17 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `the scene walk gives <vols> volumes and <meshes> meshes, the navigator <n> and <n_mesh>` | `OwnershipExportError` | `lumen.compare.ownership` |
 | `<n_sensors> sensors but <unique> sensor volumes in the navigator` | `ValueError` | `lumen.compare.photons` |
 | `photons.loop: a layout of every sensor in order (index None)` | `ValueError` | `lumen.compare.photons` |
+| `<f>: a hit on a sensor its table does not list` | `RecipeError` | `lumen.compare.recipes` |
+| `<name>: chunks <_ranges> failed (the others are reduced into <out>)` | `RecipeError` | `lumen.compare.recipes` |
+| `<name>: no chunk run yet (<work>)` | `RecipeError` | `lumen.compare.recipes` |
+| `<r> provides no reference tool <r> (its REFERENCE_TOOLS: <tools>)` | `RecipeError` | `lumen.compare.recipes` |
+| `a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json` | `RecipeError` | `lumen.compare.recipes` |
+| `no recipe <name>; the manifests list <table>` | `RecipeError` | `lumen.compare.recipes` |
+| `recipe <name>: geometry <geometry> (original or export)` | `RecipeError` | `lumen.compare.recipes` |
+| `reference <name> is not built (<d>): python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `RecipeError` | `lumen.compare.recipes` |
+| `two manifests name a recipe <name>: rename one` | `RecipeError` | `lumen.compare.recipes` |
 | `<out> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | `lumen.compare.records` |
+| `(a message built at run time)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<d>: missing from the store` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<d>: sha256 differs from the manifest (<digest>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<found> manifests name a <check> check <name>: rename one` | `ReferenceStoreError` | `lumen.compare.references` |
@@ -509,6 +519,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<url>: sha256 differs from the manifest (<entry>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no <check> check named <name>; the manifests list <known>` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no reference product <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
+| `no reference product or recipe <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<key>: <old_e> knots expected, got <vs> values at <es> energies; a new knot count is a new detector file` | `ValueError` | `lumen.format.apply` |
 | `<key>: a <old_e> property needs a <old_e>` | `ValueError` | `lumen.format.apply` |
 | `<key>: a Geant4 default property is set to a number` | `ValueError` | `lumen.format.apply` |
