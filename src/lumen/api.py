@@ -971,8 +971,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     -------
     Light
         ``arrivals``, ``arrivals_error`` (the Monte Carlo error from each sensor's per-photon second moment, for
-        photons drawn independently: ``lumen.readout.grid.moment_error``) and ``mean_arrival_time`` for every
-        sensor; the
+        photons drawn independently: ``lumen.readout.grid.moment_error``; per event over that event's own rows for a
+        source of one photon per row) and ``mean_arrival_time`` for every sensor; the
         histograms of each sensor group with a sensor model (``groups``); ``health``; ``diagnostics`` and ``truth``
         when asked for.
 
@@ -1000,6 +1000,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
     n_ev = _events(events)
+    ev_photons = _event_photons(source, params, n_ev, int(samples))
     layouts = _layouts(det, gate, n_ev)
     r = tuple(lay.layout for lay in layouts)
     n = len(det.parts.optics.sensor_pvs)
@@ -1156,7 +1157,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         arrivals = acc["arrival"].reshape(*ev, n)
         # the error of each sensor's sum over the photons, from its per-photon second moment (unbiased for i.i.d.
         # photons; no derivative)
-        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, int(samples))
+        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, ev_photons)
         arrival_t = acc["arrival_t"].reshape(*ev, n)
         mean_t = jnp.where(arrivals > 0.0, arrival_t / jnp.where(arrivals > 0.0, arrivals, 1.0), jnp.nan)
         health = Health(**{k: acc[k] for k in Health._fields[:-2]}, nonfinite=nonfinite, invalid=bad)
@@ -1166,7 +1167,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             if lay.group is None:
                 continue
             h = fill.histograms(lay.layout, acc, lay.model, lay.group.name, lay.gate, f":{k}")
-            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, int(samples))
+            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, ev_photons)
             groups[lay.group.name] = dataclasses.replace(h, pe_error=pe_err)
         diag = {k: acc[k] for k in dnames} if diagnostics else None
         _truth_rows[0] = None if truth is None else tr.join(rows_of, truth, int(samples), tabs)
@@ -1274,6 +1275,22 @@ def _events(events) -> int:
     if int(events) < 1:
         raise ValueError(f"simulate: events is a positive number of events, got {events}")
     return int(events)
+
+
+def _event_photons(source, params, n_ev: int, samples: int):
+    """Return the photons each sum's Monte Carlo error counts (``moment_error``'s n): ``samples``, or (E, 1).
+
+    (E, 1): each event's own rows, for an event axis over a source of one photon per row with labels. A row's label
+    is fixed there, so an event's sum is over its own rows only. A source that draws its photons (from steps, or
+    ``samples`` of one emitter) draws each photon's event with it: every photon of the run is one draw of each event's
+    sum (0 for the other events), so its n is ``samples``.
+    """
+    rows = source.photon_rows(params) if n_ev else None
+    if rows is None or source.label is None:
+        return samples
+    lab = np.broadcast_to(np.asarray(source.label, np.int64).reshape(-1), (rows,))
+    lab = lab[(lab >= 0) & (lab < n_ev)]  # a label outside the events is refused by the run (``_check_events``)
+    return np.bincount(lab, minlength=n_ev)[:n_ev, None]
 
 
 @jax.jit
