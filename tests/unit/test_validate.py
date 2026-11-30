@@ -109,7 +109,8 @@ def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_rep
     products = {"g4-a": dict(files={}, producer=g4), "g4-a-owned": dict(files={}, producer=dict(g4, export=dict(
                 tool="lumen.compare.ownership", sha256="sha256:0", original="g4-a"))),
                 "sim-a": dict(files={}, producer=dict(tool="WCSim")), "g4-b": dict(files={}, producer=g4),
-                "sim-b": dict(files={}, producer=dict(tool="WCSim")), "sim-c": dict(files={}, producer=dict(tool="WCSim")),
+                "sim-b": dict(files={}, producer=dict(tool="WCSim")),
+                "sim-c": dict(files={}, producer=dict(tool="WCSim")),
                 "g4-c-owned": dict(files={}, producer=dict(g4, export=dict(tool="lumen.compare.ownership",
                                                                            sha256="sha256:1")))}  # fmt: skip
     named = (("a_g4", "a", "g4-a-owned"), ("a_g4_original", "a", "g4-a"), ("a", "a", "sim-a"), ("b_g4", "b", "g4-b"),
@@ -119,8 +120,15 @@ def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_rep
     path.write_text(json.dumps(dict(schema=references.SCHEMA, checks={"charge": entries}, products=products)))
     m = (path,)
     gate = {e["name"]: references.gated("charge", references.spec("charge", e["name"], m), m) for e in entries}
-    assert gate == {"a_g4": True, "a_g4_original": False, "a": False, "b_g4": False, "b": True, "c_g4": True,
-                    "c": False}
+    assert gate == {
+        "a_g4": True,
+        "a_g4_original": False,
+        "a": False,
+        "b_g4": False,
+        "b": True,
+        "c_g4": True,
+        "c": False,
+    }
     assert references.original("g4-a-owned", m) == "g4-a" and references.original("g4-a", m) is None
     assert references.original("g4-c-owned", m) is None and references.export("g4-c-owned", m)["sha256"] == "sha256:1"
     assert references.original("sim-a", m) is None

@@ -147,8 +147,9 @@ def node_split(t, dt, nt):
 
 
 def times(h_lumen, h_ref, dt, n_lumen, level=None):
-    """Return the shape comparison of two arrival-time node histograms: mean and width each, and the two-sample
-    Kolmogorov-Smirnov distance ``ks_d`` with its p-value ``ks_p``.
+    """Return the shape comparison of two arrival-time node histograms: mean, width and Kolmogorov-Smirnov.
+
+    Each histogram's mean and width, and the two-sample distance ``ks_d`` with its p-value ``ks_p``.
 
     The samples' sizes are the reference's hit count and ``n_lumen``, lumen's effective number of photons (Kish, the
     weighted sample's size: ``effective_count`` of its total). Times split linearly onto common nodes give each sample
@@ -171,7 +172,7 @@ def times(h_lumen, h_ref, dt, n_lumen, level=None):
     return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok)
 
 
-def mean_time_test(q, tw, var_q, var_tw, cov, t_ref, level=ALPHA) -> dict:
+def mean_time_test(q, tw, var_q, var_tw, cov, t_ref, level=ALPHA) -> dict:  # noqa: PLR0913 -- the test's inputs
     """Return the test that lumen's mean arrival time equals the reference's, over every time (no window).
 
     lumen's mean is the ratio of its detected weight's time moment to the weight, m = ``tw`` / ``q``, with the

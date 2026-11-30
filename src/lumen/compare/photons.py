@@ -138,7 +138,8 @@ def variance(q2, s, n: int):
 def detected(light, d: Detected) -> dict:
     """Return a ``Detected`` diagnostic's cells of a run (float64): "Q", "Tw" (S, bands), "Q2" (S, bands: Q's
     per-photon second moment), "Q_var" (the variance of each sensor's Q over the run's photons), per band the total's
-    (each sensor's q times ``d.weights``) "total", "total_Q2" (its per-photon second moment), "total_var", "Tw_total", "Tw_total_var", "cov_total" (its covariance
+    (each sensor's q times ``d.weights``) "total", "total_Q2" (its per-photon second moment), "total_var", "Tw_total",
+    "Tw_total_var", "cov_total" (its covariance
     with "Tw_total"), and "H" (groups, bands, nt), "L" when recorded."""  # noqa: D205, D209
     nb = len(d.lam_edges) - 1
     n = int(dict(light.provenance)["samples"])

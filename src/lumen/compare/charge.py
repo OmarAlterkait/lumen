@@ -20,8 +20,9 @@ count, at ALPHA over the check's per-sensor tests; the Pearson chi2 / ndf kept a
 sensors (type x distance
 quantile); the arrival times, two tests each at the ratio's level (``stats.mean_time_test``: lumen's mean time over
 every arrival, its error from its photons' moments, against the reference hits' mean, as the ratio; ``stats.times``:
-the distributions on the check's time nodes, Kolmogorov-Smirnov with lumen's effective photons). Over the whole check: the total ratio and its z, no truncated weight,
-and the lost and abandoned weight within the total's Monte Carlo error (gated on every entry). Pass rules:
+the distributions on the check's time nodes, Kolmogorov-Smirnov with lumen's effective photons). Over the whole check:
+the total ratio and its z, no truncated weight, and the lost and abandoned weight within the total's Monte Carlo error
+(gated on every entry). Pass rules:
 ``lumen.tools.stats``.
 
 An entry's rows gate by one rule (``references.gated``): Geant4 through g4ref on the overlap-free export of the

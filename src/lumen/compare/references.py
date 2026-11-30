@@ -91,7 +91,8 @@ def gated(check: str, spec_: dict, extra=()) -> bool:
     """Return whether an entry's rows gate (pass or fail) or are reported only.
 
     One rule for every detector: the reference engine (``followed``) on the overlap-free export of the detector's
-    geometry (``export``) gates, with or without a run on the original GDML (an export that rewrote nothing needs none). lumen resolves overlapping volumes statically (a volume proved inside a sibling
+    geometry (``export``) gates, with or without a run on the original GDML (an export that rewrote nothing needs none).
+    lumen resolves overlapping volumes statically (a volume proved inside a sibling
     owns the shared region, else the one placed first), and the export writes that resolution out, so Geant4
     navigates the geometry lumen simulates; on a GDML whose volumes really overlap Geant4's answer depends on the
     path a photon takes, so the engine on the original GDML is reported, never gated (the charge check shows
