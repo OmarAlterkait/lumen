@@ -120,11 +120,20 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The MC gate compares the working tree with a base ref, on the same GPU; nothing is stored.** `python -m
+  lumen.compare gate --package PKG [--base REF]` installs lumen at the base ref (default: the latest release tag) with
+  its own pinned dependencies (its own tallymap) into an isolated environment (`--envs`, `LUMEN_GATE_ENVS`, else
+  lumen's cache root; kept per commit), writes each `mc` entry's photons once from the gradients entry of the same
+  name, and runs both sides (each converting the detector with its own lumen) in one job on one device, compared bit
+  for bit as before. An `mc` entry names its detector and `keys`; the photon files, reference records and their
+  products, `--against`, `--roulette` and `--speed` of `gate`, and `tools/g4ref/mc_store.sh` are gone, and so is the
+  GPU-model pin. A change meant to alter outputs fails the gate by design, and its message says so and points at the
+  Geant4 charge and gradient checks. `tools/ci/gpu.sh` takes the base from `GATE_BASE`.
+
 - **Geant4 on an overlap-free export gates without a run on the original GDML.** A g4ref product's producer carries
   the export's record whenever its GDML is `python -m lumen.compare export`'s output (`tools/g4ref/make_store.sh`);
   `references.gated` gates on that record (`references.export`), with or without the original run, which an export
-  that rewrote nothing does not need. `tools/g4ref/mc_photons.py` writes an MC-gate photon file (isotropic rows from a
-  gradients entry's sources) and the keys a first record differentiates.
+  that rewrote nothing does not need.
 
 - **The charge check gates the arrival times.** Each source and band gets two timing rows, each at the ratio's level
   (ALPHA over the check's sources and bands) and gated by the same rule as the ratio (Geant4 on the export gates; another simulation gates only where

@@ -8,7 +8,7 @@
     python -m lumen.compare report DIR [DIR ...] [--out docs/validation/report.md]
     python -m lumen.compare list                                                 # the checks every manifest lists
     python -m lumen.compare charge sk --package lumen_wc                         # a detector package's manifest
-    python -m lumen.compare gate --package lumen_wc [sk ...]                     # the MC gate (lumen.compare.mc)
+    python -m lumen.compare gate --package lumen_wc [sk ...] [--base v0.2.1]     # the MC gate: base against tree
     python -m lumen.compare mc run|compare|agree ...                             # its records (lumen.compare.mc)
     python -m lumen.compare export DET.lumen OUT.gdml                            # lumen.compare.ownership
 
@@ -139,15 +139,15 @@ def _gate(argv) -> int:
     g = argparse.ArgumentParser(prog="python -m lumen.compare gate", description=mc.__doc__.splitlines()[0])
     g.add_argument("names", nargs="*", help="the package's mc entries (default: all)")
     g.add_argument("--package", required=True, help="the detector package (its REFERENCES and DETECTORS)")
-    g.add_argument("--out", default="validation/mc", help="the records' and detector files' directory")
-    g.add_argument("--against", help="compare with DIR/NAME.npz instead of the reference product's record")
+    g.add_argument("--base", help="the base ref of lumen's checkout (default: its latest release tag)")
+    g.add_argument("--out", default="validation/mc", help="the photons, records and detector files (base/, work/)")
+    g.add_argument("--envs", help="where the base's environment is installed (default: LUMEN_GATE_ENVS, else lumen's "
+                   "cache root); a few GB, kept per commit")  # fmt: skip
     g.add_argument("--data", help="the package's data directory (default: LUMEN_DATA)")
-    g.add_argument("--roulette", type=float, help="the step's roulette ε (default: lumen.Controls' own)")
-    g.add_argument("--speed", default="fast", choices=("fast", "exact"),
-                   help="exact: the plain Rayleigh walk instead of the diffusion jump (validation)")  # fmt: skip
+    g.add_argument("--k", type=int, default=16, help="seeds")
+    g.add_argument("--n", type=int, default=65536, help="photons per seed")
     a = g.parse_args(argv)
-    return mc.gate(a.package, a.names, out=a.out, against=a.against, data=a.data, roulette=a.roulette,
-                   jump=a.speed == "fast")  # fmt: skip
+    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data, k=a.k, n=a.n)
 
 
 def main(argv=None) -> int:

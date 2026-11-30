@@ -60,7 +60,7 @@ Keep caches off a small HOME: set `LUMEN_CACHE` (see `docs/howto/install.md`) an
 | unit | `pytest -n 4` (`tests/unit`, the default; `-m "not slow"` as GitHub runs it) | a CPU (`JAX_PLATFORMS=cpu`) | 1.5-5 min per shard of 4 on a 4-core node, without `slow` (measured on an AMD EPYC cluster node; on GitHub not yet) |
 | physics | `pytest tests/physics` (or one file at a time); every test is marked `gpu` and skipped without one, except `test_cpu_target.py` | one GPU | 5-10 min per file |
 | examples | `python examples/<script>.py` from the repository root | one GPU; `examples/compare_with_geant4.py` also needs a g4ref build (`G4REF`, `tools/g4ref`) | a few minutes each |
-| MC gate | `python -m lumen.compare gate --package PKG [NAME ...]` on each family's detectors: the manifest's `mc` entries, their reference products fetched and sha256-checked, converted with its recipes (`lumen.convert("PKG:NAME")`) and compared bit for bit with the reference records, the environment recorded (validation.md, "The MC gate and its re-baseline") | one GPU model, the references (fetched) | minutes per detector |
+| MC gate | `python -m lumen.compare gate --package PKG [NAME ...] [--base REF]` on each family's detectors: the base ref (default the latest release tag, installed with its own pinned dependencies in an isolated environment) and the working tree, each converting the detectors and running the same photons and seeds, compared bit for bit (validation.md, "The MC gate") | one GPU; network access for the base's first install | minutes per detector, plus the base's install once per commit |
 | comparisons | `python -m lumen.compare overlaps coinc_sib`; the families' `python -m lumen.compare charge|gradients|geometry <names> --package lumen_wc` (and lumen_tpc) | the reference products (fetched into `LUMEN_DATA` on first use), a GPU | per check |
 
 What runs where:
@@ -72,7 +72,7 @@ What runs where:
 | the families, before a release | the gradient gates on 64 seeds; the comparisons with Geant4, WCSim and LArSoft |
 
 Results are bitwise reproducible on one GPU model only (architecture.md, "Engineering"); a change meant to keep outputs
-identical is checked bitwise on the same GPU model as its reference.
+identical is checked bitwise by the MC gate, which runs the base and the change on the same GPU.
 
 ## Hooks
 

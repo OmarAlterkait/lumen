@@ -14,6 +14,9 @@ What it reads, and the function that reads it:
   whether a GPU is expected, so a run that expects one never falls back to the CPU silently (``DeviceError``).
 - the process's memory limit (``host_memory``): its cgroup's, else the RAM; what it leaves now (``host_available``):
   a CPU run's memory.
+- ``LUMEN_GATE_ENVS`` (``gate_envs``): where the MC gate installs a base ref's environment; unset, ``gate`` under the
+  cache root. ``child_environment`` gives a child process this environment less what would leak packages or caches
+  into it (the gate's base side).
 - ``TALLYMAP_CACHE`` (``tallymap_cache``): tallymap's kernel cache (CUDA and CPU kernels); unset,
   ``<cache root>/tallymap`` (set here for tallymap).
 
@@ -122,3 +125,22 @@ def tallymap_cache() -> Path:
     path = Path(value) if value else cache_dir() / "tallymap"
     os.environ[TALLYMAP_CACHE] = str(path)
     return path
+
+
+def gate_envs() -> Path:
+    """Return where the MC gate installs a base ref's environment: ``LUMEN_GATE_ENVS``, else ``gate`` under the cache
+    root."""  # noqa: D205, D209
+    value = os.environ.get("LUMEN_GATE_ENVS")
+    return Path(value) if value else cache_dir() / "gate"
+
+
+def child_environment(path=(), caches=(), cache=None) -> dict:
+    """Return this process's environment for a child that imports only its own packages: no PYTHONPATH, PYTHONHOME,
+    VIRTUAL_ENV or user site from here; ``path`` as its PYTHONPATH; each of ``caches`` under ``cache`` (its own)."""  # noqa: D205, D209
+    env = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "PYTHONHOME", "VIRTUAL_ENV")}
+    env["PYTHONNOUSERSITE"] = "1"
+    if path:
+        env["PYTHONPATH"] = os.pathsep.join(str(x) for x in path)
+    if cache is not None:
+        env.update({k: str(Path(cache) / k.lower()) for k in caches})
+    return env
