@@ -234,7 +234,8 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
     """Return the readout's launches (Blocks): the groups' sensors in order, as many in each launch as their exact
     cells (``sensor_cells``, and the arrivals in the first) fit in ``budget`` bytes (``tm.max_cells``: with a
     derivative's tangent cells) and every output's cells stay int32 indices (``MAX_CELLS``). One launch when
-    everything fits; MemoryError when one sensor does not."""  # noqa: D205, D209
+    everything fits; MemoryError when one sensor does not. A launch the device then cannot place (free bytes not in
+    one piece) runs as its halves (``halve``)."""  # noqa: D205, D209
     from lumen.run import resolve_backend
 
     rs = tuple(layouts)
@@ -268,6 +269,27 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
             cur[k], used, b = (b, e), used + (e - b) * per, e
     blocks.append(Block(tuple(cur), not blocks))
     return tuple(blocks)
+
+
+def halve(block: Block) -> tuple:
+    """Return a launch's two halves (Blocks), together its sensors and arrivals, each once: the groups with sensors in
+    two halves, or one group's sensors, or its one sensor apart from the arrivals; () for a launch of the arrivals or
+    of one sensor alone. A launch whose scratch the device cannot place (its free bytes are not in one piece that
+    large: ``plan`` counts the bytes free) runs as its halves: the same cells, each the same adds into the same exact
+    sums."""  # noqa: D205, D209
+    on = [k for k, sp in enumerate(block.spans) if sp is not None]
+    a, b = [None] * len(block.spans), [None] * len(block.spans)
+    if len(on) > 1:  # the groups in two halves
+        for i, k in enumerate(on):
+            (a if i < len(on) // 2 else b)[k] = block.spans[k]
+    elif on and block.spans[on[0]][1] - block.spans[on[0]][0] > 1:  # one group's sensors in two halves
+        k, (b0, b1) = on[0], block.spans[on[0]]
+        a[k], b[k] = (b0, (b0 + b1) // 2), ((b0 + b1) // 2, b1)
+    elif on and block.arrivals:  # one sensor apart from the arrivals
+        b[on[0]] = block.spans[on[0]]
+    else:
+        return ()
+    return Block(tuple(a), block.arrivals), Block(tuple(b), False)
 
 
 def place(layouts, block: Block, out: dict, cells: dict | None) -> dict:

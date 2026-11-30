@@ -566,6 +566,23 @@ def memory_statistics(backend) -> dict | None:
     return stats if "bytes_limit" in stats else None
 
 
+def placeable(nbytes: float, backend) -> bool:
+    """Return whether the run's device can give one buffer of ``nbytes`` now (True on the host): asked by allocating
+    it, freed at once. JAX's pool counts the bytes freed between buffers still in use as free, but they are not one
+    piece, and it states no largest free piece. A refused allocation holds nothing; a refused launch keeps the
+    outputs it was given (XLA of jax 0.6.2: an A100 kept 2.5 GB per refused readout launch). A refusal returns once
+    the allocator's retries give up (10 s on an A100)."""  # noqa: D205, D209
+    if memory_statistics(backend) is None:
+        return True
+    try:
+        jax.block_until_ready(jnp.zeros(max(int(nbytes), 1), jnp.uint8))
+    except jax.errors.JaxRuntimeError as e:
+        if "RESOURCE_EXHAUSTED" not in str(e):
+            raise
+        return False
+    return True
+
+
 def memory_limit(backend) -> float:
     """Return the bytes the run's device may hold: the GPU's limit (JAX's memory statistics), else the host memory
     available now (``lumen._env.host_available``: what the process's limit leaves beside what is in use)."""  # noqa: D205, D209

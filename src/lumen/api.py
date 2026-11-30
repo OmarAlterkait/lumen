@@ -440,6 +440,10 @@ _LAYOUTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 # a built detector's Parts -> {(deposit fields carried, truth, analog, launch rows, precision): the record slots the
 # counts of a launch of that shape asked for}: a run's first launch starts there, not at one slot per row
 _SLOTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+# a built detector's Parts -> {(readout layouts, derivative): the bytes of the larger half of the smallest readout
+# block the device could not place (``lumen.run.placeable``)}: a later block plan stays within it, so the device is
+# not asked again for a piece it refused (each refusal waits out the allocator's retries: 10 s on an A100)
+_UNPLACED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 class Health(NamedTuple):
@@ -1052,12 +1056,27 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
 
         def add(acc, nonfinite, bad, t, free, ev_bad):  # one launch's readout, added into the run's cells
             held = t.records["sensor"].shape[0]
-            budget = _block_budget(free, held, fields, derivative, layouts, backend)
+            unplaced = _UNPLACED.setdefault(det.parts, {})
+            budget = min(_block_budget(free, held, fields, derivative, layouts, backend),
+                         unplaced.get((r, derivative), math.inf))  # fmt: skip
             blocks = fill.plan(r, budget, derivative, backend)
             bad = bad + ev_bad
             nonfinite = nonfinite + jnp.asarray(t.overflow, jnp.int32)
             hist = None if acc is None else {k: acc.pop(k) for k in fill.readout(r).outputs()}
-            for b in blocks:  # the readout, per block of sensors, from the chunk's records, added into the run's cells
+
+            def block_bytes(b):  # a block's launch at its peak (``plan``'s count)
+                return runner.readout_bytes(sum(c for c, _ in fill.readout(r, b).outputs().values()), derivative,
+                                            backend)  # fmt: skip
+
+            todo = list(blocks)
+            while todo:  # the readout, per block of sensors, from the chunk's records, added into the run's cells
+                b = todo.pop(0)
+                halves = () if not concrete or runner.placeable(block_bytes(b), backend) else fill.halve(b)
+                if halves:  # the device has no free piece that holds the launch's buffers: in two halves
+                    larger = max(map(block_bytes, halves))  # later plans stay within it (``_UNPLACED``)
+                    unplaced[r, derivative] = min(unplaced.get((r, derivative), math.inf), larger)
+                    todo[:0] = halves
+                    continue
                 o, nan = runner.rebuild(fill.readout(r, b), t.records, t.count, weights, backend=backend)
                 nonfinite = nonfinite + jnp.asarray(nan, jnp.int32)
                 hist = fill.place(r, b, o, hist)

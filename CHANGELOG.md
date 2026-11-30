@@ -120,6 +120,15 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
+  device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
+  still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100
+  at `XLA_PYTHON_CLIENT_MEM_FRACTION=0.8`, raised RESOURCE_EXHAUSTED on its second source: a 25.31 GB scratch, 28.48 GB
+  free, the largest piece 25.22 GB. Before each block the run now asks the device for one buffer of the block's bytes
+  (`lumen.run.placeable`, freed at once); a block it cannot give runs as two halves (`lumen.readout.fill.halve`), down
+  to one sensor apart from the arrivals, and later runs of the detector plan their blocks within the larger half (a
+  refusal takes 10 s on an A100, the allocator's retries). Results are unchanged bit for bit: every sensor's cells are
+  the same adds into the same exact sums, whatever its block.
 - **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
   placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
   mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that
