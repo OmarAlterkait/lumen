@@ -1,0 +1,80 @@
+# Build the references the checks compare against
+
+lumen's Geant4 and WCSim references are not downloaded: you build them, in the lumen-sim image
+([images.md](images.md)), from the recipes in the reference manifests. Building them is how you check that lumen
+agrees with Geant4 on your machine; it takes CPU time (below), not a GPU.
+
+```bash
+P=$PWD/src:../lumen-wc/src:../lumen-tpc/src
+apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference list --package lumen_wc
+apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export \
+    --package lumen_wc --jobs 32
+```
+
+`reference list` prints each recipe, its tool and detector, and its state: `not prepared` (its inputs are not written
+yet, so its key is unknown), `missing`, `k/N chunks`, `built`. `reference build NAME` writes the recipe's inputs once
+(the GDML it runs: the detector's own, or the overlap-free export of the converted detector, `python -m lumen.compare
+export`; its source config), compiles g4ref on first use, runs every missing chunk on `--jobs` processes and reduces
+them into the reference. Then the checks find it:
+
+```bash
+apptainer exec --nv lumen.sif env PYTHONPATH=$P LUMEN_DATA=$LUMEN_DATA \
+    python -m lumen.compare charge sk_g4 --package lumen_wc --detector-file sk.lumen
+```
+
+A check whose reference is not built says so, with the command that builds it.
+
+## Where they go, and the key
+
+A reference lives in the store (`LUMEN_DATA`, else `data` under lumen's cache root) at
+`references/<name>-<key>/`: `hits.npz`, `sensors.csv`, `launched.json`, `sources.cfg`, `geometry.gdml` (the GDML
+Geant4 ran) and `MANIFEST.json` (the recipe, its inputs' sha256, the tool chain, the image, the CPU models and CPU
+time of its chunks, every file's sha256). The key hashes the recipe, the seed, the sha256 of each input file, the
+tool's own source (g4ref.cc; WCSim's macro and reader) and the image's tool chain file. Change any of them and the
+key changes; a new lumen whose export writes the same GDML keeps the key and finds the reference built.
+
+## Chunks: batch systems and partial references
+
+A run is cut into chunks of 100 Geant4 events of 1000 photons; chunk k of N runs the events k, k + N, ... of every
+source. On a cluster, run the chunks as an array, then once more without `--chunks` to reduce:
+
+```bash
+sbatch --array 0-99 --wrap "apptainer exec lumen-sim.sif env PYTHONPATH=$P \
+    python -m lumen.compare reference build sk-g4ref-export --package lumen_wc --chunks \$SLURM_ARRAY_TASK_ID"
+apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export --package lumen_wc
+```
+
+Any set of chunks is an unbiased sample of every source, with its photons launched counted, so a reference reduced
+from some of them is usable: its `MANIFEST.json` says `complete: false` and lists the chunks, and the checks run on the
+statistics it has. A later build adds the missing chunks; a complete reference is read-only.
+
+## How long
+
+Measured on AMD EPYC 7713 cores, 32 per reference: all 42 references (lumen's 18 overlap toys, lumen-wc's 16,
+lumen-tpc's 8) took 49.1 CPU-hours, each one 15 seconds to 16 minutes of wall time. The largest: WCSim's Hyper-K OD (7.5
+CPU-hours), Hyper-K ID (6.3) and Hyper-K (5.8), DUNE FD1 1x2x6 (4.4), ANNIE's export (4.0); most g4ref references
+take under 2 CPU-hours. A chunk takes 2 to 140 seconds. The whole store (references and their inputs) is 1.7 GB.
+
+## Determinism
+
+g4ref reseeds every event from the seed and the event's index, and runs Geant4 sequentially, so measured:
+
+- a chunk rerun on the same node gives the same hits, bit for bit (WCTE 4 chunks, Super-K 2);
+- the same chunks on another CPU model give the same hits bit for bit (AMD EPYC 7713 and 7542; the two g4ref
+  binaries compiled there are the same bytes too);
+- a run cut into 1, 2 or 7 chunks gives the same set of hits bit for bit (an overlap toy, 1e6 photons; IWCD's
+  whole run, 2.5e7 photons).
+
+So a reference built twice from the same recipe in the same image is the same reference; its `hits.npz` sha256 in
+`MANIFEST.json` shows it. WCSim seeds each chunk's run from the seed, the source and the chunk, so its references
+depend on the chunk count (fixed by the source config); rebuilt on other nodes, all six were the same bit for bit. Another tool chain (another Geant4 build) agrees only
+statistically, and gets another key.
+
+## References that are not built here
+
+- ANNIE's WCSim reference (`wcsim-annie-e88314b`) ran ANNIEsoft's WCSim on Geant4 10.1.3, which lumen-sim does not
+  hold; it is a fixed product (a release asset, every file's sha256 in the manifest), a reported cross-check. So is
+  ANNIE's GDML (`gdml-repaired`), whose source states no licence.
+- lumen-tpc's LArSoft cross-check (`larsoft-sbnd-v10_26_00`) needs LArSoft (CVMFS): a fixed input, identified by its
+  manifest entry (sbndcode v10_26_00, the fcl files' sha256, and every file's sha256), never built here.
+- The MC gate's records (the `mc` checks) are lumen's own outputs, not Geant4's: `docs/dev/validation.md`.

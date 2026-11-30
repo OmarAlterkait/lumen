@@ -7,6 +7,15 @@ now, and what to do.
 
 ### Results that change
 
+- **The references are rebuilt in lumen-sim (Geant4 10.7.4, the current g4ref).** Every charge, geometry and overlap
+  check passes against them as against the 0.2.x products: charge 21 of 21 entries (the same rows pass), overlap toys
+  34 of 34, geometry 12 of 12. The g4ref references' hit totals agree with the products' within 0.2 %, and lumen's
+  ratios to them move within their errors (largest change 2.4 sigma over 21 entries). WCSim now runs on Geant4 10.7.4
+  (it ran on 10.3.3): its hit totals agree within 0.1 %; its times are still 0.2 % short of g4ref's on WCTE (median
+  0.9978), and on Hyper-K's OD sources, whose light is wavelength-shifted, 22 % short (lumen's times there are now 28
+  to 45 ns later than WCSim's, were within 0.4 ns): a reported cross-check, not gated (`hk_od_g4` gates). The overlap
+  toys now run on each toy's overlap-free export, as the 0.2.0 product's runs did (its archive held the toys' original
+  GDMLs).
 - **float32 crosses a layer more than one band thick.** A face more than one band from the photon is now met at its own
   distance; it was taken for the face the photon sat on up to the on-face tolerance (4 bands), so a coating up to
   4 float32 bands thick entered through its neighbour's face (a TPB coating on teflon, entered from the gas) was
@@ -71,6 +80,15 @@ now, and what to do.
 Each name below is gone in 0.2.2. Nothing else in the public surface changed, and no result moves: every removal is a
 knob with one legal value, a duplicate of another way in, or an internal detail that was reachable by accident. The
 seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit for bit.
+
+- **Reference products as release assets for the Geant4 and WCSim runs, and the scripts that made them.** The
+  products a recipe now makes (lumen's overlap toys, every g4ref and WCSim run of lumen-wc and lumen-tpc) are no longer
+  fetched: you build them (`python -m lumen.compare reference build`, below). `tools/g4ref/references.sh`, `run.sh`,
+  `runs.py`, `make_store.sh` and `overlap_toys.sh` are gone with their variables (`LUMEN_SITE_DATA`, `JOBSUB`,
+  `SLURM_ARGS`, `G4REF_TOOLS`, `G4REF_SRC`, `IMAGE`); g4ref's source moved to `src/lumen/compare/g4ref.cc`
+  (`tools/g4ref/build.sh` still builds it on its own). An overlaps entry names its toys' recipe (`"recipe":
+  "toy-{toy}"`) instead of a product. Fixed inputs no recipe can make (a few GDMLs, ANNIE's WCSim on Geant4 10.1.3,
+  LArSoft's run, the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
 
 - **`simulate(speed=)` and the module `lumen.speed`.** "fast" and "exact" were the same estimator in law, so the
   choice could only change which random numbers a run drew, never what it estimates; "fast" was the default. The
@@ -197,6 +215,17 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   only `compare geometry DET.lumen --probe-csv` takes.
 
 ### Added
+
+- **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
+  A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
+  GDML or its overlap-free export, the source config, one seed per manifest. `reference build NAME` (in the lumen-sim
+  image: `tools/images/`, docs/howto/images.md) writes the inputs, compiles g4ref on first use, runs chunks of 100
+  events of 1000 photons (`--jobs`; `--chunks A-B` for a batch array) and reduces them into
+  `<LUMEN_DATA>/references/<name>-<key>/`, read-only once complete; the checks then find it, in either image. The key
+  hashes the recipe, its input files, the tool's source and the image's tool chain (`/opt/lumen-sim/toolchain.json`,
+  never the image digest). All 42 references of lumen, lumen-wc and lumen-tpc took 49.1 CPU-hours on AMD EPYC 7713
+  cores. A g4ref chunk is the same bit for bit when rerun, on another CPU model (EPYC 7713 and 7542), and however the
+  run is cut into chunks (1, 2 or 7). docs/howto/references.md.
 
 - **Validation of polarisation end to end, Mie scattering at detector scale and the CPU target's reverse mode.** A pile
   of glass plates at Brewster's angle against the exact transmission with the polarisation carried through ten faces

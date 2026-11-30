@@ -483,6 +483,9 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `sensor match: <sum> reference sensors farther than <tol_mm> mm from any lumen sensor (largest <max> mm)` | `ValueError` | `lumen.compare.charge` |
 | `compare_events: no events` | `ValueError` | `lumen.compare.event` |
 | `event: no light of <lights> lumen can emit (outside: <outside>)` | `ValueError` | `lumen.compare.event` |
+| `(a message built at run time)` | `SystemExit` | `lumen.compare.gate_side` |
+| `gate: <detector> has no parameters <missing> under lumen <__version__>` | `KeyError` | `lumen.compare.gate_side` |
+| `gate_side: unknown mode <mode>` | `SystemExit` | `lumen.compare.gate_side` |
 | `<csv>: <rows> answers for <points> points (probed on other points?)` | `RuntimeError` | `lumen.compare.geometry` |
 | `<gdml> is not the GDML <path> was converted from (<want>)` | `ValueError` | `lumen.compare.geometry` |
 | `g4ref failed (<returncode>): <stdout> <stderr>` | `RuntimeError` | `lumen.compare.geometry` |
@@ -490,6 +493,10 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `gradients <name>: <shards> shard files, not one per shard of one sharding` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: a family appears in two shards` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: the shards hold <fam> of <nf> families` | `ValueError` | `lumen.compare.gradients` |
+| `gate: git <join>: <strip>` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: installing <commit> failed: <stdout><stderr>` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: lumen at <repo> is not a git checkout; the gate compares a checkout with a base ref` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: the photons of <name> (working tree): <msg>` | `RuntimeError` | `lumen.compare.mc` |
 | `the reference's keys are not this detector's: <missing>` | `KeyError` | `lumen.compare.mc` |
 | `<names> reaches out of an ancestor through an assembly: not written out` | `OwnershipExportError` | `lumen.compare.ownership` |
 | `a volume and its owner have different mothers in the detector file (<pv>, <pw>)` | `OwnershipExportError` | `lumen.compare.ownership` |
@@ -507,7 +514,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json` | `RecipeError` | `lumen.compare.recipes` |
 | `no recipe <name>; the manifests list <table>` | `RecipeError` | `lumen.compare.recipes` |
 | `recipe <name>: geometry <geometry> (original or export)` | `RecipeError` | `lumen.compare.recipes` |
-| `reference <name> is not built (<d>): python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `RecipeError` | `lumen.compare.recipes` |
+| `reference <name> is not built in <store>: python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `RecipeError` | `lumen.compare.recipes` |
+| `reference <name>: <done> built by different tool chains (<name>): run where LUMEN_SIM_TOOLCHAIN names the one to use, or remove the others` | `RecipeError` | `lumen.compare.recipes` |
 | `two manifests name a recipe <name>: rename one` | `RecipeError` | `lumen.compare.recipes` |
 | `<out> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | `lumen.compare.records` |
 | `(a message built at run time)` | `ReferenceStoreError` | `lumen.compare.references` |
