@@ -337,7 +337,10 @@ def _compact(tmp: Path, k: int, work: Path) -> None:
     table equal to one an earlier chunk wrote is a hard link to it: chunks of one run share it), the summary."""  # noqa: D205, D209
     h = np.load(tmp / f"chunk{k}_hits.npy")
     cols = [c for c in ("src", "sensor", "t", "E", "wls") if c in h.dtype.names]
-    np.save(tmp / f"chunk{k}_hits.npy", np.rec.fromarrays([h[c] for c in cols], names=cols) if len(h) else h[cols])
+    out = np.zeros(len(h), [(c, h.dtype[c]) for c in cols])
+    for c in cols:
+        out[c] = h[c]
+    np.save(tmp / f"chunk{k}_hits.npy", out)
     sens = tmp / f"chunk{k}_sensors.csv"
     pool = work / ".sensors" / f"{sha256(sens)}.csv"
     pool.parent.mkdir(exist_ok=True)
