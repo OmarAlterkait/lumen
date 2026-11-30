@@ -99,7 +99,7 @@ def _jacobian(model, space, x, seed: int = 0, entries=None):
     bad = int(np.sum(~np.isfinite(mu))) + sum(int(np.sum(~np.isfinite(c))) for c in cols)
     if bad:  # NaN would reach the score and the information: refused here, where the values are known
         raise ValueError(f"fit: the model's counts or their derivatives have {bad} entries that are not finite at "
-                         f"the vector {np.array2string(x64, threshold=8)} (seed {seed}); a run's health says why "
+                         f"the vector {np.array2string(x64)} (seed {seed}); a run's health says why "
                          "(Light.health: invalid, nonfinite, records_dropped)")  # fmt: skip
     return np.stack(cols, 1) if cols else np.zeros((mu.size, 0)), mu
 
