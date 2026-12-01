@@ -523,6 +523,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<d>: missing from the store` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<d>: sha256 differs from the manifest (<digest>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<found> manifests name a <check> check <name>: rename one` | `ReferenceStoreError` | `lumen.compare.references` |
+| `<pid>: a user-supplied reference, not in <d> (missing <missing>); <entry>` | `ReferenceUnavailableError` | `lumen.compare.references` |
 | `<url>: <name> missing from the release asset` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<url>: cannot fetch the release asset (<e>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<url>: sha256 differs from the manifest (<entry>)` | `ReferenceStoreError` | `lumen.compare.references` |
