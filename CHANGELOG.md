@@ -257,6 +257,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   with it: `lumen.run.placeable`, `memory_limit`, `memory_statistics`, `slots_in`, `slot_bytes`, `record_bytes`,
   `PEAK`, `KEY_BYTES`, `MAX_RECORDS` (now `MAX_SLOTS`: 2^30, the largest power of two tallymap's Records take),
   `lumen.readout.fill.halve`, `lumen.readout.detection.free_memory` and `BLOCK_SHARE`.
+- **Docs: the roulette's default ε is 0.01** (`docs/explanation/known-limits.md` said 0.1; 0.01 since 0.2.0).
+- **Why the photon loop runs tallymap's step schedule, re-measured** on an A100 with tallymap 0.9.0 (the comment cited
+  L40S numbers from tallymap 0.6): against the item schedule, forward within 5 %, value and gradient up to 2.18x
+  faster (SK 2.18x, HK 1.89x, WCTE 1.56x, NEXT-100 1.00x). No result moves.
 - **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
   placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
   mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that

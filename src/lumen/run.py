@@ -78,7 +78,8 @@ OVERFLOW = (
 DEPOSIT_WEIGHTS = ("q", "lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface",
                    "rouletted", "reweighted", "pushed", "share")  # a Deposit's weights (None: off)  # fmt: skip
 RECORDS = "deposits"  # the photon loop's records output (``tallymap.Records``)
-SCHEDULE = "step"  # tallymap refills a lane per step, not per photon: 1.09-1.39x faster for lumen (L40S)
+SCHEDULE = "step"  # tallymap refills a lane per step, not per photon (A100, tallymap 0.9.0: forward within 5 %, value
+# and gradient up to 2.18x faster than "item": SK 2.18, HK 1.89, WCTE 1.56, NEXT-100 1.00)
 
 
 class RunResult(NamedTuple):
