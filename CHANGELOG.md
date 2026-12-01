@@ -214,9 +214,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   moments, against the reference hits' mean; was reported with the reference's error only, over the time window) and
   "arrival times agree" (Kolmogorov-Smirnov on the check's time nodes, lumen's sample its effective photons, Kish; was
   reported with its detected weight as the sample size). On the 0.2.2 records' detectors every entry gated on Geant4
-  passes both. IWCD, gated on WCSim, fails the shape test on one source: WCSim (Geant4 10.3.3) carries light 0.18 % faster
-  than Geant4 10.7.4 in WCTE's water and 0.04 % in SK's (its times a uniform scale of g4ref's on the same sources), a
-  reference difference, not lumen's. `photons.detected` returns the total's second moment ("total_Q2"). A
+  passes both. IWCD, gated on WCSim, failed the shape test on one source when WCSim ran on Geant4 10.3.3, whose light
+  speed in water differed from Geant4 10.7.4's (its times a uniform scale of g4ref's on the same sources): a reference
+  difference, not lumen's; WCSim now runs on 10.7.4 (above). `photons.detected` returns the total's second moment ("total_Q2"). A
   comparison's summary (`charge.compare_band`, `event.compare(...)["summary"]`) holds the times as "mean_time" (its
   `dt`, `dt_err`, `z`, `passed`) and "times" (the means, widths and KS); its top-level `dt`, `dt_err`, `ks_d` and `ks_p`
   are gone.
