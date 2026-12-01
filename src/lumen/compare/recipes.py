@@ -346,7 +346,10 @@ def _run_one(name, extra, inputs, k, n, work) -> int:
                     shutil.copyfile(p, pool.with_name(pool.name + f".{os.getpid()}"))
                     os.replace(pool.with_name(pool.name + f".{os.getpid()}"), pool)
                 (work / p.name).unlink(missing_ok=True)
-                os.link(pool, work / p.name)
+                try:
+                    os.link(pool, work / p.name)
+                except FileNotFoundError:  # another chunk replacing the same table at that moment: a copy then
+                    shutil.copyfile(p, work / p.name)
             else:
                 part = work / f".{p.name}.{os.getpid()}"
                 shutil.copyfile(p, part)
