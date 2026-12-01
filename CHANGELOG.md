@@ -7,6 +7,12 @@ now, and what to do.
 
 ### Results that change
 
+- **lumen-tpc: DUNE's X-ARAPUCA readout delay keeps only its published decays.** `dune_fd1_xarapuca` and
+  `dune_fd2_xarapuca` (DUNE FD1, FD1 1x2x6, FD2) convolved a third exponential, a box transport time no public source
+  gives; it is gone (the sets' warning names it as not published). The delay is the pTP and EJ-286 decays of
+  arXiv:2406.07514: its mean goes from 4.520 ns to 2.335 ns, which moves the readout's photoelectron and waveform
+  times of those detectors. No validation check reads a delay table.
+
 - **The references are rebuilt in lumen-sim (Geant4 10.7.4, the current g4ref).** Every charge, geometry and overlap
   check passes against them as against the 0.2.x products: charge 21 of 21 entries (the same rows pass), overlap toys
   34 of 34, geometry 12 of 12. The g4ref references' hit totals agree with the products' within 0.2 %, and lumen's
@@ -44,10 +50,9 @@ now, and what to do.
   a float64 chord census of every WLS or sensor volume's solid, whatever its type, gives its wall; a wall below
   float32's contact tolerance where the volume sits (4 bands: closer than that the navigator takes two faces for one)
   writes the detector file in float64, its report naming the volumes, and `lumen.load` uses it (float32 asked for
-  warns, `PrecisionWarning`). NEXT-100 is float64 so (its TPB at 0.45 to 0.93 of the tolerance), with no setting in its
-  recipe; no released family detector is (the nearest, SBND's split CPA TPB, at 1.27). NEXT-100 in float64 against
-  Geant4 11.3.0: Geant4 / lumen 0.985 to 1.009 per source and group, each within 2.3 sigma; it takes 1.94 times
-  float32's time on an A100 (12.3 s at 2^20 photons). This replaces the float32 rule of the 0.2.2 development that met
+  warns, `PrecisionWarning`). NEXT-100 is float64 so (its TPB), with no setting in its recipe; no released family
+  detector is (the nearest, SBND's split CPA TPB, at 1.27). NEXT-100 in float64 agrees with Geant4 11.3.0 per source
+  and group. This replaces the float32 rule of the 0.2.2 development that met
   a face more than one band away at its own distance, which is gone: the seven released detectors' float32 arrays
   move by at most 9e-5 in total charge (IWCD) and 0.28 of any sensor's error, and their pushed weight returns to
   0.2.1's (IWCD 0.78, WCTE 0.054, Hyper-K 0.028 per 1e5 photons; Super-K, SBND, MicroBooNE 0). The NEXT toy's `wls`
@@ -107,8 +112,8 @@ now, and what to do.
 - **A zero surface value past a full cut has no derivative.** Geant4's draw against REFLECTIVITY, then REFLECTIVITY +
   TRANSMITTANCE never passes 1, so at REFLECTIVITY 1 a TRANSMITTANCE of 0 can grow without changing anything; its
   derivative was the linear one (straight share +1, absorbed share -1) although the light did not change. NEXT-100's
-  four ground dielectric_dielectric surfaces (REFLECTIVITY and TRANSMITTANCE at Geant4's defaults) gave a
-  TRANSMITTANCE derivative of +0.065 on its 171.96 nm check against a finite difference of 0; it is 0 now. The same
+  ground dielectric_dielectric surfaces (REFLECTIVITY and TRANSMITTANCE at Geant4's defaults) gave a
+  TRANSMITTANCE derivative where a finite difference gave none; it is 0 now. The same
   holds for any chained Geant4 cut (the unified reflection constants too). No released detector's other surface is
   at such a point; values do not change.
 
@@ -125,7 +130,12 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   `SLURM_ARGS`, `G4REF_TOOLS`, `G4REF_SRC`, `IMAGE`); g4ref's source moved to `src/lumen/compare/g4ref.cc`
   (`tools/g4ref/build.sh` still builds it on its own). An overlaps entry names its toys' recipe (`"recipe":
   "toy-{toy}"`) instead of a product. Fixed inputs no recipe can make (a few GDMLs, ANNIE's WCSim on Geant4 10.1.3,
-  LArSoft's run, the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
+  the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
+
+- **User-supplied reference products.** A manifest's product marked `"user_supplied"` (its value says how to make it)
+  has no release asset and no sha256: its user makes it into `<store>/<id>/`, and a check whose product is missing is
+  reported as skipped (`lumen.compare.references.ReferenceUnavailableError`), not failed; `tools/release_assets.py` never
+  packs one. lumen-tpc's LArSoft cross-check is one: nothing of LArSoft's run ships.
 
 - **`simulate(speed=)` and the module `lumen.speed`.** "fast" and "exact" were the same estimator in law, so the
   choice could only change which random numbers a run drew, never what it estimates; "fast" was the default. The
@@ -209,9 +219,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   moments, against the reference hits' mean; was reported with the reference's error only, over the time window) and
   "arrival times agree" (Kolmogorov-Smirnov on the check's time nodes, lumen's sample its effective photons, Kish; was
   reported with its detected weight as the sample size). On the 0.2.2 records' detectors every entry gated on Geant4
-  passes both. IWCD, gated on WCSim, fails the shape test on one source: WCSim (Geant4 10.3.3) carries light 0.18 % faster
-  than Geant4 10.7.4 in WCTE's water and 0.04 % in SK's (its times a uniform scale of g4ref's on the same sources), a
-  reference difference, not lumen's. `photons.detected` returns the total's second moment ("total_Q2"). A
+  passes both. IWCD, gated on WCSim, failed the shape test on one source when WCSim ran on Geant4 10.3.3, whose light
+  speed in water differed from Geant4 10.7.4's (its times a uniform scale of g4ref's on the same sources): a reference
+  difference, not lumen's; WCSim now runs on 10.7.4 (above). `photons.detected` returns the total's second moment ("total_Q2"). A
   comparison's summary (`charge.compare_band`, `event.compare(...)["summary"]`) holds the times as "mean_time" (its
   `dt`, `dt_err`, `z`, `passed`) and "times" (the means, widths and KS); its top-level `dt`, `dt_err`, `ks_d` and `ks_p`
   are gone.
@@ -222,8 +232,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   again has the content digest it had, so its calibrations still load; a float64 one (NEXT-100) has a new digest. The
   sensor set keeps its own format line (`lumen-detector/6`), which is what keeps those digests. A WLS box thinner
   than the band is no longer refused (`ImportRuleError` is gone): it makes its detector float64.
-- **float64's cost, measured:** 1.9 to 4.3 times float32's time on an A100 (it said about a quarter more), NEXT-100 3.2
-  times on an RTX 2080 Ti (`lumen.load`'s docstring, known-limits).
+- **float64's cost, measured:** 1.96 to 4.1 times float32's time on an A100 (it said about a quarter more)
+  (`lumen.load`'s docstring, known-limits).
 - **A GDML expression that fails in arithmetic is a `GDMLError` naming its attribute.** `1/0`, `exp(1000)`, `10^400`,
   `sin(1, 2)`, `log(-1)` and an expression (or chain of defines) nested past Python's recursion limit raised Python's
   own `ZeroDivisionError`, `OverflowError`, `TypeError`, `ValueError` or `RecursionError`, naming neither the element
@@ -268,7 +278,7 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 - **Docs: the roulette's default ε is 0.01** (`docs/explanation/known-limits.md` said 0.1; 0.01 since 0.2.0).
 - **Why the photon loop runs tallymap's step schedule, re-measured** on an A100 with tallymap 0.9.0 (the comment cited
   L40S numbers from tallymap 0.6): against the item schedule, forward within 5 %, value and gradient up to 2.18x
-  faster (SK 2.18x, HK 1.89x, WCTE 1.56x, NEXT-100 1.00x). No result moves.
+  faster (SK 2.18x, HK 1.89x, WCTE 1.56x). No result moves.
 - **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
   placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
   mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that
@@ -358,9 +368,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   closer than the navigator's band (a coating thinner than a few bands at float32) takes zero-length steps between
   them until the stuck rule pushes it past both, so nothing in the layer (a WLS shift, an absorption) happens to it.
   The weight of the photons pushed, once per run of zero-length steps, is now counted (not a fate: the balance is
-  unchanged). It is 0 where every layer is resolved; above 0 the detector needs `precision="float64"`. Measured:
-  NEXT-100 pushes 0.052 of its light in float32 from the drift centre and 0.027 from the EL gap, none in float64; the
-  NEXT toy's `wls` case 0.33 in float32 and none in float64. The light itself, and every other output, is unchanged.
+  unchanged). It is 0 where every layer is resolved; above 0 the detector needs `precision="float64"`. Measured: the
+  NEXT toy's `wls` case pushes 0.33 in float32 and none in float64. The light itself, and every other output, is
+  unchanged.
 
 - **The GDML viewer**: `python -m lumen.viewer FILE.gdml` (or a package's `package:name`, or `--recipe FILE.py:NAME`)
   converts and loads the detector and serves a page with its geometry in 3D and what lumen built: the reading of
@@ -372,12 +382,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   coordinates and frames, CSG tables, roots and intervals, its tolerances, and the photon's position. The physics stays
   float32, and float32 stays the default. float32's tolerance at a decision is the band of the photon's ray, its
   start's coordinates plus the distance travelled, so a coating a few um thick at metres from the origin was stepped
-  over or mis-tracked by photons that came from far: NEXT-100's TPB left its S2 light 8 % low at the PMTs and 10 % at
-  the SiPMs against nexus. In float64 NEXT-100 agrees with nexus to 0.4 %, at +20 % (S1) and +19 % (S2) time on an
-  A100 against a float32 that tracks those coatings. Measured again against Geant4 11.3.0 on NEXT-100's own GDML
-  (`tools/g4ref`, 1e6 photons from each of four points in the active gas and one in the EL gap): in float64 Geant4
-  over lumen is 0.99 to 1.06 per sensor group, in float32 1.13 to 1.87, worst from the far end of the drift, where
-  the photons' paths are longest; float64 costs 5.4 times float32's time on an RTX 2080 Ti (WCTE, both speeds).
+  over or mis-tracked by photons that came from far: NEXT-100's TPB left its S2 light low at the PMTs and the SiPMs
+  against nexus. In float64 NEXT-100 agrees with nexus. Measured again against Geant4 11.3.0 on NEXT-100's own GDML
+  (`tools/g4ref`): in float64 Geant4 agrees with lumen per sensor group, in float32 it does not, worst from the far
+  end of the drift, where the photons' paths are longest; float64 costs 5.4 times float32's time on an RTX 2080 Ti
+  (WCTE, both speeds).
   float64 needs
   JAX's 64-bit mode (`JAX_ENABLE_X64=1`), and `load` refuses it otherwise; with the mode on, float32 runs are unchanged.
   The build cache keys a navigator by its precision (docs/dev/decisions.md, 29).
@@ -433,8 +442,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   nodes where it may lower the bound the leaf bounds already gave, the same grid bit for bit. The navigator's
   ownership proved one pose at a time and swept every mother's daughters twice: the poses of every pair of solids
   are proved together and the sweep runs once, the same ownership bit for bit. A cold first call (empty caches, 2^20
-  photons) on an A100 takes 79 s on SK (was 222 s), 69 s on IWCD (265 s), 102 s on HK (341 s) and 140 s on
-  NEXT-100 (170 s); on an RTX 2080 Ti 128 s on SK (was 511 s). The clearance grid is cached by content as before, so
+  photons) on an A100 takes 79 s on SK (was 222 s), 69 s on IWCD (265 s) and 102 s on HK (341 s); on an RTX 2080
+  Ti 128 s on SK (was 511 s). The clearance grid is cached by content as before, so
   a warm cache was already fast. `tools/ci/gpu.sh` sets JAX's persistent compilation cache unless set.
 - **Loading a detector of many placements**: a block of cells, a placement in each and a border per cell (a SuperFGD:
   each cube's core inside its drilled coating, fibers through the cubes), loaded in a time quadratic in its cells.
@@ -445,40 +454,35 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   solid. Loading is linear in the placements, and builds the same detector files, parts and navigator arrays. The
   full SuperFGD (192 x 56 x 192 cubes and their 58k fibers, 4.5 million volumes) converts in 18 min, loads in 6 min
   and builds its navigator in 4 min, in 21 GB of memory; a 24 x 16 x 24 block loads in 5 s (was 230 s).
-- **Holed solids in the ownership**: a large union with holes was placed as its pieces each minus every hole (the 61
-  pieces of NEXT-100's energy-plane copper plate, 181 leaves each), and a containment proof evaluated every hole of a
-  holed solid (NEXT-100's 60 PMTs against the plate's 180-leaf disc). A piece now keeps only the holes whose box meets
-  its own, and a proof only those meeting the other solid's box at that pose: the same solids and the same ownership.
-  NEXT-100 converts in 73 s and builds its float64 navigator in 66 s (were 18 min each).
+- **Holed solids in the ownership**: a large union with holes was placed as its pieces each minus every hole (the
+  pieces of NEXT-100's energy-plane copper plate), and a containment proof evaluated every hole of a holed solid
+  (NEXT-100's PMTs against the plate's disc). A piece now keeps only the holes whose box meets its own, and a proof
+  only those meeting the other solid's box at that pose: the same solids and the same ownership.
 - **Re-emission spectra**: a wavelength shift rebuilt its spectrum's sampler and densities from the spectrum table at
-  every re-emission, inside the photon loop (NEXT-100's TPB: 17 passes over its 119 knot intervals, held in each
-  thread's local memory). They are made once per run, outside the loop, with the step's other operands
+  every re-emission, inside the photon loop (NEXT-100's TPB: passes over its knot intervals, held in each thread's
+  local memory). They are made once per run, outside the loop, with the step's other operands
   (`Operands.emission`), and a re-emission looks them up: the same draws and weights to float32 rounding (a
-  normalisation's sum is rounded in another order). NEXT-100's S1 takes 12.7 us per photon on an A100 (was 13.5) and
-  its loop 0.7 kB of local memory per thread (was 4.7 kB). `lumen.media.spectra.density` still reads the two knots of
+  normalisation's sum is rounded in another order). `lumen.media.spectra.density` still reads the two knots of
   one energy's interval, so a source's wavelength draw inside the loop keeps no table of its own.
 - **The navigator's BVH walk**: a node's two children were each tested when the walk reached them, the farther pushed
-  whether or not the ray met its box: 42 % of the node visits of a NEXT-100 query in its gas volume (1340 daughters)
-  were boxes the ray missed, each reading three boxes. The children are now tested at their parent and only those the
+  whether or not the ray met its box: many of the node visits of a query in a volume of many daughters were boxes
+  the ray missed, each reading three boxes. The children are now tested at their parent and only those the
   ray meets within the best event so far go on, the stack keeping each entry's distance to drop it once a nearer
   event is found: the same candidates in the same order, the same outputs bit for bit (every query of the traced
-  states of NEXT-100, SK, WCTE and a tank). Per query on an A100: NEXT-100's gas volume 90 -> 79 ns (float32), SK
-  123 -> 113 ns, the tank 4.3 -> 3.4 ns.
+  states of NEXT-100, SK, WCTE and a tank). Per query on an A100: SK 123 -> 113 ns, the tank 4.3 -> 3.4 ns.
 - **The photon loop on tallymap v0.9.0**: its kernel's lanes in a warp take their steps together, and lumen no longer
   caps the kernel's registers (tallymap ignores the cap now). The same outputs bit for bit (the seven released detectors
   and NEXT-100, both loops). Per run on an A100, 2^20 photons: MicroBooNE 1.50x faster, ANNIE 1.39x, SBND 1.30x, SK
-  1.23x, WCTE 1.23x, IWCD 1.20x, HK 1.20x; NEXT-100 2.5 % slower.
+  1.23x, WCTE 1.23x, IWCD 1.20x, HK 1.20x.
 - **Relocation after a crossing**: going down into the daughter it had just found holding the ray, the walk tested
   that daughter's solid again, and going up out of a volume it searched that volume's daughters first. Neither is
-  done now: the same volumes, the same outputs bit for bit. Per query on an A100: NEXT-100 70 ns (was 82, float64)
-  and 33 ns (was 40, float32), SK 104 ns (was 112), WCTE 96 ns (was 105); NEXT-100's S1 takes 10.5 us per photon
-  (was 11.6).
+  done now: the same volumes, the same outputs bit for bit. Per query on an A100: SK 104 ns (was 112), WCTE 96 ns
+  (was 105).
 - **A solid's leaves along a ray**: the scan for a solid's next membership change computed every leaf's intervals
   along the ray again at each endpoint it passed, twice (for the next endpoint, then for the membership past it). It
   now computes those of its first 8 leaves once per scan and reads them where the window meets the leaf's box (a torus
   leaf, whose intervals depend on the window, is still solved per window): the same intervals, the same outputs bit
-  for bit. Per query on an A100: NEXT-100 61 ns (was 70, float64) and 30 ns (was 33, float32), SK 75 ns (was 104),
-  WCTE 62 ns (was 96); NEXT-100's S1 takes 9.6 us per photon (was 10.5).
+  for bit. Per query on an A100: SK 75 ns (was 104), WCTE 62 ns (was 96).
 - **A run's health sums**: each photon added its fates to the health's exact sums as it ended, while the other photons
   of its warp, mid-path, waited for those adds. The loop now returns each photon's fates and a launch of their own
   adds them: the same exact sums. Per photon on an A100: SK -16 %, WCTE -2 %.
@@ -493,10 +497,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 - **The gradient check runs blocks of seeds per launch**: each seed ran its own `simulate`, so every seed paid the
   photon loop's tail and the call's host overhead. A seed is now a block of photons with its own keys, and as many
   blocks as fit one launch (`api.CHUNK` photons) run in one `simulate`: a central family's 288 calls become 14 (16
-  seeds). Per family: SK 117 -> 82 s on an RTX 2080 Ti and 83 -> 38 s on an A100, IWCD 152 -> 98 s (2080 Ti),
-  float64 NEXT-100 296 -> 128 s (A100) and 745 -> 515 s (2080 Ti). The statistics are those of independent seeds as
-  before, but the random streams change, so a family's recorded values move within their noise: the verdicts are the
-  same over the 43 families compared (SK, IWCD, NEXT-100).
+  seeds). Per family: SK 117 -> 82 s on an RTX 2080 Ti and 83 -> 38 s on an A100, IWCD 152 -> 98 s (2080 Ti). The
+  statistics are those of independent seeds as before, but the random streams change, so a family's recorded values
+  move within their noise: the verdicts are the same over the families compared (SK, IWCD, NEXT-100).
 
 ### Pinned
 

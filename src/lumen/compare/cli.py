@@ -123,7 +123,11 @@ def validate(a) -> int:
             files = sorted(Path(out).glob(f"{tag}_shard*.json"))
             rows = gradients.merge(name, [records.read([f]) for f in files])
         else:
-            rows = _run(a, name)
+            try:
+                rows = _run(a, name)
+            except references.ReferenceUnavailableError as e:  # a user-supplied reference not made here: not a failure
+                sys.stdout.write(f"{a.check} {name}: skipped: {e}\n")
+                continue
             if getattr(a, "shard", None):
                 tag += "_shard{}of{}".format(*a.shard.split("/"))
         path = records.write(rows, out, tag, a.references)

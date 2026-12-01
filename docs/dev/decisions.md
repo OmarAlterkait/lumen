@@ -338,7 +338,7 @@ census of its solid, `geometry/walls.py`) is below float32's contact tolerance w
 float64 at conversion (`build/import_rules.thin_layers`), stored in the detector file as content (in its digest); it
 replaces decision 9's refusal of thin WLS boxes and the float32 patch that met a face more than one band away at its
 own distance (4e7cff6). float32 stays the default: float64 changed no validated observable of the released detectors
-(0.2 sigma in total charge at most, 2^22 photons) and costs 1.9 to 4.3 times their time on an A100.
+(0.2 sigma in total charge at most, 2^22 photons) and costs 1.96 to 4.1 times their time on an A100.
 A recipe states the precision its detector needs (`Recipe(..., precision="float64")`), which is stored in the detector
 file and is what `load` uses when the caller passes none, so a detector that needs float64 is not loaded wrong by
 default; an explicit `precision=` wins over it, and float32 on such a detector warns once (`PrecisionWarning`).
@@ -347,12 +347,9 @@ travelled (`geometry/navigate.py`, `geometry/csg.py`), so a coating a few bands 
 depending on where each photon came from. Measured on a coating under a gas volume against exact float64 geometry,
 coatings of 2.5 to 8 bands at 0.5 to 5 m were entered in 65 % of the configurations whose rays started 1.5 to 5 m
 away; tightening the on-face tolerances moved that threshold, did not remove the path dependence, and stepped over
-more coatings at grazing angles. NEXT-100's TPB (2 to 5.4 um) left its S2 light 8 % low at the PMTs and 10 % at the
-SiPMs against nexus. In float64 every configuration is right and NEXT-100 agrees with nexus to 0.4 % (stage 3), at
-+20 % (S1) and +19 % (S2) time against a float32 that tracks those coatings on an A100 (14.3 s and 13.8 s against 11.9 s
-and 11.6 s, measured then), 3.4 times float32's S2 time on an RTX 2080 Ti (float64 at 1/32 of float32's rate); on
-0.2.2 with tallymap 0.9.0 an A100 takes 1.9 to 4.3 times float32's time (NEXT-100 1.94: 12.3 s against 6.3 s at 2^20). JAX's 64-bit mode alone
-leaves a float32 run bit for bit.
+more coatings at grazing angles. NEXT-100's TPB left its S2 light low at the PMTs and the SiPMs against nexus. In
+float64 every configuration is right and NEXT-100 agrees with nexus (stage 3); on 0.2.2 with tallymap 0.9.0 an A100
+takes 1.96 to 4.1 times float32's time. JAX's 64-bit mode alone leaves a float32 run bit for bit.
 **Why the navigator and not only the position.** Measured on the same geometry at 5 m: float32's band there is
 4.8 um and the on-face tolerance 19 um, while a 3 um TPB coating is 0.63 band thick, and rays from 5 m away at 0 and
 45 deg to its face are located in the backing (in float64, in the coating). The float32 crossing distance itself is

@@ -82,9 +82,12 @@ statistically, and gets another key.
 
 ## References that are not built here
 
-- ANNIE's WCSim reference (`wcsim-annie-e88314b`) ran ANNIEsoft's WCSim on Geant4 10.1.3, which lumen-sim does not
-  hold; it is a fixed product (a release asset, every file's sha256 in the manifest), a reported cross-check. So is
-  ANNIE's GDML (`gdml-repaired`), whose source states no licence.
-- lumen-tpc's LArSoft cross-check (`larsoft-sbnd-v10_26_00`) needs LArSoft (CVMFS): a fixed input, identified by its
-  manifest entry (sbndcode v10_26_00, the fcl files' sha256, and every file's sha256), never built here.
+- ANNIE's WCSim reference (`wcsim-annie-e88314b`) ran ANNIEsoft's WCSim on Geant4 10.1.3 (the public image
+  `docker.io/anniesoft/wcsim`, digest in its manifest entry), which lumen-sim does not hold; it is a fixed product (a
+  release asset, every file's sha256 in the manifest), a reported cross-check. So is ANNIE's GDML (`gdml-repaired`),
+  whose source states no licence.
+- lumen-tpc's LArSoft cross-check (`larsoft-sbnd-v10_26_00`) is optional and user-supplied: it needs LArSoft, which
+  lumen-sim does not hold. Nothing of it ships; its manifest entry is marked `"user_supplied"` (no release asset, no
+  sha256). You make it with your own LArSoft install into `$LUMEN_DATA/larsoft-sbnd-v10_26_00/` (lumen-tpc's
+  `refs/README.md` says how); without it `python -m lumen.compare charge` reports the entry as skipped.
 - The MC gate's records (the `mc` checks) are lumen's own outputs, not Geant4's: `docs/dev/validation.md`.

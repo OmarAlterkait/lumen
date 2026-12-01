@@ -197,21 +197,19 @@ detector file with precision "float64" and a report line naming the volumes (`lu
 (`Recipe(..., precision="float64")`).
 
 **Measured.** No released family detector is switched (thinnest WLS or sensor wall over the contact tolerance: SBND's
-CPA TPB 1.27, MicroBooNE 51.8, Hyper-K OD's WLS plate 54.4, the WC PMTs' interiors 70 and up); NEXT-100 is
-(BUFFER_TPB 0.45, DRIFT_TPB 0.60, SAPPHIRE_WDW_TPB 0.93). NEXT-100 in float64 against Geant4 11.3.0 (its own GDML,
-6.4e7 photons per source; lumen 3 x 2^22): Geant4 / lumen 0.985 to 1.009 per source and sensor group, each within
-2.3 sigma. The NEXT toy (1 um shifting TPB, 1.7 to 2.1 float32 bands where it sits) in float64: 0.994 +- 0.007 at the
+CPA TPB 1.27, MicroBooNE 51.8, Hyper-K OD's WLS plate 54.4, the WC PMTs' interiors 70 and up); NEXT-100 is (its
+TPB coatings). NEXT-100 in float64 agrees with Geant4 11.3.0 (its own GDML) per source and sensor group.
+The NEXT toy (1 um shifting TPB, 1.7 to 2.1 float32 bands where it sits) in float64: 0.994 +- 0.007 at the
 PMT, 0.999 +- 0.024 at the SiPMs; forced to float32 it is 1.89 and 2.07 (the light of the coating is lost). The
 toy's other cases, which shift nothing, agree at both precisions. Sub-band layers that are not WLS or sensors (the
 43 nm SilGel of IWCD's mPMTs on blacksheet, WCTE's 61 nm plastic, SBND's 0.5 um field-cage gaps, a 1.2 nm water gap in
 Hyper-K) change no validated observable: float64 against float32 at 2^22 photons, at most 0.2 sigma in total charge
 and 1.3 sigma on any sensor, and the family charge checks agree to 3e-5.
 
-**The cost of float64.** 1.9 to 4.3 times float32's time on an A100 (2^20 photons: Super-K 1.96, Hyper-K 2.28, WCTE
-2.2, IWCD 2.1, SBND 2.5, MicroBooNE 4.1, NEXT-100 1.94), most of it the navigator (2.3 to 3.0 times on its own, its
-registers and local memory lowering the occupancy); on an RTX 2080 Ti, NEXT-100 3.2 times. ANNIE in float64 is far
-slower at large runs (1.3 s at 2^16 photons, 80 s at 2^18, 570 s at 2^20, against 0.5 and 3.1 s in float32): a defect,
-not the cost of the precision; ANNIE is float32.
+**The cost of float64.** 1.96 to 4.1 times float32's time on an A100 (2^20 photons: Super-K 1.96, Hyper-K 2.28, WCTE
+2.2, IWCD 2.1, SBND 2.5, MicroBooNE 4.1), most of it the navigator (2.3 to 3.0 times on its own, its registers and local
+memory lowering the occupancy). ANNIE in float64 is far slower at large runs (1.3 s at 2^16 photons, 80 s at 2^18, 570 s
+at 2^20, against 0.5 and 3.1 s in float32): a defect, not the cost of the precision; ANNIE is float32.
 
 **The origin.** The band is relative to the absolute coordinate, so whether two volumes touch (the contact tolerance of
 `lumen.geometry.ownership`) and whether a layer is resolved depend on where the world's origin is: the band at a volume grows in proportion to its
@@ -223,7 +221,7 @@ below 5.6e5 m: no detector depends on its origin.
 navigator resolves; it counts only the photons that bounce in such a layer, not those located past it, so it
 understates what the layer misses. In float32 the released detectors push, per photon of a centre source at 2^20
 photons: IWCD 7.8e-6, ANNIE 8.5e-6, WCTE 5.4e-7, Hyper-K 2.8e-7 (and loses 2.7e-7), Super-K, SBND and MicroBooNE 0; all
-are layers that are not WLS or sensors. NEXT-100 in float64 pushes 0. A push of 8 bands then a fresh locate can step
+are layers that are not WLS or sensors. A push of 8 bands then a fresh locate can step
 over a layer thinner than 8 bands; where light matters in such a layer the detector is float64.
 
 ## The hit likelihood's no-record integral
