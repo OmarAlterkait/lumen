@@ -25,7 +25,7 @@ The entry page for developers. Read this first, then the page you need:
 | `examples/` | the scripts the tutorial and how-to guides follow | no |
 | `tools/ci/gpu.sh` | the GPU part of the checks (GitHub has no GPU) | no |
 | `tools/release_assets.py` | packs a manifest's reference products into release assets and records their URL and sha256 | no |
-| `tools/images/` | the image definitions: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim; docs/howto/images.md) | no |
+| `tools/images/` | the image Dockerfiles: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim), published by `.github/workflows/images.yml` (docs/howto/images.md) | no |
 | `tools/g4ref/` | g4ref's stand-alone build (its source is `src/lumen/compare/g4ref.cc`, compiled by `python -m lumen.compare reference` in lumen-sim), the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
 | `tools/docs/`, `tools/hooks/` | the generated pages' writers; the pre-commit hooks | no |
 

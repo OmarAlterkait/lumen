@@ -345,6 +345,17 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   cores. A g4ref chunk is the same bit for bit when rerun, on another CPU model (EPYC 7713 and 7542), and however the
   run is cut into chunks (1, 2 or 7). docs/howto/references.md.
 
+- **The lumen and lumen-sim images are published: `ghcr.io/omaralterkait/lumen` and `lumen-sim`, tagged with the
+  commit (`sha-<12 hex digits>`) and, for a release, its version.** `tools/images/lumen/Dockerfile` and `tools/images/lumen-sim/Dockerfile` (lumen-sim on lumen)
+  define them, in place of the Apptainer definitions `lumen.def` and `lumen-sim.def`, which are gone. Every input is
+  pinned: the base image by digest, Ubuntu's packages by an archive snapshot, every Python package by version,
+  tallymap and WCSim by commit, Geant4's and ROOT's tarballs by sha256. `.github/workflows/images.yml` builds
+  and pushes both for every pushed commit, lumen-sim on that commit's lumen by digest, adds the version tag on a
+  release tag (no `latest`; a published tag is never moved) and lists the digests in the run's summary. `/licenses` in each image holds the licenses of what it carries.
+  Apptainer users: `apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.2`. A reference's key hashes the
+  tool chain the image records, not the image, so the pulled image, its SIF and a local build give the same keys.
+  ANNIE's WCSim and LArSoft environments stay recipes only, never published. docs/howto/images.md.
+
 - **Geant4 events as a gated check: `python -m lumen.compare events NAME`, and events recipes.** A recipe may name an
   `events` table (rows of particle, energy, vertex, direction and seed; `tools/g4ref/events.py table` writes one) in
   place of `sources`: `reference build` runs each row as one g4ref particle-gun event with the recipe's flags and
