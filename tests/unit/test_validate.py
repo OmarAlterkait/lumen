@@ -675,3 +675,54 @@ def test_gpu_sh_refuses_a_cpu_fallback(tmp_path, monkeypatch):
     p = subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=300)
     assert p.returncode != 0 and "JAX runs on cpu, not a GPU" in p.stderr, (p.returncode, p.stdout, p.stderr)
     assert "passed" not in p.stdout
+
+
+def _probe(monkeypatch, g4_mat, g4_pv):
+    """Geant4's answer at the check's points, without g4ref (``geometry.geant4_probe``'s return)."""
+    from lumen.compare import geometry
+
+    def fake(g4ref, gdml, pts, prefix):
+        return np.array(g4_mat, object), np.array(g4_pv, object), np.ones(len(pts), int), 0.0
+
+    monkeypatch.setattr(geometry, "geant4_probe", fake)
+
+
+def _located(df, mat, pv):
+    n = len(mat)
+    return dict(df=df, lv="Det", pts=np.zeros((n, 3)), kind=np.ones(n, int), n_uniform=0, mat=np.array(mat, object),
+                pv=np.array(pv, object), inst=np.zeros(n, int), used_mat=np.array(mat, object),
+                used_inst=-np.ones(n, int), mesh_pv=set(), seconds={})  # fmt: skip
+
+
+def _overlap_df(skin_b=None):
+    """Two sibling LAr volumes A and B overlapping by less than the contact tolerance (the sliver a probe lands in),
+    each its own placement; B optionally carrying a skin surface."""
+    from types import SimpleNamespace
+
+    from lumen.format import schema
+
+    pl = [SimpleNamespace(name="pvA0x1", volume="A"), SimpleNamespace(name="pvB0x2", volume="B")]
+    skins = (schema.Skin("skinB", surface=skin_b, volume="B"),) if skin_b else ()
+    return SimpleNamespace(name="toy", placements=pl, skins=skins, borders=())
+
+
+def test_a_placement_name_alone_is_reported_and_a_material_or_surface_mismatch_fails(monkeypatch, tmp_path):
+    """The geometry check passes a point where lumen and Geant4 agree on the material and the optical surfaces though
+    they name different placements (siblings of one material overlapping by less than the contact tolerance: lumen's
+    A, Geant4's B), counting it with an example; a different material, or different surfaces, fails."""
+    from lumen.compare import geometry
+
+    same = _located(_overlap_df(), ["LAr", "LAr"], ["pvA", "pvA"])
+    _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])
+    r = geometry.compare(same, "toy.gdml", "g4ref", tmp_path / "a")
+    assert r["mismatch_outside_meshes"] == 0 and r["placement_mismatch"] == 0 and r["placement_name_only"] == 1
+    assert r["placement_name_example"][:2] == ["pvA", "pvB"]
+
+    _probe(monkeypatch, ["LAr", "STEEL"], ["pvA", "pvB"])  # another material there: fails
+    r = geometry.compare(same, "toy.gdml", "g4ref", tmp_path / "b")
+    assert r["material_mismatch"] == 1 and r["mismatch_outside_meshes"] == 1
+
+    skinned = _located(_overlap_df(skin_b="reflector"), ["LAr", "LAr"], ["pvA", "pvA"])
+    _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])  # the same material, but B carries a skin A has not: fails
+    r = geometry.compare(skinned, "toy.gdml", "g4ref", tmp_path / "c")
+    assert r["placement_mismatch"] == 1 and r["placement_name_only"] == 0 and r["mismatch_outside_meshes"] == 1

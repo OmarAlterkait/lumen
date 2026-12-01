@@ -40,6 +40,18 @@ half choosing and weighting, the other compared (`lumen.compare.event.compare_ev
 
 They gate by the rule below (g4ref on the export gates); an events recipe on the original GDML is reported.
 
+## Geometry
+
+Points in the detector's box and pairs straddling its surfaces are located by lumen and by Geant4's navigator, on the
+overlap-free export (gated) and on the original GDML (reported). A point passes when both give it the same material
+and the same optical surfaces: the skin surfaces of the volume it lies in and the border surfaces naming that
+placement. Where lumen and Geant4 name different placements but agree on both, the point is counted and reported with
+an example, not failed: two volumes of one material and the same surfaces are the same light. This is what happens
+where siblings overlap by less than the contact tolerance, which lumen treats as touching and the export writes as it
+is (ICARUS's wire-plane race tracks overlap its active volumes by 0.5 and 2.5 um), so Geant4 places the sliver in the
+other sibling. A different material or different surfaces fails. Every point of the gated export must pass, outside
+opaque meshes (a tessellated solid holds no point by design).
+
 ## Gradients
 
 Each derivative is checked through `simulate` on the same seeds three ways: against a finite difference of the

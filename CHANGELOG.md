@@ -175,6 +175,14 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The geometry check fails on a material or an optical surface that differs, not on a placement name alone.** A
+  point passes when lumen and Geant4 agree on its material and on the surfaces there (the skin surfaces of its logical
+  volume and the border surfaces naming its placement, `geometry.surfaces`); different placement names with the same
+  material and surfaces are counted (`placement_name_only`) and reported with an example
+  (`placement_name_example`). Such points lie where siblings of one material overlap by less than the contact
+  tolerance, which lumen treats as touching and the export writes as it is: 3 of 40,000 of ICARUS's, in its race
+  tracks' 0.5 and 2.5 um overlaps of the active volumes, failed the check before.
+
 - **The charge check runs as many photons as its reference, for every entry.** `photons_factor` defaulted to 2 and
   lumen-tpc's manifest set 1 on each of its entries: one choice with two values. The default is 1 and no manifest sets
   it; the argument (`charge.check(photons_factor=...)`, `--photons-factor`) stays for a quick run (the notebooks take
