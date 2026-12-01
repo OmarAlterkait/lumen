@@ -156,9 +156,9 @@ def _gpu_extra() -> bool:
 def base_env(repo, commit: str, envs, log=print):
     """Return the python of an isolated environment holding lumen at ``commit`` with its own pinned dependencies.
 
-    ``envs``/<commit 12>/: ``src`` (``git archive`` of the commit), ``venv`` (``pip install src[cuda]`` where this
-    environment runs JAX on CUDA, else ``src``), ``cache`` (the base's own caches); made once, marked complete by
-    ``READY``, reused after.
+    ``envs``/<commit 12>/: ``src`` (a ``git clone`` of the checkout at the commit: its version from git, as a user's
+    install from git), ``venv`` (``pip install src[cuda]``; without ``[cuda]`` where this environment does not run JAX
+    on CUDA) and ``cache`` (the base's own caches); made once, marked complete by ``READY``, reused after.
     """
     import shutil
     import subprocess
@@ -167,6 +167,23 @@ def base_env(repo, commit: str, envs, log=print):
     py = d / "venv" / "bin" / "python"
     if (d / "READY").exists():
         return py, d
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    t0 = time.time()
+    log(f"gate: installing lumen {commit[:12]} with its pinned dependencies into {d}")
+    src = d / "src"
+    subprocess.run(["git", "clone", "-q", "--no-checkout", str(repo), str(src)], check=True)
+    subprocess.run(["git", "-C", str(src), "checkout", "-q", "--detach", commit], check=True)
+    subprocess.run([sys.executable, "-m", "venv", str(d / "venv")], check=True, env=_isolated())
+    spec = f"{src}[cuda]" if _gpu_extra() else str(src)
+    pip = [str(py), "-m", "pip", "install", "-q", "--no-input", "--no-cache-dir", spec]
+    r = subprocess.run(pip, env=_isolated(cache=d / "cache"), capture_output=True, text=True, check=False)
+    if r.returncode:
+        raise RuntimeError(f"gate: installing {commit[:12]} failed:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
+    (d / "READY").write_text(f"{commit}\n")
+    log(f"gate: installed in {time.time() - t0:.0f} s")
+    return py, d
     if d.exists():
         shutil.rmtree(d)
     (d / "src").mkdir(parents=True)
