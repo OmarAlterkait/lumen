@@ -30,8 +30,10 @@ A reference lives in the store (`LUMEN_DATA`, else `data` under lumen's cache ro
 `references/<name>-<key>/`: `hits.npz`, `sensors.csv`, `launched.json`, `sources.cfg`, `geometry.gdml` (the GDML
 Geant4 ran) and `MANIFEST.json` (the recipe, its inputs' sha256, the tool chain, the image, the CPU models and CPU
 time of its chunks, every file's sha256). The key hashes the recipe, the seed, the sha256 of each input file, the
-tool's own source (g4ref.cc; WCSim's macro and reader) and the image's tool chain file. Change any of them and the
-key changes; a new lumen whose export writes the same GDML keeps the key and finds the reference built.
+tool's own source (g4ref.cc; WCSim's macro and reader) and the parts of the image's tool chain file the tool
+declares it uses (g4ref: Geant4 and the compiler; WCSim: those, ROOT and WCSim's source and patches). Change any of
+them and the key changes; a new lumen whose export writes the same GDML keeps the key and finds the reference built,
+and a new WCSim patch leaves every g4ref key as it was.
 
 ## Chunks: batch systems and partial references
 

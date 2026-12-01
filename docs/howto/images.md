@@ -36,8 +36,9 @@ apptainer exec lumen-sim.sif env PYTHONPATH=$PWD/src:../lumen-wc/src \
 
 `lumen-sim` sets `LUMEN_SIM_TOOLCHAIN=/opt/lumen-sim/toolchain.json`: the versions, source sha256 and build options of
 Geant4, ROOT and WCSim (the commit and each patch's sha256), the compiler and the C library. A reference's key hashes
-that file, never the image's digest: an image rebuilt for a new JAX gives the same key, so the references built
-before are found again; a different Geant4 or WCSim build gives new keys. `/opt/lumen-sim/build-stats.json` records
+the parts of that file its tool uses (g4ref: Geant4 and the compiler; WCSim: those, ROOT and WCSim), never the image's
+digest: an image rebuilt for a new JAX or a new WCSim patch gives g4ref references the same keys, so they are found
+again; a different Geant4 build gives every reference a new key. `/opt/lumen-sim/build-stats.json` records
 how long each part took to build; `/opt/lumen/pip-freeze.txt` every Python package's version.
 
 ## Sizes and build times

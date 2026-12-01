@@ -11,6 +11,7 @@ from lumen.compare import recipes, references
 
 TOOL = """
 import numpy as np
+uses = ("geant4",)
 def identity(r):
     return {"toy": "1"}
 def run_chunk(r, inputs, k, n, out):
@@ -45,7 +46,7 @@ def manifest(tmp_path, monkeypatch):
                                   "sources": "toy.cfg"}})  # fmt: skip
     (pkg / "references.json").write_text(json.dumps(m))
     chain = tmp_path / "toolchain.json"
-    chain.write_text(json.dumps({"geant4": {"version": "10.7.4"}}))
+    chain.write_text(json.dumps({"geant4": {"version": "10.7.4"}, "wcsim": {"patches": {"a.patch": "1"}}}))
     monkeypatch.setenv("LUMEN_SIM_TOOLCHAIN", str(chain))
     monkeypatch.syspath_prepend(str(tmp_path / "pkgs"))
     yield [str(pkg / "references.json")], chain
@@ -82,11 +83,13 @@ def test_a_partial_build_is_usable_and_the_full_one_is_read_only(manifest):
     assert references.provenance("toy-ref", extra)["key"] == m["key"]
 
 
-def test_the_key_follows_the_inputs_and_the_tool_chain_never_a_path(manifest):
+def test_the_key_follows_the_inputs_and_the_tool_chain_parts_its_tool_uses(manifest):
     extra, chain = manifest
     k = recipes.key("toy-ref", extra)
     assert k == recipes.key("toy-ref", extra)
-    chain.write_text(json.dumps({"geant4": {"version": "11.2.2"}}))
+    chain.write_text(json.dumps({"geant4": {"version": "10.7.4"}, "wcsim": {"patches": {"b.patch": "2"}}}))
+    assert recipes.key("toy-ref", extra) == k  # a part the tool does not use
+    chain.write_text(json.dumps({"geant4": {"version": "11.2.2"}, "wcsim": {"patches": {"b.patch": "2"}}}))
     assert recipes.key("toy-ref", extra) != k
 
 

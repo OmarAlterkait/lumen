@@ -13,9 +13,10 @@ share (the ``seed``; per tool its ``sensors`` rule and ``flags``); a recipe stat
 A built reference lives in the store (``LUMEN_DATA``, else ``data`` under lumen's cache root) at
 ``references/<name>-<key>/``. The key is the sha256 (12 digits) of the recipe, the seed, the sha256 of every input file
 (the GDML and the source config as run), the tool's own source (g4ref.cc; for a package's tool what it states) and
-the tool chain the image records (``LUMEN_SIM_TOOLCHAIN``: lumen-sim's ``/opt/lumen-sim/toolchain.json``; never the
-image's digest, which moves with every lumen dependency). A changed input makes a new key; an unchanged one finds the
-reference already built.
+the parts of the tool chain the image records (``LUMEN_SIM_TOOLCHAIN``: lumen-sim's ``/opt/lumen-sim/toolchain.json``)
+that the tool declares it uses (its ``uses``: g4ref Geant4 and the compiler; WCSim those, ROOT and its own source and
+patches), never the image's digest, which moves with every lumen dependency. A changed input makes a new key; an
+unchanged one finds the reference already built, and a change to one tool's build leaves the other's keys as they are.
 
 A run is cut into chunks of ``CHUNK_EVENTS`` Geant4 events of ``EVENT`` photons; chunk k of N runs events k, k + N, ...
 of every source, so any set of chunks is an unbiased sample of each source with its photons launched counted.
@@ -95,13 +96,20 @@ def recipe(name: str, extra=()) -> dict:
     return table[name]
 
 
-def toolchain() -> dict:
-    """Return the tool chain lumen-sim records (``LUMEN_SIM_TOOLCHAIN``); refuse a build without one."""
+def toolchain(uses=None) -> dict:
+    """Return the tool chain lumen-sim records (``LUMEN_SIM_TOOLCHAIN``), or its parts ``uses`` names; refuse a build
+    without one."""  # noqa: D205, D209
     path = _env.sim_toolchain()
     if path is None or not Path(path).is_file():
         raise RecipeError("a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/"
                           "images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json")  # fmt: skip
-    return json.loads(Path(path).read_text())
+    chain = json.loads(Path(path).read_text())
+    if uses is None:
+        return chain
+    missing = [k for k in uses if k not in chain]
+    if missing:
+        raise RecipeError(f"{path}: no {missing} in the tool chain (it has {sorted(chain)})")
+    return {k: chain[k] for k in uses}
 
 
 # -- tools ---------------------------------------------------------------------------------------------------------
@@ -111,6 +119,7 @@ class G4ref:
     """lumen's Geant4 application (``g4ref.cc``, package data), compiled on first use against lumen-sim's Geant4."""
 
     source = resources.files("lumen.compare") / "g4ref.cc"
+    uses = ("geant4", "compiler")  # the parts of lumen-sim's tool chain a g4ref run depends on
 
     @classmethod
     def identity(cls, r) -> dict:
@@ -120,7 +129,7 @@ class G4ref:
     @classmethod
     def binary(cls) -> Path:
         """Return the g4ref binary for this lumen's g4ref.cc and the image's tool chain, compiling it once."""
-        key = hashlib.sha256((sha256(cls.source) + _canon(toolchain())).encode()).hexdigest()[:12]
+        key = hashlib.sha256((sha256(cls.source) + _canon(toolchain(cls.uses))).encode()).hexdigest()[:KEY_DIGITS]
         exe = _env.cache_dir() / "g4ref" / key / "g4ref"
         if not exe.exists():
             exe.parent.mkdir(parents=True, exist_ok=True)
@@ -146,14 +155,19 @@ class G4ref:
 
 
 def tool(r):
-    """Return a recipe's tool: lumen's g4ref, or the one its package lists in ``REFERENCE_TOOLS``."""
+    """Return a recipe's tool: lumen's g4ref, or the one its package lists in ``REFERENCE_TOOLS``. A tool declares the
+    parts of lumen-sim's tool chain its runs depend on (``uses``), which alone go into its references' keys."""  # noqa: D205, D209
     if r["tool"] == "g4ref":
         return G4ref
     tools = getattr(importlib.import_module(r["_package"]), "REFERENCE_TOOLS", {})
     if r["tool"] not in tools:
         raise RecipeError(f"{r['_package']} provides no reference tool {r['tool']!r} (its REFERENCE_TOOLS: "
                           f"{sorted(tools)})")  # fmt: skip
-    return tools[r["tool"]]
+    t = tools[r["tool"]]
+    if not getattr(t, "uses", None):
+        raise RecipeError(f"{r['_package']}'s reference tool {r['tool']!r} declares no ``uses`` (the tool chain parts "
+                          "its runs depend on)")  # fmt: skip
+    return t
 
 
 # -- inputs, key, location ----------------------------------------------------------------------------------------
@@ -244,7 +258,8 @@ def _digest(body: dict, n: int | None = None) -> str:
 
 def key(name: str, extra=(), inputs: Path | None = None) -> str:
     """Return a recipe's key (see the module docstring)."""
-    return _digest(_body(name, extra, inputs or prepare(name, extra)) | {"toolchain": toolchain()}, KEY_DIGITS)
+    used = toolchain(tool(recipe(name, extra)).uses)  # only the parts the tool uses
+    return _digest(_body(name, extra, inputs or prepare(name, extra)) | {"toolchain": used}, KEY_DIGITS)
 
 
 def nchunks(cfg: Path) -> int:
