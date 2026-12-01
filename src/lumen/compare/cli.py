@@ -2,6 +2,7 @@
 
     python -m lumen.compare charge sk --detector-file sk.lumen [--out DIR]       # every check: --references MANIFEST
     python -m lumen.compare gradients sbnd [--[no-]reverse]
+    python -m lumen.compare events sbnd_scint --package lumen_tpc                 # Geant4 events (lumen.compare.event)
     python -m lumen.compare geometry sk --g4ref BINARY                           # a manifest entry
     python -m lumen.compare geometry-file DET.lumen --gdml FILE --g4ref BINARY --out DIR   # lumen.compare.geometry
     python -m lumen.compare overlaps coinc_sib
@@ -27,10 +28,10 @@ import sys
 import time
 from pathlib import Path
 
-from lumen.compare import charge, geometry, gradients, mc, overlaps, ownership, records, references, report
+from lumen.compare import charge, event, geometry, gradients, mc, overlaps, ownership, records, references, report
 from lumen.tools import stats
 
-CHECKS = ("charge", "gradients", "geometry", "overlaps")
+CHECKS = ("charge", "events", "gradients", "geometry", "overlaps")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -51,6 +52,10 @@ def _parser() -> argparse.ArgumentParser:
     c = check("charge", "charge per sensor against a reference run")
     c.add_argument("--detector-file", help="the path of the entry's detector file (lumen.load takes a path)")
     c.add_argument("--photons-factor", type=float, help="lumen's photons over the reference's")
+
+    c = check("events", "Geant4 events' light against lumen's from their steps, per light")
+    c.add_argument("--detector-file", help="the path of the entry's detector file (lumen.load takes a path)")
+    c.add_argument("--samples", type=int, help="lumen's photons per source and event (default: the manifest's)")
 
     c = check("gradients", "the photon loop's derivatives against finite differences")
     c.add_argument("--detector-file", help="the path of the entry's detector file (lumen.load takes a path)")
@@ -85,6 +90,8 @@ def _run(a, name):
     common = dict(extra=a.references)
     if a.check == "charge":
         return charge.check(name, detector=a.detector_file, photons_factor=a.photons_factor, **common)
+    if a.check == "events":
+        return event.check(name, detector=a.detector_file, samples=a.samples, **common)
     if a.check == "gradients":
         only = tuple(a.only.split(",")) if a.only else ()
         log = lambda s: sys.stderr.write(s + "\n")  # noqa: E731 -- one line per family, as it finishes

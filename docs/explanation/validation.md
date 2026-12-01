@@ -22,6 +22,24 @@ page states the pass rules that are choices rather than plain statistics.
   effective number of photons. Splitting times onto nodes can only shrink the distance, so the binning needs no rule
   of its own. They gate where the ratio gates.
 
+## Geant4 events
+
+The events check (`python -m lumen.compare events NAME`) runs lumen on charged-particle events Geant4 simulated
+(g4ref's particle gun, one event per row of an events recipe's table, `lumen.compare.recipes`): each event's charged
+steps are lumen's sources and Geant4's hits its reference, one light at a time (scintillation, Cherenkov: lumen's
+sources of that light against Geant4's hits of that origin). lumen runs each event twice on independent seeds, one
+half choosing and weighting, the other compared (`lumen.compare.event.compare_events`). Per light:
+
+- **Total.** lumen's light over Geant4's, pooled over the events, passes at |z| ≤ 3 (the charge check's ratio test:
+  the summed counts' Poisson variance and lumen's Monte Carlo variance of the summed totals).
+- **Per event.** Three families of tests, one test per event each: its count ((Geant4 − lumen) over the Poisson
+  variance and lumen's variance), its mean arrival time and its arrival-time distribution (Kolmogorov-Smirnov), the
+  last two as the charge check's. Each family is at the checks' level over the check's tests of that kind (events ×
+  lights), the look-elsewhere the charge check takes over its sources × bands; an event with too few hits to reject
+  at that level has no power and is reported. A family passes when no event fails and some event has power.
+
+They gate by the rule below (g4ref on the export gates); an events recipe on the original GDML is reported.
+
 ## Gradients
 
 Each derivative is checked through `simulate` on the same seeds three ways: against a finite difference of the

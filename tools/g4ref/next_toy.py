@@ -29,7 +29,12 @@ eV):
     done
 
 ``reduce`` writes ``tests/data/next_toy/geant4.json``: per case, the detected photons per sensor group (pmt, sipm)
-and per SiPM, as fractions of the photons launched, with their binomial errors, and the Geant4 release.
+and per SiPM, as fractions of the photons launched, with their binomial errors, and the Geant4 release. A run that
+wrote its hits (no ``--no-hits``; ``wls`` is run so, in chunks ``--chunk k --nchunks 40 --out run_wls/chunk<k>``,
+which reproduce the unsplit run) also gives per group the hits' arrival times: their mean, its standard error, their
+spread and their split onto ``T_NODES`` nodes ``T_DT`` apart, the inputs of the charge check's two time tests. The
+toy's WLS delay is TPB's WLSTIMECONSTANT, 2 ns, under G4OpWLS's default "delta" profile (g4ref's ``--wls-profile``
+default, and lumen's for a material without a ``wls_time_profile`` setting): the delay itself.
 """
 
 import hashlib
@@ -42,6 +47,7 @@ import numpy as np
 
 SOURCES = ((0.0, 0.0, 0.0, 1000000, 2.95), (0.0, 0.0, -550.0, 1000000, 2.95))  # x y z N E_eV, mm
 GROUPS = {"pmt": "PMT_PHOTOCATHODE", "sipm": "SIPM_SENSE"}
+T_DT, T_NODES = 0.5, 128  # ns: the arrival-time nodes of a run with hits (``_times``; the wls hits end by 62 ns)
 
 GDML = r"""<?xml version="1.0" encoding="UTF-8" ?>
 <!-- A NEXT-like toy at NEXT-100's scales, small enough for a test: a metre-scale teflon light tube coated with
@@ -244,26 +250,40 @@ def geant4_version(name: str) -> str:
 
 
 def reduce(out: Path, run: Path):
-    """Add one case's counts (the g4ref run with prefix ``run``) to ``out/geant4.json``."""
+    """Add one case's counts (the g4ref run with prefix ``run``, or a directory ``run`` of its chunks
+    ``chunk<k>_*``) to ``out/geant4.json``, and the hits' arrival times per group when the run wrote its hits."""
     case = run.name.split("_", 1)[1]
-    summary = (run.parent / f"{run.name}_summary.txt").read_text()
-    launched = sum(int(m[1]) for m in re.finditer(r"^source .* launched (\d+)$", summary, re.M))
-    table = [line.split(",") for line in (run.parent / f"{run.name}_sensors.csv").read_text().splitlines()[1:] if line]
-    path_of = {int(r[0]): r[1] for r in table}
-    lv_of = {int(r[0]): r[2] for r in table}
-    totals = [line.split(",") for line in (run.parent / f"{run.name}_totals.csv").read_text().splitlines()[1:] if line]
-    counts = {g: 0 for g in GROUPS}
-    sipms: dict = {}
-    for r in totals:  # src, sensor, n, ...
-        i, n = int(r[1]), int(r[2])
-        for g, lv in GROUPS.items():
-            if lv_of[i] == lv:
-                counts[g] += n
-        m = re.search(r"/sipm(\d)", path_of[i])
-        if m:
-            sipms[f"sipm{m[1]}"] = sipms.get(f"sipm{m[1]}", 0) + n
+    parts = sorted(run.glob("chunk*_summary.txt")) if run.is_dir() else [run.parent / f"{run.name}_summary.txt"]
+    counts, sipms, launched, times, version = {g: 0 for g in GROUPS}, {}, 0, {g: [] for g in GROUPS}, set()
+    for part in parts:
+        base = str(part)[: -len("_summary.txt")]
+        summary = part.read_text()
+        version.add(geant4_version(re.search(r"^geant4 (.*)$", summary, re.M)[1]))
+        launched += sum(int(m[1]) for m in re.finditer(r"^source .* launched (\d+)$", summary, re.M))
+        table = [line.split(",") for line in Path(base + "_sensors.csv").read_text().splitlines()[1:] if line]
+        path_of = {int(r[0]): r[1] for r in table}
+        lv_of = {int(r[0]): r[2] for r in table}
+        totals = [line.split(",") for line in Path(base + "_totals.csv").read_text().splitlines()[1:] if line]
+        for r in totals:  # src, sensor, n, ...
+            i, n = int(r[1]), int(r[2])
+            for g, lv in GROUPS.items():
+                if lv_of[i] == lv:
+                    counts[g] += n
+            m = re.search(r"/sipm(\d)", path_of[i])
+            if m:
+                sipms[f"sipm{m[1]}"] = sipms.get(f"sipm{m[1]}", 0) + n
+        hits = Path(base + "_hits.npy")
+        if times is not None and hits.exists():
+            h = np.load(hits)
+            lv = np.array([lv_of.get(int(i), "") for i in range(max(lv_of) + 1)])[h["sensor"]]
+            for g, name in GROUPS.items():
+                times[g].append(h["t"][lv == name].astype(np.float64))
+        else:
+            times = None  # a part without hits: no times
+    if len(version) != 1:
+        raise SystemExit(f"{run}: parts of several Geant4 releases {sorted(version)}")
     rec = {
-        "geant4": geant4_version(re.search(r"^geant4 (.*)$", summary, re.M)[1]),
+        "geant4": version.pop(),
         "launched": launched,
         "gdml_sha256": _sha(out / f"next_toy_{case}.gdml"),
         "source_sha256": _sha(Path(__file__).parents[2] / "src" / "lumen" / "compare" / "g4ref.cc"),
@@ -272,11 +292,36 @@ def reduce(out: Path, run: Path):
         rec[k] = c / launched
         rec[k + "_error"] = float(np.sqrt(c * (1 - c / launched))) / launched
         rec[k + "_counts"] = c
+    if times is not None:
+        rec |= _times({g: np.concatenate(t) for g, t in times.items()}, counts)
     path = out / "geant4.json"
     all_rec = json.loads(path.read_text()) if path.exists() else {}
     all_rec[case] = rec
     path.write_text(json.dumps(all_rec, indent=1, sort_keys=True) + "\n")
     print(f"{case}: " + ", ".join(f"{k} {rec[k]:.5g}" for k in sorted(counts)))
+    for g in GROUPS if times is not None else ():
+        print(
+            f"  {g}: t {rec[g + '_t_mean']:.4f} +- {rec[g + '_t_error']:.4f} ns, sd {rec[g + '_t_sd']:.3f}, "
+            f"late {rec[g + '_t_late']:.0f} of {rec[g + '_counts']}"
+        )
+
+
+def _times(t: dict, counts: dict) -> dict:
+    """Return per group the hits' arrival times (ns): count, mean, its standard error and the spread (the mean time
+    test's inputs, ``lumen.tools.stats.mean_time_test``), and the times split onto ``T_NODES`` nodes of ``T_DT`` ns
+    (``lumen.tools.stats.node_split``, the KS test's histogram) with the weight beyond them."""
+    from lumen.tools.stats import node_split
+
+    rec = {"t_dt": T_DT, "t_nodes": T_NODES}
+    for g, v in t.items():
+        if len(v) != counts[g]:
+            raise SystemExit(f"{g}: {len(v)} hits but {counts[g]} counted")
+        h, late, early = node_split(v, T_DT, T_NODES)
+        rec |= {f"{g}_t_mean": float(v.mean()), f"{g}_t_error": float(v.std(ddof=1) / np.sqrt(len(v))),
+                f"{g}_t_sd": float(v.std(ddof=1)), f"{g}_t_hist": [round(float(x), 4) for x in h],
+                f"{g}_t_late": late}  # fmt: skip
+        assert early == 0.0, (g, early)
+    return rec
 
 
 def _sha(p: Path) -> str:

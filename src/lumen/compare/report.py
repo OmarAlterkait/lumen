@@ -65,6 +65,7 @@ def markdown(rows) -> str:
     named = [("detector", lambda r: r["detector"]), ("quantity", lambda r: r["quantity"])]
     sections = (
         ("Charge", "charge", lambda r: True),
+        ("Geant4 events", "events", lambda r: True),
         ("Gradients", "gradients", lambda r: True),
         ("Geometry import", "geometry", lambda r: True),
         ("Overlaps through the step", "overlaps", lambda r: True),

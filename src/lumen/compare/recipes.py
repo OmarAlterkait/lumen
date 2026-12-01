@@ -7,8 +7,11 @@ A manifest's ``recipes`` name each reference by what makes it: its ``tool`` (``g
 compiled here on first use; or a tool a detector package provides, its ``REFERENCE_TOOLS``), its ``detector`` (the
 package's ``DETECTORS`` entry), its ``geometry`` (``original``: the GDML that detector is converted from; ``export``:
 the overlap-free GDML ``lumen.compare.ownership`` writes from the converted detector) and its ``sources`` (a source
-config beside the manifest: ``x y z N E_eV`` per line, mm). The manifest's ``recipe_defaults`` hold what its recipes
-share (the ``seed``; per tool its ``sensors`` rule and ``flags``); a recipe states only what differs.
+config beside the manifest: ``x y z N E_eV`` per line, mm), or its ``events`` (a table beside the manifest,
+``{"rows": [{name, particle, mev, vertex_m, direction, seed}, ...]}``, as ``tools/g4ref/events.py table`` writes it:
+one particle-gun Geant4 event per row, with the tool's ``flags``, e.g. ``--cherenkov --scintillation``). The
+manifest's ``recipe_defaults`` hold what its recipes share (the ``seed``; per tool its ``sensors`` rule and
+``flags``); a recipe states only what differs.
 
 A built reference lives in the store (``LUMEN_DATA``, else ``data`` under lumen's cache root) at
 ``references/<name>-<key>/``. The key is the sha256 (12 digits) of the recipe, the seed, the sha256 of every input file
@@ -23,6 +26,11 @@ of every source, so any set of chunks is an unbiased sample of each source with 
 ``--chunks`` runs a range of them (one task of a batch array each); a build that finds every chunk reduces them into
 the reference, made read-only. A reference reduced from some of its chunks is usable (its MANIFEST.json lists them,
 ``complete`` false), with the statistics it has; the next build completes it.
+
+An events recipe's chunk k is row k of its table: the tool's ``run_event`` (g4ref ``--gun`` with the row's particle,
+energy, vertex, direction and seed, ``--events 1``) and ``lumen.compare.event.extract`` of that event, with the row in
+its meta. Its reference holds ``events.json`` (the table) and ``<row name>.npz`` for every row run (the events the
+``events`` check reads); a partial one is usable as a photon reference is.
 """
 
 from __future__ import annotations
@@ -46,11 +54,12 @@ from pathlib import Path
 import numpy as np
 
 from lumen import _env
+from lumen.units import MM_PER_M
 
 EVENT = 1000  # photons per Geant4 event (g4ref --batch, WCSim's /gps/number)
 CHUNK_EVENTS = 100  # Geant4 events per chunk
 KEY_DIGITS = 12  # hexadecimal digits of a reference's key in its directory's name
-CHUNK = re.compile(r"^chunk(\d+)_hits\.npy$")
+CHUNK = re.compile(r"^chunk(\d+)_(?:hits\.npy|event\.npz)$")  # a chunk's last file: it is done
 
 
 class RecipeError(LookupError):
@@ -153,6 +162,21 @@ class G4ref:
         with open(out / f"chunk{k}.log", "w") as log:
             subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=env, check=True)
 
+    @classmethod
+    def run_event(cls, r, inputs, row, out) -> None:
+        """Run one row of recipe ``r``'s events table (``row``) as one particle-gun event into g4ref's files
+        ``<out>_*`` (``out``: a path prefix), its output in ``<out>.log``."""  # noqa: D205, D209
+        cmd = [str(cls.binary()), "--gdml", str(inputs["geometry.gdml"]), "--sens-regex", r["sensors"],
+               "--gun", row["particle"], "--gun-mev", repr(float(row["mev"])), "--gun-pos", _mm(row["vertex_m"]),
+               "--gun-dir", ",".join(repr(float(v)) for v in row["direction"]), "--events", "1",
+               "--seed", str(row["seed"]), "--out", str(out), *r.get("flags", [])]  # fmt: skip
+        with open(f"{out}.log", "w") as log:
+            subprocess.run(cmd, stdout=log, stderr=subprocess.STDOUT, env=_env.tool_environment(), check=True)
+
+
+def _mm(xyz_m) -> str:
+    return ",".join(repr(float(v) * MM_PER_M) for v in xyz_m)
+
 
 def tool(r):
     """Return a recipe's tool: lumen's g4ref, or the one its package lists in ``REFERENCE_TOOLS``. A tool declares the
@@ -179,9 +203,12 @@ def store(r) -> Path:
 
 
 def _stamp(r) -> str:
+    """Return what a recipe's prepared inputs were written from: the recipe, lumen's version and the sha256 of the
+    files beside the manifest it names (an edited source config or events table writes the inputs again)."""  # noqa: D205, D209
     import lumen
 
-    return _canon({k: v for k, v in r.items() if not k.startswith("_")} | {"lumen": lumen.__version__})
+    files = {k: sha256(Path(r["_dir"]) / r[k]) for k in ("sources", "events", "gdml") if k in r}
+    return _canon({k: v for k, v in r.items() if not k.startswith("_")} | {"lumen": lumen.__version__, "files": files})
 
 
 def _geometry(name: str, r: dict, t: Path) -> None:
@@ -228,7 +255,10 @@ def prepare(name: str, extra=()) -> Path:
     d.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=d.parent, prefix=f".{name}.") as tmp:
         t = Path(tmp)
-        shutil.copyfile(Path(r["_dir"]) / r["sources"], t / "sources.cfg")
+        if "events" in r:
+            shutil.copyfile(Path(r["_dir"]) / r["events"], t / "events.json")
+        else:
+            shutil.copyfile(Path(r["_dir"]) / r["sources"], t / "sources.cfg")
         _geometry(name, r, t)
         for k, p in (getattr(tool(r), "inputs", lambda r: {})(r) or {}).items():
             shutil.copyfile(p, t / k)
@@ -267,6 +297,16 @@ def nchunks(cfg: Path) -> int:
     n = np.loadtxt(cfg, comments="#", ndmin=2)[:, 3]
     events = int(np.sum(np.ceil(n / EVENT)))
     return max(1, -(-events // CHUNK_EVENTS))
+
+
+def table(inputs: Path) -> list:
+    """Return the rows of an events recipe's table (its inputs' ``events.json``)."""
+    return json.loads((inputs / "events.json").read_text())["rows"]
+
+
+def chunks_of(inputs: Path) -> int:
+    """Return the chunks of a recipe's inputs: one per row of an events table, else ``nchunks`` of its sources."""
+    return len(table(inputs)) if (inputs / "events.json").exists() else nchunks(inputs / "sources.cfg")
 
 
 def location(name: str, extra=()) -> Path:
@@ -325,20 +365,41 @@ def _host() -> dict:
     return {"host": platform.node(), "cpu": cpu}
 
 
+def _run_event(r, files, k, tmp) -> list:
+    """Run row ``k`` of an events recipe's table with its tool's ``run_event`` and extract the event; return the files
+    the reduction reads (the event, ``chunk<k>_event.npz``, and the tool's log, ``chunk<k>.log``, if it writes one)."""  # noqa: D205, D209
+    from lumen.compare import event
+
+    t = tool(r)
+    if not hasattr(t, "run_event"):
+        raise RecipeError(f"{r['tool']} runs no events (no run_event): an events recipe needs a tool that does")
+    row = table(files["events.json"].parent)[k]
+    t.run_event(r, files, row, tmp / f"chunk{k}")
+    meta = dict(case=row["name"], particle=row["particle"], kinetic_energy_mev=row["mev"],
+                position_mm=_mm(row["vertex_m"]), direction=",".join(map(str, row["direction"])),
+                flags=r.get("flags", []))  # fmt: skip
+    event.extract(tmp, tmp / f"chunk{k}_event.npz", chunk=k, meta=meta)
+    return [p for p in (tmp / f"chunk{k}_event.npz", tmp / f"chunk{k}.log") if p.exists()]
+
+
 def _run_one(name, extra, inputs, k, n, work) -> int:
     """Run chunk ``k`` in a scratch directory on the local disk (``TMPDIR``: a tool's own files, WCSim's ROOT files,
-    never reach the store), then place what the reduction reads in ``work``, the hits last."""  # noqa: D205, D209
+    never reach the store), then place what the reduction reads in ``work``, the hits (an event) last."""  # noqa: D205, D209
     import tempfile
 
     r = recipe(name, extra)
     t0 = time.time()
     with tempfile.TemporaryDirectory(prefix=f"lumen-{name}-chunk{k}-") as d:
-        tmp = Path(d)
-        tool(r).run_chunk(r, {p.name: p for p in inputs.iterdir()}, k, n, tmp)  # {input file name: path}
-        _compact(tmp, k)
+        tmp, files = Path(d), {p.name: p for p in inputs.iterdir()}  # {input file name: path}
+        if "events" in r:
+            keep = _run_event(r, files, k, tmp)
+        else:
+            tool(r).run_chunk(r, files, k, n, tmp)
+            _compact(tmp, k)
+            keep = [p for p in tmp.iterdir() if re.match(rf"chunk{k}[._]", p.name)]
         (tmp / f"chunk{k}.json").write_text(json.dumps(_host() | {"seconds": round(time.time() - t0, 1)}))
-        files = [p for p in tmp.iterdir() if re.match(rf"chunk{k}[._]", p.name)]
-        for p in sorted(files, key=lambda p: p.name.endswith("_hits.npy")):  # the hits last: a chunk is done
+        done = lambda p: bool(CHUNK.match(p.name))  # noqa: E731 -- the done file last: a chunk is done
+        for p in sorted([*keep, tmp / f"chunk{k}.json"], key=done):
             if p.name.endswith("_sensors.csv"):  # a sensor table equal to an earlier chunk's: a hard link to it
                 pool = work / ".sensors" / f"{sha256(p)}.csv"
                 pool.parent.mkdir(exist_ok=True)
@@ -384,7 +445,7 @@ def build(name: str, extra=(), chunks: range | None = None, jobs: int = 1, log=_
     if (out / "MANIFEST.json").exists() and json.loads((out / "MANIFEST.json").read_text()).get("complete"):
         log(f"{name}: built ({out})")
         return out
-    n = nchunks(inputs / "sources.cfg")
+    n = chunks_of(inputs)
     work = out.with_name(out.name + ".chunks")
     work.mkdir(parents=True, exist_ok=True)
     todo = chunks if chunks is not None else range(n)
@@ -420,49 +481,25 @@ def _launched(summary: Path, out: dict) -> None:
 
 def reduce(name, extra, inputs: Path, work: Path, out: Path) -> Path:
     """Reduce a recipe's chunks into its reference: every chunk's hits on one sensor table (the chunks' tables joined
-    by placement path), the photons launched per source, the source config, the GDML run; MANIFEST.json."""  # noqa: D205, D209
-    key_, n = out.name.rsplit("-", 1)[1], nchunks(inputs / "sources.cfg")
+    by placement path), the photons launched per source, the source config, the GDML run; MANIFEST.json. An events
+    recipe's: its events (``_reduce_events``)."""  # noqa: D205, D209
     files = sorted((p for p in work.iterdir() if CHUNK.match(p.name)), key=lambda p: int(CHUNK.match(p.name).group(1)))
     if not files:
         raise RecipeError(f"{name}: no chunk run yet ({work})")
-    table, rows, launched, cols, hosts, parsed = {}, [], {}, None, {}, {}
-    for f in files:
-        base = str(f)[: -len("_hits.npy")]
-        h = np.load(f)
-        st = Path(base + "_sensors.csv").stat()
-        sens = parsed.get((st.st_ino, st.st_size)) or parsed.setdefault(
-            (st.st_ino, st.st_size), _sensors(Path(base + "_sensors.csv"))
-        )
-        lut = np.full(max(sens, default=0) + 1, -1, np.int64)
-        for sid, (path, lv, centre) in sens.items():
-            lut[sid] = table.setdefault(path, (len(table), lv, centre))[0]
-        if len(h) and (np.any(h["sensor"] >= len(lut)) or np.any(lut[h["sensor"]] < 0)):
-            raise RecipeError(f"{f}: a hit on a sensor its table does not list")
-        cols = cols or [c for c in ("src", "t", "E", "wls") if c in h.dtype.names]
-        rows.append({c: h[c] for c in cols} | {"sensor": lut[h["sensor"]] if len(h) else np.zeros(0, np.int64)})
-        _launched(Path(base + "_summary.txt"), launched)
-        meta = Path(base + ".json")
-        hosts[int(CHUNK.match(f.name).group(1))] = json.loads(meta.read_text()) if meta.exists() else {}
-    cat = {c: np.concatenate([r[c] for r in rows]) for c in rows[0]}
     tmp = out.with_name(out.name + ".tmp")
     if tmp.exists():
         shutil.rmtree(tmp)
     tmp.mkdir()
-    np.savez(tmp / "hits.npz", src=cat["src"].astype(np.int32), sensor=cat["sensor"].astype(np.int32),
-             t=cat["t"].astype(np.float32), E=cat["E"].astype(np.float32),
-             **({"wls": cat["wls"].astype(np.int8)} if "wls" in cat else {}))  # fmt: skip
-    with open(tmp / "sensors.csv", "w") as f:
-        f.write("sensor,path,lv,cx_mm,cy_mm,cz_mm\n")
-        for path, (i, lv, c) in sorted(table.items(), key=lambda kv: kv[1][0]):
-            f.write(f"{i},{path},{lv},{c[0]!r},{c[1]!r},{c[2]!r}\n")
-    nsrc = len(np.loadtxt(inputs / "sources.cfg", comments="#", ndmin=2))
-    (tmp / "launched.json").write_text(json.dumps([launched.get(s, 0) for s in range(nsrc)]))
-    for f in ("sources.cfg", "geometry.gdml"):
-        shutil.copyfile(inputs / f, tmp / f)
+    reduced = _reduce_events if (inputs / "events.json").exists() else _reduce_hits
+    hits = reduced(files, inputs, tmp)
+    hosts = {}
+    for f in files:
+        meta = work / f"chunk{CHUNK.match(f.name).group(1)}.json"
+        hosts[int(CHUNK.match(f.name).group(1))] = json.loads(meta.read_text()) if meta.exists() else {}
     r = recipe(name, extra)
-    done = sorted(hosts)
+    done, n = sorted(hosts), chunks_of(inputs)
     manifest = {
-        "recipe": name, "key": key_, "match": _digest(_body(name, extra, inputs)),
+        "recipe": name, "key": out.name.rsplit("-", 1)[1], "match": _digest(_body(name, extra, inputs)),
         "spec": {k: v for k, v in r.items() if not k.startswith("_")},
         "inputs": {p.name: sha256(p) for p in sorted(inputs.iterdir()) if p.name != "stamp.json"},
         "export": json.loads((inputs / "export.json").read_text()) if (inputs / "export.json").exists() else None,
@@ -470,8 +507,7 @@ def reduce(name, extra, inputs: Path, work: Path, out: Path) -> Path:
         "chunks": {"total": n, "done": len(done), "list": _ranges(done)}, "complete": len(done) == n,
         "hosts": sorted({h.get("cpu", "") for h in hosts.values()}),
         "cpu_seconds": round(sum(h.get("seconds", 0.0) for h in hosts.values()), 1),
-        "hits": int(len(cat["t"])), "sensors": len(table),
-        "files": {p.name: sha256(p) for p in sorted(tmp.iterdir())}, "reduced": time.strftime("%Y-%m-%d %H:%M"),
+        **hits, "files": {p.name: sha256(p) for p in sorted(tmp.iterdir())}, "reduced": time.strftime("%Y-%m-%d %H:%M"),
     }  # fmt: skip
     (tmp / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
     if out.exists():  # an incomplete reference, replaced by one with more chunks
@@ -483,6 +519,57 @@ def reduce(name, extra, inputs: Path, work: Path, out: Path) -> Path:
         out.chmod(stat.S_IRUSR | stat.S_IXUSR | stat.S_IRGRP | stat.S_IXGRP | stat.S_IROTH | stat.S_IXOTH)
         shutil.rmtree(work)
     return out
+
+
+def _reduce_events(files, inputs: Path, tmp: Path) -> dict:
+    """Place each event run (``chunk<k>_event.npz``) in ``tmp`` as ``<row name>.npz`` (a hard link where the store
+    allows), with the table and the GDML run; return the hits in all."""  # noqa: D205, D209
+    rows, hits = table(inputs), 0
+    for f in files:
+        dst = tmp / f"{rows[int(CHUNK.match(f.name).group(1))]['name']}.npz"
+        try:
+            os.link(f, dst)
+        except OSError:
+            shutil.copyfile(f, dst)
+        with np.load(dst) as z:
+            hits += len(z["hit_t"])
+    for f in ("events.json", "geometry.gdml"):
+        shutil.copyfile(inputs / f, tmp / f)
+    return {"hits": hits, "events": len(files)}
+
+
+def _reduce_hits(files, inputs: Path, tmp: Path) -> dict:
+    """Join photon chunks' hits on one sensor table into ``tmp`` (``hits.npz``, ``sensors.csv``, ``launched.json``,
+    the source config and the GDML run); return the hits and sensors in all."""  # noqa: D205, D209
+    placed, rows, launched, cols, parsed = {}, [], {}, None, {}
+    for f in files:
+        base = str(f)[: -len("_hits.npy")]
+        h = np.load(f)
+        st = Path(base + "_sensors.csv").stat()
+        sens = parsed.get((st.st_ino, st.st_size)) or parsed.setdefault(
+            (st.st_ino, st.st_size), _sensors(Path(base + "_sensors.csv"))
+        )
+        lut = np.full(max(sens, default=0) + 1, -1, np.int64)
+        for sid, (path, lv, centre) in sens.items():
+            lut[sid] = placed.setdefault(path, (len(placed), lv, centre))[0]
+        if len(h) and (np.any(h["sensor"] >= len(lut)) or np.any(lut[h["sensor"]] < 0)):
+            raise RecipeError(f"{f}: a hit on a sensor its table does not list")
+        cols = cols or [c for c in ("src", "t", "E", "wls") if c in h.dtype.names]
+        rows.append({c: h[c] for c in cols} | {"sensor": lut[h["sensor"]] if len(h) else np.zeros(0, np.int64)})
+        _launched(Path(base + "_summary.txt"), launched)
+    cat = {c: np.concatenate([r[c] for r in rows]) for c in rows[0]}
+    np.savez(tmp / "hits.npz", src=cat["src"].astype(np.int32), sensor=cat["sensor"].astype(np.int32),
+             t=cat["t"].astype(np.float32), E=cat["E"].astype(np.float32),
+             **({"wls": cat["wls"].astype(np.int8)} if "wls" in cat else {}))  # fmt: skip
+    with open(tmp / "sensors.csv", "w") as f:
+        f.write("sensor,path,lv,cx_mm,cy_mm,cz_mm\n")
+        for path, (i, lv, c) in sorted(placed.items(), key=lambda kv: kv[1][0]):
+            f.write(f"{i},{path},{lv},{c[0]!r},{c[1]!r},{c[2]!r}\n")
+    nsrc = len(np.loadtxt(inputs / "sources.cfg", comments="#", ndmin=2))
+    (tmp / "launched.json").write_text(json.dumps([launched.get(s, 0) for s in range(nsrc)]))
+    for f in ("sources.cfg", "geometry.gdml"):
+        shutil.copyfile(inputs / f, tmp / f)
+    return {"hits": int(len(cat["t"])), "sensors": len(placed)}
 
 
 def _ranges(ks) -> str:
@@ -510,7 +597,7 @@ def status(name: str, extra=()) -> str:
         return "missing"
     work = location(name, extra).with_name(f"{name}-{key(name, extra, d)}.chunks")
     k = len([p for p in work.iterdir() if CHUNK.match(p.name)]) if work.exists() else 0
-    return f"{k}/{nchunks(d / 'sources.cfg')} chunks run" if k else "missing"
+    return f"{k}/{chunks_of(d)} chunks run" if k else "missing"
 
 
 def _parse_chunks(s: str) -> range:
@@ -544,6 +631,6 @@ def main(argv=None) -> int:
     for name in a.names:
         out = build(name, extra, _parse_chunks(a.chunks) if a.chunks else None, a.jobs)
         m = json.loads((out / "MANIFEST.json").read_text())
-        _say(f"{name}: {m['chunks']['done']}/{m['chunks']['total']} chunks, {m['hits']} hits, hits.npz sha256 "
-              f"{m['files']['hits.npz'][:16]} -> {out}")  # fmt: skip
+        sha = f", hits.npz sha256 {m['files']['hits.npz'][:16]}" if "hits.npz" in m["files"] else ""
+        _say(f"{name}: {m['chunks']['done']}/{m['chunks']['total']} chunks, {m['hits']} hits{sha} -> {out}")
     return 0

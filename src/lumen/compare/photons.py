@@ -137,7 +137,8 @@ def variance(q2, s, n: int):
 
 def detected(light, d: Detected) -> dict:
     """Return a ``Detected`` diagnostic's cells of a run (float64): "Q", "Tw" (S, bands), "Q2" (S, bands: Q's
-    per-photon second moment), "Q_var" (the variance of each sensor's Q over the run's photons), per band the total's
+    per-photon second moment), "Q_var" (the variance of each sensor's Q over the run's photons), "Tw_var" (Tw's) and
+    "cov" (their covariance), per band the total's
     (each sensor's q times ``d.weights``) "total", "total_Q2" (its per-photon second moment), "total_var", "Tw_total",
     "Tw_total_var", "cov_total" (its covariance
     with "Tw_total"), and "H" (groups, bands, nt), "L" when recorded."""  # noqa: D205, D209
@@ -148,11 +149,12 @@ def detected(light, d: Detected) -> dict:
     q2, tw2, qtw2 = (cell(k).reshape(d.n_sensors + 1, nb) for k in MOMENTS)
     w = np.asarray(d.weights, np.float64)[:, None] if d.weights else np.ones((1, 1))
     tq, ttw = (w * q).sum(0), (w * tw).sum(0)
-    cross = 0.5 * (qtw2[-1] - q2[-1] - tw2[-1])  # sum over photons of q times q t, of the totals
-    out = dict(Q=q, Tw=tw, Q2=q2[:-1], Q_var=variance(q2[:-1], q, n), total=tq, total_Q2=q2[-1],
+    cross = 0.5 * (qtw2 - q2 - tw2)  # sum over photons of q times q t, per sensor and of the totals
+    out = dict(Q=q, Tw=tw, Q2=q2[:-1], Q_var=variance(q2[:-1], q, n), Tw_var=variance(tw2[:-1], tw, n),
+               cov=n / max(n - 1.0, 1.0) * (cross[:-1] - q * tw / n), total=tq, total_Q2=q2[-1],
                total_var=variance(q2[-1], tq, n),
                Tw_total=ttw, Tw_total_var=variance(tw2[-1], ttw, n),
-               cov_total=n / max(n - 1.0, 1.0) * (cross - tq * ttw / n))  # fmt: skip
+               cov_total=n / max(n - 1.0, 1.0) * (cross[-1] - tq * ttw / n))  # fmt: skip
     if d.nt:
         ng = max(d.group) + 1
         out["H"] = cell("H").reshape(ng, nb, d.nt)

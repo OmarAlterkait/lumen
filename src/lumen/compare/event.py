@@ -5,18 +5,22 @@
     light = event.simulate(det, ev, samples=1 << 18, seed=0)        # every light of every material, summed
     res = event.compare(det, ev, samples=1 << 18, seed=0)           # per sensor: lumen and Geant4 counts; times
     many = event.compare_events(det, paths, samples=1 << 16, seed=0)  # many events: their pulls, pooled
+    rows = event.check("sbnd_scint", extra=[...])                   # the events check: a manifest entry's rows
 
 Each material and light (Cherenkov, scintillation) with Geant4 photons in the event is one step source (the
 true step length) and one run; materials the detector has no optics for are left out (``Event.outside`` counts their
 Geant4 photons). A Geant4 hit is a photon its sensor absorbed: lumen's count of a deposit is the charge check's
 (``charge.response`` "absorbed": the deposit is the physical absorbed share, counted as it is; only a sensor model's
 readout divides by a cathode's A_n). The comparison's statistics are the charge check's (``charge.compare_band``).
+The events check (``check``, ``python -m lumen.compare events NAME``) runs ``compare_events`` on the events an events
+recipe built (``lumen.compare.recipes``) and gates by ``references.gated``, as the charge check.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -26,7 +30,7 @@ import numpy as np
 
 import lumen
 from lumen import sources
-from lumen.compare import charge, photons
+from lumen.compare import charge, photons, records, references
 from lumen.tools import stats
 from lumen.units import EV_PER_MEV
 
@@ -152,12 +156,13 @@ def add(*lights):
 
 
 def compare(det, ev: Event, params=None, *, lights=LIGHTS, samples: int, seed: int,  # noqa: PLR0913
-            dt: float = 1.0, nt: int = 700, tol_mm: float = 5.0, backend: str = "auto") -> dict:  # fmt: skip
+            dt: float = 1.0, nt: int = 700, tol_mm: float = 5.0, backend: str = "auto",
+            tests: int = 1) -> dict:  # fmt: skip
     """Return lumen against the event's Geant4 hits: per sensor (the photon loop's order) "lumen" (expected
     hits) and "geant4" (hits), the pooled arrival times on ``nt`` nodes of ``dt`` ns ("t", "times_lumen",
     "times_geant4"), "light" (the summed Light) and the charge check's statistics ("summary": ratio, err, z, chi2,
-    ndf, null, times). One exact run per source of ``samples`` photons (``lumen.simulate`` with the diagnostic, on
-    ``backend``)."""  # noqa: D205, D209
+    ndf, null, times; its tests at ALPHA / ``tests``). One exact run per source of ``samples`` photons
+    (``lumen.simulate`` with the diagnostic, on ``backend``)."""  # noqa: D205, D209
     p = det.params() if params is None else params
     s = photons.setup(det)
     k = charge.response(dict(name="event"), det)  # the reference's count of a deposit: the charge check's rule
@@ -182,9 +187,9 @@ def compare(det, ev: Event, params=None, *, lights=LIGHTS, samples: int, seed: i
     r = dict(charge=q[:, None], Q2=q2[:, None], charge_var=qv[:, None], H=h[None, None], photons=1.0,
              **{k: np.atleast_1d(v) for k, v in tot.items()})  # the run's light as is: photons 1  # fmt: skip
     first = ev.steps["start"][0] * 1e3
-    # one event in one band: one test (charge.check counts its sources x bands)
+    # one event in one band: one of the ``tests`` its caller makes (the events check: events x lights)
     ctx = dict(can=can, types=np.zeros(s.n_sensors, int), dist=np.linalg.norm(centres - first, axis=1), launched=1.0,
-               distance_groups=6, p_group=np.ones(1), t_ref=ev.hits["t"][mine], dt=dt, tests=1)  # fmt: skip
+               distance_groups=6, p_group=np.ones(1), t_ref=ev.hits["t"][mine], dt=dt, tests=tests)  # fmt: skip
     summary = charge.compare_band(r, 0, n, np.ones(s.n_sensors), ctx)
     mu = np.bincount(can, weights=q, minlength=s.n_sensors)
     times_g4 = stats.node_split(ev.hits["t"][mine], dt, nt)[0]
@@ -323,4 +328,83 @@ def _bins(a, va, b, vb, n, edges=BIN_EDGES):
             err = float(np.mean(w))  # the two halves' estimates share Geant4's counts: their mean, not combined
             diff = float(np.mean(d))
             out.append(dict(lo=lo, hi=hi, count=cnt // len(d), diff=diff, err=err, z=diff / err))
+    return out
+
+
+# -- the events check ---------------------------------------------------------------------------------------------
+
+SHARED = ("seed", "dt", "nt", "tol_mm")  # the settings the events check takes from the charge check's DEFAULTS
+
+
+def check(name, *, detector=None, extra=(), samples=None) -> list:
+    """Run the events check named ``name``; return its record rows (``lumen.compare.records``).
+
+    The manifest entry (``checks.events``) names the ``detector``, the ``reference`` (an events recipe,
+    ``lumen.compare.recipes``: its events, those built of a partial one), the ``lights`` and lumen's ``samples`` per
+    source and event (``compare_events``: half of them per half); ``seed``, ``dt``, ``nt`` and ``tol_mm`` as the
+    charge check's. Each light is compared alone (lumen's sources of that light against Geant4's hits of that origin),
+    and gives the rows of ``rows``; they gate by ``references.gated``, as the charge check's.
+    """
+    spec = references.spec("events", name, extra)
+    o = {k: charge.DEFAULTS[k] for k in SHARED} | {k: spec[k] for k in (*SHARED, "samples") if k in spec}
+    o["samples"] = int(o["samples"] if samples is None else samples)
+    d = references.product(spec["reference"], spec, extra)
+    rows_ = json.loads((d / "events.json").read_text())["rows"]
+    names = [r["name"] for r in rows_ if (d / f"{r['name']}.npz").exists()]  # a partial reference: the events it has
+    det = lumen.load(detector or spec["detector"])
+    lights = tuple(spec["lights"])
+    tests = len(names) * len(lights)  # every per-event test of one kind in the check: the look-elsewhere
+    gated = references.gated("events", spec, extra)
+    out = []
+    for light in lights:
+        t0 = time.time()
+        res = compare_events(det, [d / f"{n}.npz" for n in names], lights=(light,), samples=o["samples"],
+                             seed=int(o["seed"]), dt=float(o["dt"]), nt=int(o["nt"]), tol_mm=float(o["tol_mm"]),
+                             tests=tests)  # fmt: skip
+        out += rows(name, spec["reference"], light, res, names, tests, gated, seconds=time.time() - t0, **o)
+    return out
+
+
+def rows(name, reference, light, res, names, tests, gated=True, **run) -> list:  # noqa: PLR0913 -- the rows' inputs
+    """Return the events check's rows of one light from ``compare_events``' result ``res`` (``names``: the events).
+
+    - ``ratio <light>``: lumen / Geant4 of the light pooled over the events (``stats.ratio_test`` at ALPHA: the
+      summed counts' Poisson variance and lumen's Monte Carlo variance of the summed totals, half B's), with the
+      pooled arrival times and the groups' ratios beside it;
+    - ``event totals <light>``: each event's count, ``event_z`` ((Geant4 - B) / sqrt(A + var B), N(0, 1) if lumen is
+      right), within the two-sided score at ALPHA / ``tests``; an event with no more hits than ``stats.power_floor``
+      of that level has no power (reported);
+    - ``event mean times <light>`` and ``event arrival times <light>``: each event's mean arrival time test and
+      Kolmogorov-Smirnov test (``charge.compare_band``'s ``mean_time`` and ``times``, made at ALPHA / ``tests``).
+
+    ``tests`` is the number of tests of one kind in the check (events x lights): each family of per-event tests is at
+    ALPHA over it, the look-elsewhere the charge check takes over its sources x bands. A family passes when no event
+    fails and some event has power (``stats.verdict``). ``gated`` False reports every row (``passed`` None).
+    """
+    gate = (lambda ok: ok) if gated else (lambda ok: None)
+    level = stats.ALPHA / tests
+    s = res["summary"]
+    n, mu, mc = (np.array([x[k] for x in s], np.float64) for k in ("n_ref", "mu", "mc_var"))
+    t = stats.ratio_test(mu.sum(), mc.sum(), n.sum())
+    out = [records.row("events", name, f"ratio {light}", t["ratio"], t["err"], z=t["z"], passed=gate(t["passed"]),
+                       reference=reference, n_ref=n.sum(), mu=mu.sum(),
+                       mc_error=np.sqrt(mc.sum()) / n.sum() if n.sum() > 0 else np.nan, events=len(s), tests=tests,
+                       groups=res["groups"], t=res["t"], times_lumen=res["times_lumen"],
+                       times_geant4=res["times_geant4"], run=run)]  # fmt: skip
+    z = np.asarray(res["event_z"], np.float64)
+    lim = stats.z_limit(level=level)
+    counts = [None if k <= stats.power_floor(level) else bool(abs(v) <= lim) for v, k in zip(z, n, strict=True)]
+    mt = [x["mean_time"] for x in s]
+    tm = [x["times"] for x in s]
+    fam = (("event totals", np.abs(z), counts, dict(event_z=z, z_limit=lim)),
+           ("event mean times", np.abs([m["z"] for m in mt]), [m["passed"] for m in mt],
+            dict(z=[m["z"] for m in mt], dt=[m["dt"] for m in mt], dt_err=[m["dt_err"] for m in mt])),
+           ("event arrival times", np.array([x["ks_p"] for x in tm]), [x["ks_passed"] for x in tm],
+            dict(ks_d=[x["ks_d"] for x in tm], ks_p=[x["ks_p"] for x in tm])))  # fmt: skip
+    for quantity, v, results, extra in fam:
+        worst = np.nanmin(v) if quantity == "event arrival times" else np.nanmax(v)  # the smallest p, largest |z|
+        out.append(records.row("events", name, f"{quantity} {light}", worst, passed=gate(stats.verdict(results)),
+                               reference=reference, level=level, tests=tests, events=len(results),
+                               failing=[e for e, ok in zip(names, results, strict=True) if ok is False],
+                               no_power=sum(ok is None for ok in results), **extra))  # fmt: skip
     return out
