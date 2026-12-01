@@ -52,8 +52,9 @@ repos:
         stages: [pre-commit]
       - id: no-site-paths
         name: no absolute paths outside the repository or Slurm accounts in src/, tests/, tools/ or examples/ (style rule 9)
-        # an absolute path whose first component is not a system directory, or a Slurm account, partition or QOS
-        entry: '(^|[\s"''=(`])/(?!dev/|tmp\b|usr/|etc/|proc/|sys/|app/|bin/|opt/|path/|jax/|x/|nowhere/)[A-Za-z_][\w.-]*/|--(account|partition|qos)[ =][a-z]'
+        # an absolute path whose first component is not a system directory, or a Slurm account, partition or QOS; allowed
+        # by name: the images' own /licenses and /var/lib/apt, and Geant4's UI commands /gps/, /run/, /WCSim/, /persistency/
+        entry: '(^|[\s"''=(`])/(?!dev/|tmp\b|usr/|etc/|proc/|sys/|app/|bin/|opt/|path/|jax/|x/|nowhere/|licenses/|var/lib/apt/|gps/|run/|WCSim/|persistency/)[A-Za-z_][\w.-]*/|--(account|partition|qos)[ =][a-z]'
         language: pygrep
         files: ^(src|tests|tools|examples)/
         exclude: (\.cc|\.min\.js)$  # C++: Geant4's UI commands ("/run/verbose"), three.js: regular expressions
