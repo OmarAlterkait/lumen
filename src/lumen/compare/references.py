@@ -11,8 +11,10 @@ cache root, ``LUMEN_CACHE``)
 unless the manifest names one: ``<store>/<id>/``. A product the store lacks is fetched from its release asset into the
 store: the entry's ``url`` (a tar archive of the product's files, any URL urllib reads, ``file://`` too) and the
 archive's ``sha256``; with ``LUMEN_ASSETS`` set (a mirror's base URL), the archive of the same file name under it.
-Every file is checked against its sha256 before a check reads it. A check never writes its records
-into a store: ``inside_store`` tells the record writer where not to write.
+Every file is checked against its sha256 before a check reads it. A product marked ``"user_supplied"`` (its value
+says how to make it) has no release asset and no sha256: its user makes it into ``<store>/<id>/`` (the files the entry
+names), and a check whose product is missing raises ``ReferenceUnavailableError`` (``validate`` reports it as
+skipped). A check never writes its records into a store: ``inside_store`` tells the record writer where not to write.
 """
 
 from __future__ import annotations
@@ -34,6 +36,10 @@ _VERIFIED: dict = {}
 
 class ReferenceStoreError(LookupError):
     """A check or product the manifests do not list, a missing store, or a file whose sha256 differs."""
+
+
+class ReferenceUnavailableError(ReferenceStoreError):
+    """A user-supplied product its user has not made: the check that reads it is skipped."""
 
 
 def _read(path) -> dict:
@@ -146,6 +152,12 @@ def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
     if entry is None:
         raise ReferenceStoreError(f"no reference product or recipe {pid!r} in the manifests")
     d = store(spec_) / pid
+    if entry.get("user_supplied"):  # made by its user, not fetched: its files must be there, no sha256 to check
+        missing = [name for name in entry["files"] if not (d / name).is_file()]
+        if missing:
+            raise ReferenceUnavailableError(f"{pid}: a user-supplied reference, not in {d} (missing {missing}); "
+                                       f"{entry['user_supplied']}")  # fmt: skip
+        return d
     if (pid, str(d)) not in _VERIFIED:
         if not d.exists() and entry.get("url"):
             fetch(entry, d)

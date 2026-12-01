@@ -101,6 +101,25 @@ def test_a_missing_product_is_fetched_from_its_release_asset_and_checked(tmp_pat
     assert (d / "a.txt").read_bytes() == b"alpha"
 
 
+def test_a_user_supplied_product_is_read_from_the_store_unchecked_and_its_check_skipped_without_it(tmp_path, capsys):
+    """A product its user makes (``user_supplied``): no asset, no sha256; missing, its check is skipped, not failed."""
+    path, store = tmp_path / "references.json", tmp_path / "store"
+    entry = dict(files=["hits.npz"], user_supplied="see the package's refs/README.md")
+    path.write_text(json.dumps(dict(schema=references.SCHEMA, store=str(store),
+                                    checks={"charge": [dict(name="u", detector="toy", reference="u")]},
+                                    products={"u": entry})))  # fmt: skip
+    with pytest.raises(references.ReferenceUnavailableError, match="user-supplied.*refs/README.md"):
+        references.product("u", {"_store": str(store)}, (path,))
+    from lumen.compare import cli
+
+    a = types.SimpleNamespace(check="charge", names=[], references=[str(path)], out=str(tmp_path / "v"),
+                              detector_file=None, photons_factor=None)  # fmt: skip
+    assert cli.validate(a) == 0 and "charge u: skipped: u: a user-supplied reference" in capsys.readouterr().out
+    (store / "u").mkdir(parents=True)
+    (store / "u" / "hits.npz").write_bytes(b"made by its user")
+    assert references.product("u", {"_store": str(store)}, (path,)) == store / "u"
+
+
 def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_reported(tmp_path):
     """One rule for every detector: g4ref on the export (its producer's ``export``, naming the run on the original GDML,
     or none where the export rewrote nothing) gates; g4ref on the original GDML is reported; another simulation gates

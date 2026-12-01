@@ -125,7 +125,12 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   `SLURM_ARGS`, `G4REF_TOOLS`, `G4REF_SRC`, `IMAGE`); g4ref's source moved to `src/lumen/compare/g4ref.cc`
   (`tools/g4ref/build.sh` still builds it on its own). An overlaps entry names its toys' recipe (`"recipe":
   "toy-{toy}"`) instead of a product. Fixed inputs no recipe can make (a few GDMLs, ANNIE's WCSim on Geant4 10.1.3,
-  LArSoft's run, the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
+  the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
+
+- **User-supplied reference products.** A manifest's product marked `"user_supplied"` (its value says how to make it)
+  has no release asset and no sha256: its user makes it into `<store>/<id>/`, and a check whose product is missing is
+  reported as skipped (`lumen.compare.references.ReferenceUnavailableError`), not failed; `tools/release_assets.py` never
+  packs one. lumen-tpc's LArSoft cross-check is one: nothing of LArSoft's run ships.
 
 - **`simulate(speed=)` and the module `lumen.speed`.** "fast" and "exact" were the same estimator in law, so the
   choice could only change which random numbers a run drew, never what it estimates; "fast" was the default. The
