@@ -3,7 +3,7 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
-## Unreleased
+## 0.2.2 - 2026-12-01
 
 ### Results that change
 
@@ -107,6 +107,11 @@ now, and what to do.
   relative, far inside their Monte Carlo error (SBND's and MicroBooNE's TPB films sit in a holder of the liquid argon
   around them, which carries no surface of its own, so reading the light on the holder's face gave the same answer).
   SK's lost weight, light that reached a surface with no row, goes to 0.
+- The LAr detectors new in 0.2.2, measured with the MC gate against 0.2.1 (the same photons and seeds, 16 x 65536
+  per detector, arrivals): DUNE FD1 1x2x6 moves by -1.4e-4 in total (the flush film's relocation -1.5e-3, the step
+  just past the crossed face +1.4e-3; 61 of 7680 sensor-source cells), ICARUS by +8e-8 (2 of 5760 cells, from the
+  step past the crossed face); SBND by -5.6e-5 (487 of 4992 cells, the flush film); MicroBooNE, DUNE FD1, FD2 and
+  ND-LAr are unchanged bit for bit.
 - A run costs 1% to 6% more time (median 3%): a relocation past a face now reads that face's normal and the point's
   distance from it.
 - **A zero surface value past a full cut has no derivative.** Geant4's draw against REFLECTIVITY, then REFLECTIVITY +
