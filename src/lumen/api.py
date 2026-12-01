@@ -343,9 +343,9 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     calibration is applied, so a calibration that sets them loads.
     ``precision``: the navigator's, "float32" or "float64": its coordinates, frames, roots and intervals
     and the photon's position in that precision, the physics in float32 (``lumen.rules.navigation``). float64 tracks
-    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at 1.9 to
-    4.3 times float32's time on an A100 (measured on the released detectors and NEXT-100), more on a GPU without fast
-    float64 (NEXT-100: 3.2 times on an RTX 2080 Ti); it needs JAX's 64-bit mode, on before any array is made
+    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at 1.96 to
+    4.1 times float32's time on an A100 (measured on the released detectors), more on a GPU without fast float64; it
+    needs JAX's 64-bit mode, on before any array is made
     (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
     precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
     thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the

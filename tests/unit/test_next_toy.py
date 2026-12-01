@@ -215,8 +215,7 @@ def test_a_run_counts_the_light_it_pushes_through_a_layer_it_does_not_resolve(tm
     until the stuck rule pushes it past both: the run counts that weight in ``health.pushed``.
 
     Measured at this test's 2^16 photons from the source by the SiPM board (start weight 1): float32 pushes 0.33,
-    float64, which resolves the coating, none; on NEXT-100 (2^20 photons, 171.96 nm) float32 pushes 0.052 from the
-    drift centre and 0.027 from the EL gap, float64 none. Before the count a run did not say so.
+    float64, which resolves the coating, none. Before the count a run did not say so.
     """
     import lumen
     from lumen import units
