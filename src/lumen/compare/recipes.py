@@ -326,20 +326,31 @@ def _host() -> dict:
 
 
 def _run_one(name, extra, inputs, k, n, work) -> int:
+    """Run chunk ``k`` in a scratch directory on the local disk (``TMPDIR``: a tool's own files, WCSim's ROOT files,
+    never reach the store), then place what the reduction reads in ``work``, the hits last."""  # noqa: D205, D209
+    import tempfile
+
     r = recipe(name, extra)
     t0 = time.time()
-    tmp = work / f".tmp{k}"
-    if tmp.exists():
-        shutil.rmtree(tmp)
-    tmp.mkdir()
-    tool(r).run_chunk(r, {p.name: p for p in inputs.iterdir()}, k, n, tmp)  # {input file name: path}
-    _compact(tmp, k, work)
-    (tmp / f"chunk{k}.json").write_text(json.dumps(_host() | {"seconds": round(time.time() - t0, 1)}))
-    for p in tmp.iterdir():  # the chunk's files appear together, hits last; a tool's own scratch files go
-        if re.match(rf"chunk{k}[._]", p.name) and not p.name.endswith("_hits.npy"):
-            p.rename(work / p.name)
-    (tmp / f"chunk{k}_hits.npy").rename(work / f"chunk{k}_hits.npy")
-    shutil.rmtree(tmp)
+    with tempfile.TemporaryDirectory(prefix=f"lumen-{name}-chunk{k}-") as d:
+        tmp = Path(d)
+        tool(r).run_chunk(r, {p.name: p for p in inputs.iterdir()}, k, n, tmp)  # {input file name: path}
+        _compact(tmp, k)
+        (tmp / f"chunk{k}.json").write_text(json.dumps(_host() | {"seconds": round(time.time() - t0, 1)}))
+        files = [p for p in tmp.iterdir() if re.match(rf"chunk{k}[._]", p.name)]
+        for p in sorted(files, key=lambda p: p.name.endswith("_hits.npy")):  # the hits last: a chunk is done
+            if p.name.endswith("_sensors.csv"):  # a sensor table equal to an earlier chunk's: a hard link to it
+                pool = work / ".sensors" / f"{sha256(p)}.csv"
+                pool.parent.mkdir(exist_ok=True)
+                if not pool.exists():
+                    shutil.copyfile(p, pool.with_name(pool.name + f".{os.getpid()}"))
+                    os.replace(pool.with_name(pool.name + f".{os.getpid()}"), pool)
+                (work / p.name).unlink(missing_ok=True)
+                os.link(pool, work / p.name)
+            else:
+                part = work / f".{p.name}.{os.getpid()}"
+                shutil.copyfile(p, part)
+                os.replace(part, work / p.name)
     return k
 
 
@@ -348,22 +359,15 @@ def _say(s: str) -> None:
     sys.stdout.flush()
 
 
-def _compact(tmp: Path, k: int, work: Path) -> None:
-    """Keep what the reduction reads of a chunk: the hits' columns src, sensor, t, E (and wls), the sensor table (a
-    table equal to one an earlier chunk wrote is a hard link to it: chunks of one run share it), the summary."""  # noqa: D205, D209
+def _compact(tmp: Path, k: int) -> None:
+    """Keep what the reduction reads of a chunk: the hits' columns src, sensor, t, E (and wls), the sensor table, the
+    summary."""  # noqa: D205, D209
     h = np.load(tmp / f"chunk{k}_hits.npy")
     cols = [c for c in ("src", "sensor", "t", "E", "wls") if c in h.dtype.names]
     out = np.zeros(len(h), [(c, h.dtype[c]) for c in cols])
     for c in cols:
         out[c] = h[c]
     np.save(tmp / f"chunk{k}_hits.npy", out)
-    sens = tmp / f"chunk{k}_sensors.csv"
-    pool = work / ".sensors" / f"{sha256(sens)}.csv"
-    pool.parent.mkdir(exist_ok=True)
-    if not pool.exists():
-        shutil.copyfile(sens, pool)
-    sens.unlink()
-    os.link(pool, sens)
     for p in tmp.glob(f"chunk{k}_totals.csv"):
         p.unlink()
 
