@@ -73,22 +73,24 @@ class Detector:
 
     @property
     def digest(self) -> str:
-        """Return the detector's digest: its file's content and its sensor set (groups, value sets, id map); a
-        calibration records it as ``detector_digest``."""  # noqa: D205, D209
-        return io.content_digest(io.to_files(self.file), sensorsets.files(self.sensor_set))
+        """Return the detector's digest: its file's content, its sensor set (groups, value sets, id map) and the medium
+        models of your own it was loaded with, by their code; a calibration records it as ``detector_digest``."""  # noqa: D205, D209
+        return _digest(self.file, self.sensor_set, self.parts.models.values())
 
     def save_calibration(self, params, name: str, directory=None, *, note: str = "") -> Path:
         """Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its
         path.
 
         A calibration is flat: the values this detector's calibration set (when it was loaded with one) are written
-        with the changes, so it loads on the detector file alone. Written to ``directory`` (default: the first
-        directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector file; it records this
-        file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
+        with the changes, so it loads on the detector file alone. Only the detector's keys are written: the keys of a
+        source function in ``params`` (``FunctionSource.parameters``) are left out. Written to ``directory``
+        (default: the first directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector
+        file; it records this file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
         """  # noqa: D205
         base = self._params
         layer = f"calibration {self.calibration}"
-        changed = {k: params[k] for k in params if base.explain(k) == layer or not _same(params[k], base[k])}
+        changed = {k: params[k] for k in params  # the detector's keys: a source function's are a run's, not its
+                   if k in base and (base.explain(k) == layer or not _same(params[k], base[k]))}  # fmt: skip
         d = Path(directory) if directory is not None else next(iter(_env.detector_path()), None)
         if d is None:
             raise ValueError("save_calibration: give a directory (LUMEN_DETECTORS is not set)")
@@ -115,6 +117,21 @@ class Detector:
                 f"{', '.join(g.name for g in self.sensor_set.groups)}\n"
                 f"  calibration      {self.calibration}\n"
                 f"  precision        {self.precision}")  # fmt: skip
+
+
+def _digest(df, sset, models=()) -> str:
+    """Return a detector's digest: its content digest, and each medium model of your own by name and structure.
+
+    The models are those passed to ``load(..., parts=)``; a model's structure is ``lumen._core.static.digest``'s (its
+    code and declarations). The file records a model's name only, so two functions under one name would otherwise be
+    one detector. Without such models it is the content digest itself: a detector of lumen's own models keeps the
+    digest its calibrations were made with.
+    """
+    from lumen._core import static
+
+    d = io.content_digest(io.to_files(df), sensorsets.files(sset))
+    own = sorted((m.name, static.digest(m)) for m in models)
+    return d if not own else io.sha256_bytes(json.dumps([d, own]).encode())
 
 
 def _same(a, b) -> bool:
@@ -298,12 +315,13 @@ def _check_x64(what: str, precision: str, asked: str = ""):
 
 
 class PrecisionWarning(UserWarning):
-    """A detector is loaded at another precision than its recipe asks for (``load``)."""
+    """A detector is loaded at another precision than its detector file asks for (``load``)."""
 
 
 def _warn_precision(name: str, want: str, got: str) -> None:
-    warnings.warn(f"{name}: its recipe asks for precision {want!r} and it is loaded as {got!r}: the layers it needs "
-                  f"{want} for are not tracked (docs/explanation/known-limits.md)",
+    warnings.warn(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
+                  f"thinner than float32 resolves: its report says which) and it is loaded as {got!r}: the layers it "
+                  f"needs {want} for are not tracked (docs/explanation/known-limits.md)",
                   PrecisionWarning, stacklevel=3)  # fmt: skip
 
 
@@ -318,18 +336,21 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     channel of Geant4's reading (``lumen.media.phase_function``), its keys ``materials/<M>/<channel>/<name>``}: the
     materials read by those models instead of the file's (``lumen.models``). The build's model table holds the values;
     the loaded detector's file carries their names (never code: a file naming a part not passed here is refused), so
-    its digest (and a calibration saved from it) records the choice. Which parts are hooks: docs/howto/extending.md.
+    its digest (and a calibration saved from it) records the choice, with each model's code (a calibration loads with
+    the same models only). Which parts are hooks: docs/howto/extending.md.
     ``responses``: sensor responses (``lumen.response``) whose parameters join (each response's keys
     ``sensors/<group>/<name>``, at their defaults; a key the sensor model has already is refused) before the
     calibration is applied, so a calibration that sets them loads.
     ``precision``: the navigator's, "float32" or "float64": its coordinates, frames, roots and intervals
     and the photon's position in that precision, the physics in float32 (``lumen.rules.navigation``). float64 tracks
-    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at about
-    a quarter more time on a GPU with fast float64 (an A100), several times more on one without; it needs JAX's 64-bit
-    mode, on before any array is made (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``).
-    Left out, the detector's own precision is used: the one its recipe states (``lumen.recipe.Recipe``), stored in the
-    detector file, else "float32". Passing it wins over the file's, and loading a detector whose recipe asks for
-    float64 in float32 warns (``PrecisionWarning``), since that is the detector the recipe says lumen gets wrong.
+    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at 1.9 to
+    4.3 times float32's time on an A100 (measured on the released detectors and NEXT-100), more on a GPU without fast
+    float64 (NEXT-100: 3.2 times on an RTX 2080 Ti); it needs JAX's 64-bit mode, on before any array is made
+    (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
+    precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
+    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the
+    file's, and loading such a detector in float32 warns (``PrecisionWarning``): that is the detector lumen gets
+    wrong in float32.
     """
     from lumen.build import build
     from lumen.build import values as value_checks
@@ -350,7 +371,7 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     c = None
     if calibration != cal.NOMINAL:
         c = cal.read(cal.find(calibration, [path / "calibrations", *_env.detector_path()]))
-        cal.check_digest(c, io.content_digest(io.to_files(df), sensorsets.files(sset)), path)
+        cal.check_digest(c, _digest(df, sset, values), path)
     parts = build.build(df, sset, values)
     params = build.parameters(df, sset, parts, c, tuple(responses))
     det = Detector(df.name, path, df, sset, parts, columns, calibration, params, prec.name)
@@ -971,8 +992,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     -------
     Light
         ``arrivals``, ``arrivals_error`` (the Monte Carlo error from each sensor's per-photon second moment, for
-        photons drawn independently: ``lumen.readout.grid.moment_error``) and ``mean_arrival_time`` for every
-        sensor; the
+        photons drawn independently: ``lumen.readout.grid.moment_error``; per event over that event's own rows for a
+        source of one photon per row) and ``mean_arrival_time`` for every sensor; the
         histograms of each sensor group with a sensor model (``groups``); ``health``; ``diagnostics`` and ``truth``
         when asked for.
 
@@ -1000,6 +1021,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
     n_ev = _events(events)
+    ev_photons = _event_photons(source, params, n_ev, int(samples))
     layouts = _layouts(det, gate, n_ev)
     r = tuple(lay.layout for lay in layouts)
     n = len(det.parts.optics.sensor_pvs)
@@ -1156,7 +1178,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         arrivals = acc["arrival"].reshape(*ev, n)
         # the error of each sensor's sum over the photons, from its per-photon second moment (unbiased for i.i.d.
         # photons; no derivative)
-        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, int(samples))
+        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, ev_photons)
         arrival_t = acc["arrival_t"].reshape(*ev, n)
         mean_t = jnp.where(arrivals > 0.0, arrival_t / jnp.where(arrivals > 0.0, arrivals, 1.0), jnp.nan)
         health = Health(**{k: acc[k] for k in Health._fields[:-2]}, nonfinite=nonfinite, invalid=bad)
@@ -1166,7 +1188,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             if lay.group is None:
                 continue
             h = fill.histograms(lay.layout, acc, lay.model, lay.group.name, lay.gate, f":{k}")
-            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, int(samples))
+            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, ev_photons)
             groups[lay.group.name] = dataclasses.replace(h, pe_error=pe_err)
         diag = {k: acc[k] for k in dnames} if diagnostics else None
         _truth_rows[0] = None if truth is None else tr.join(rows_of, truth, int(samples), tabs)
@@ -1274,6 +1296,22 @@ def _events(events) -> int:
     if int(events) < 1:
         raise ValueError(f"simulate: events is a positive number of events, got {events}")
     return int(events)
+
+
+def _event_photons(source, params, n_ev: int, samples: int):
+    """Return the photons each sum's Monte Carlo error counts (``moment_error``'s n): ``samples``, or (E, 1).
+
+    (E, 1): each event's own rows, for an event axis over a source of one photon per row with labels. A row's label
+    is fixed there, so an event's sum is over its own rows only. A source that draws its photons (from steps, or
+    ``samples`` of one emitter) draws each photon's event with it: every photon of the run is one draw of each event's
+    sum (0 for the other events), so its n is ``samples``.
+    """
+    rows = source.photon_rows(params) if n_ev else None
+    if rows is None or source.label is None:
+        return samples
+    lab = np.broadcast_to(np.asarray(source.label, np.int64).reshape(-1), (rows,))
+    lab = lab[(lab >= 0) & (lab < n_ev)]  # a label outside the events is refused by the run (``_check_events``)
+    return np.bincount(lab, minlength=n_ev)[:n_ev, None]
 
 
 @jax.jit

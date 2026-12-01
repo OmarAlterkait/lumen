@@ -43,6 +43,16 @@ def test_charge_is_n_eta():
     np.testing.assert_allclose(rd.pe(h, p), want, rtol=2e-6)
 
 
+def test_the_moment_error_of_fewer_than_two_photons_is_nan():
+    """One photon has no spread to estimate a sum's error from: NaN, not |s| (the formula at n = 2); from 2 photons
+    on the unbiased estimate sqrt(n / (n - 1) (q2 - s^2 / n))."""
+    q2, s = jnp.asarray([0.25, 0.0], jnp.float32), jnp.asarray([0.5, 0.0], jnp.float32)
+    for n in (0, 1):
+        assert np.all(np.isnan(np.asarray(tg.moment_error(q2, s, n)))) and tg.moment_error(q2, s, n).shape == (2,)
+    np.testing.assert_allclose(tg.moment_error(jnp.asarray([0.5]), jnp.asarray([1.0]), 2), [0.0], atol=1e-7)
+    np.testing.assert_allclose(tg.moment_error(jnp.asarray([1.0]), jnp.asarray([1.0]), 2), [1.0], rtol=1e-7)
+
+
 def test_light_outside_the_time_grid_is_in_the_overflow_and_every_total():
     """No light is dropped: the same photons before, inside or after the time grid give the same charge, and the time
     histogram's total (nodes plus the early / late cells) is the same."""

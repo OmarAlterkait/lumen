@@ -88,8 +88,8 @@ class Param:
 def declared(prefix: str, params: Mapping, method: str | None = None, note: str = "") -> tuple[dict, dict]:
     """Return (values, spec) of declared parameters ``{name: Param}`` as keys ``prefix + name`` (values: defaults).
 
-    A parameter without a default has no value here: set it (``Params.set`` refuses an unknown key, so a source
-    function's parameter without a default is given to ``simulate`` in its ``params``).
+    A parameter without a default has only its spec here: ``Params.merged`` keeps it, so ``Params.set`` sets it, and
+    a run that reads it unset is refused.
     """
     values, spec = {}, {}
     for name, p in params.items():
@@ -121,6 +121,8 @@ class Params(Mapping):
     def __getitem__(self, key):
         """Return a value; an unknown key names the nearest known ones."""
         if key not in self._values:
+            if key in self._spec:
+                raise KeyError(f"{key!r} is declared without a default and not set: set it (Params.set)")
             raise UnknownParamKey(self._unknown(key))
         return self._values[key]
 
@@ -154,9 +156,11 @@ class Params(Mapping):
         return self._layers[key]
 
     def set(self, key, value, layer: str = "user") -> Params:
-        """Return a copy with one value replaced, checked against the key's allowed range and shape."""
-        old = self[key]
-        new = _checked(key, self.info(key), old, value)
+        """Return a copy with one value replaced (or set, for a key declared without a default), checked against the
+        key's allowed range and shape."""  # noqa: D205, D209
+        info = self.info(key)
+        old = self._values[key] if key in self._values else np.zeros(info.shape)
+        new = _checked(key, info, old, value)
         return Params({**self._values, key: new}, self._spec, {**self._layers, key: layer})
 
     def scale(self, key, factor) -> Params:
@@ -170,9 +174,13 @@ class Params(Mapping):
         return self.set(key, _values(v) * factor)
 
     def merged(self, values: dict, spec: Mapping, layer: str) -> Params:
-        """Return a copy with new keys (their values and Param) from one layer; a key already here keeps its own."""
+        """Return a copy with new keys (their values and Param) from one layer; a key already here keeps its own.
+
+        A key of ``spec`` without a value (declared without a default) is added with its Param only, to be set.
+        """
         new = {k: v for k, v in values.items() if k not in self._values}
-        return Params({**self._values, **new}, {**self._spec, **{k: spec[k] for k in new}},
+        unset = {k: p for k, p in spec.items() if k not in values and k not in self._values}
+        return Params({**self._values, **new}, {**self._spec, **unset, **{k: spec[k] for k in new}},
                       {**self._layers, **dict.fromkeys(new, layer)})  # fmt: skip
 
     def with_layer(self, values: dict, layer: str) -> Params:

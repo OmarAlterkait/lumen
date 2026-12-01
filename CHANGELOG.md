@@ -19,16 +19,50 @@ now, and what to do.
   the photocathode, 10 to 24 ps later on WCTE's 2 mm glass (lumen-wc refs/README.md). WCSim's entries are reported
   cross-checks; g4ref's gate. The overlap toys now run on each toy's overlap-free export, as the 0.2.0 product's runs
   did (its archive held the toys' original GDMLs).
-- **float32 crosses a layer more than one band thick.** A face more than one band from the photon is now met at its own
-  distance; it was taken for the face the photon sat on up to the on-face tolerance (4 bands), so a coating up to
-  4 float32 bands thick entered through its neighbour's face (a TPB coating on teflon, entered from the gas) was
-  stepped over in zero-length steps and nothing in it happened (no WLS shift). NEXT-100's float32 light rises by
-  13.7 % from the drift centre and 6.6 % from the EL gap and now matches float64 (1.0000 +- 0.0047, 0.9992 +- 0.0057);
-  the NEXT toy's `wls` case matches Geant4 in float32 (0.986 +- 0.013 PMT, 0.993 +- 0.044 SiPMs; was 1.88, 1.91); its
-  pushed light falls from 0.33 to 0.0008, NEXT-100's from 0.052 to 4.5e-6. float32 NEXT-100 runs 9 to 13 % longer.
-  The seven released detectors move within their noise (2^20 photons, float32: total charge by at most 9e-5, IWCD;
-  no sensor by more than 0.4 of its error; MicroBooNE on the exact loop unchanged bit for bit). A layer thinner than
-  one band is still stepped over: load such a detector in float64.
+- **`lumen.tools.Space` keeps a key with two finite range ends inside them.** A fraction (REFLECTIVITY, an efficiency),
+  sigma_alpha or a declared (lo, hi) now enters the vector as log((v - lo) / (hi - v)); it entered in log (a range
+  starting at 0) or as its value, so one Newton step of 0.2 from a REFLECTIVITY of 0.9 asked for 1.1, which a run
+  counts in `health.invalid` and the fit went on from. A fit's vector entries for such keys change meaning (scan and
+  profile values are still the key's own); [0, inf) keys stay in log and the others their value, unchanged. A space
+  whose starting value is at an end (an efficiency of 1, a REFLECTIVITY of 1) is refused: start inside, or vary the key
+  as a factor (`factors=`). `Space.transform(key)` says which transform a key has.
+- **A fit refuses a vector outside a key's range and counts that are not finite.** `jacobian`, and so `fit`, `descend`,
+  `fisher` and `coverage`, raise a ValueError naming the keys (or the vector and seed) instead of going on with values
+  a run counts as invalid or with NaN derivatives.
+- **An event's Monte Carlo error counts its own rows** for a source of one photon per row with labels
+  (`simulate(..., events=E)` over `Point` or `FromArrays` rows): `arrivals_error` and `pe_error` used the whole run's
+  photons, so an event of 48 of 64 rows had an error 0.6 % high on the toy. A source that draws its photons (the step
+  sources) draws each photon's event too, and keeps the run's count, which is right there. Runs without events are
+  unchanged.
+- **A Monte Carlo error of fewer than two photons is NaN** (`lumen.readout.grid.moment_error`, so `arrivals_error` and
+  `pe_error` at `samples=1`): it was |s|, an estimate from no spread.
+- **A medium model of your own is in the detector's digest by its code.** Two functions under one `dist:name` gave one
+  digest, so a calibration saved with one loaded with the other; now the calibration is refused
+  (`CalibrationMismatch`). A calibration saved with a model of your own before this version is refused too: save it
+  again. Detectors without models of your own, the released ones included, keep their digests and calibrations.
+- **A detector with a WLS or sensor volume thinner than float32 resolves is float64; NEXT-100 is.** At conversion,
+  a float64 chord census of every WLS or sensor volume's solid, whatever its type, gives its wall; a wall below
+  float32's contact tolerance where the volume sits (4 bands: closer than that the navigator takes two faces for one)
+  writes the detector file in float64, its report naming the volumes, and `lumen.load` uses it (float32 asked for
+  warns, `PrecisionWarning`). NEXT-100 is float64 so (its TPB at 0.45 to 0.93 of the tolerance), with no setting in its
+  recipe; no released family detector is (the nearest, SBND's split CPA TPB, at 1.27). NEXT-100 in float64 against
+  Geant4 11.3.0: Geant4 / lumen 0.985 to 1.009 per source and group, each within 2.3 sigma; it takes 1.94 times
+  float32's time on an A100 (12.3 s at 2^20 photons). This replaces the float32 rule of the 0.2.2 development that met
+  a face more than one band away at its own distance, which is gone: the seven released detectors' float32 arrays
+  move by at most 9e-5 in total charge (IWCD) and 0.28 of any sensor's error, and their pushed weight returns to
+  0.2.1's (IWCD 0.78, WCTE 0.054, Hyper-K 0.028 per 1e5 photons; Super-K, SBND, MicroBooNE 0). The NEXT toy's `wls`
+  case, its coatings shifting the light, is float64 by the rule (Geant4 / lumen 0.994 at the PMT, 0.999 at the
+  SiPMs); loaded in float32 it loses the coating's light (1.89, 2.07). A detector file must be converted again
+  (`lumen-detector/7`, below).
+
+- **Total internal reflection reflects all of the light.** Past the critical angle the dielectric's Fresnel
+  reflectance was |r|^2 as complex64 rounds it, up to 3e-7 below 1, and a refraction drawn from the rest put the photon
+  on the far side heading back; the GLISUR facet path alike. The released detectors move in the last bits (total
+  charge by at most 1e-9, any sensor by 2e-6 of its error; SBND and MicroBooNE bit for bit).
+- **`CherenkovSteps` draws the steps the reference leaves dark.** A step below threshold at the reference's RINDEX
+  but above it at a live one was never drawn, so its light was missing (12.5 % on the unit toy); the step choice now
+  keeps the one defensive share for such steps. A dump without them is unchanged bit for bit; one with a step below
+  threshold at its own index pays 1 % of its draws there.
 
 - **A unified ground surface's sigma_alpha reads up to 1 rad** (was 0.707 rad), G4OpticalSurface's default value
   (nexus's SiPM board mask, for one): four more rows of the unified tables, at their stated accuracy. Above 1 rad the
@@ -174,6 +208,36 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   `dt`, `dt_err`, `z`, `passed`) and "times" (the means, widths and KS); its top-level `dt`, `dt_err`, `ks_d` and `ks_p`
   are gone.
 
+- **Detector files are `lumen-detector/7`: convert them again.** A detector's precision moved from `detector.json`'s
+  labels into its content (`volumes.json`, written only when float64), so it is in the content digest and a lumen that
+  does not know it refuses the file instead of loading a float64 detector in float32. A float32 detector converted
+  again has the content digest it had, so its calibrations still load; a float64 one (NEXT-100) has a new digest. The
+  sensor set keeps its own format line (`lumen-detector/6`), which is what keeps those digests. A WLS box thinner
+  than the band is no longer refused (`ImportRuleError` is gone): it makes its detector float64.
+- **float64's cost, measured:** 1.9 to 4.3 times float32's time on an A100 (it said about a quarter more), NEXT-100 3.2
+  times on an RTX 2080 Ti (`lumen.load`'s docstring, known-limits).
+- **A GDML expression that fails in arithmetic is a `GDMLError` naming its attribute.** `1/0`, `exp(1000)`, `10^400`,
+  `sin(1, 2)`, `log(-1)` and an expression (or chain of defines) nested past Python's recursion limit raised Python's
+  own `ZeroDivisionError`, `OverflowError`, `TypeError`, `ValueError` or `RecursionError`, naming neither the element
+  nor the attribute. The reader now raises `GDMLError`, e.g. `box 'wbox' attribute x: '1/0' does not evaluate: float
+  division by zero`. Such a file was refused before too and still is; code that caught one of the Python errors from
+  `lumen.convert` or `lumen.gdml.reader.read` catches `GDMLError` (a `ValueError`) now. Fix the expression.
+- **A YAML detector file that gives one key twice in a mapping is refused.** PyYAML kept the last one silently, so
+  `solids: {T: {type: box, ...}, T: {type: orb, ...}}` read as one orb, and a section written twice in one file
+  (`solids:` ... `solids:`) lost the first. The YAML reader now raises `YAMLError` `<file>, line <n>: the key <key> is
+  given twice in one mapping`; a `<<` merge's keys may still be overridden. A file that converted before may now be
+  refused: keep one of the two entries (the one that was read is the last), or rename one.
+- **A source function's or response's parameter declared without a default can be set.** `@lumen.source(params={"m":
+  Param("", (0, 50))})` (or `@lumen.response`) gave a key that `parameters()` left out entirely, so `Params.set`
+  refused it as unknown and no run could be given it. `parameters()` now keeps its declaration (`info` works, it is
+  still not among the keys until set), `led.parameters(params).set("source/led/m", 4.0)` sets it, and `simulate` with
+  it unset raises `KeyError` `source 'led': source/led/m is declared without a default and not set: set it with
+  led.parameters(params).set('source/led/m', value)`; reading it from a `Params` unset raises `KeyError` `... is
+  declared without a default and not set`. Under `jax.jit` the first-use check no longer refuses such a source (it
+  draws its check at the first run with concrete values). Parameters with defaults, and every built-in source's, are
+  unchanged. Nothing to do; a key you could not set before, set now.
+- **`Detector.save_calibration` takes params with a source function's keys** (`FunctionSource.parameters`): it raised
+  `UnknownParamKey`; it now writes the detector's keys and leaves the source's out.
 - **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
   device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
   still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100
@@ -305,17 +369,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Known limits
 
-- A layer thinner than a band where it is placed is not resolved in float32, flush or not, as before: the relocation
-  steps only ``RELOCATE_BANDS`` (a quarter band) past the face it crossed, so it never steps over a layer, but the
-  on-face rule still takes the two faces of a sub-band layer for one. Measured on the NEXT toy's coating (Geant4 /
-  lumen at the PMT): at 1.9 bands and above every version agrees to 1%; at one band lumen is 9% low (it was 5% low
-  in 0.2.1) and at 0.7 bands 10% low (0.2.1: 40% high); where the coating shifts the light, one band is 1.6x low
-  (0.2.1: 1.6x) and 0.7 bands 1.9x (0.2.1: 1.3x). float64 agrees with Geant4 to 2% at every thickness.
-- A flush film about two to three bands thick (the band is 9.5e-7 times the coordinate scale in m; a film thinner
-  than one band is already refused) can still be read as a zero-length crossing of its own far face, which reflects
-  the light at the holder instead of shifting it. Which way the float32 rounding falls decides it: at a 10 m
-  coordinate scale a 20 um film (2.1 bands) detects 6.3% less light than Geant4 and a 25 um film (2.6 bands) 2.6%
-  less, while 22, 28, 30, 40, 60, 80 and 120 um agree to 0.1%. Above three bands every case measured agrees to 0.1%.
+- A layer thinner than float32's contact tolerance (4 bands where it sits) is not resolved in float32: a WLS or
+  sensor one makes its detector float64 (above); any other is stepped over, which changed no validated observable of
+  the released detectors (docs/explanation/known-limits.md, "Thin layers": the origin dependence and the stuck push's
+  residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
 

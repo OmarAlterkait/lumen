@@ -337,3 +337,6 @@ viewer/scene.py | <module> | 200 | 1 | choice | stated in place: a surface's bor
 viewer/server.py | <module> | 8765 | 1 | choice | stated in place: the page's default port
 viewer/server.py | <module> | 6 | 1 | choice | stated in place: the scene's gzip level
 viewer/server.py | <module> | 16 | 1 | choice | stated in place: the token's random bytes
+geometry/walls.py | <module> | 20261130 | 1 | structural | the census's seed: any fixed value (an identity, not a quantity)
+geometry/walls.py | _torus | 4 | 3 | structural | exact math (the torus quartic's coefficients, its four roots)
+geometry/walls.py | chords | 3 | 1 | structural | three axes (directions in 3-D)

@@ -47,7 +47,8 @@ MIRROR = (*polar.MIRROR, 1.0 + 0.0j, 1.0 + 0.0j)
 def _fresnel(ctx):  # the amplitudes' reflectance (one formula for the dielectric, total reflection included)
     rs, rp, _, _ = fresnel.amplitudes(cos_incidence(ctx), ctx["n1"], ctx["n2"])
     fs, fp = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
-    return jnp.clip(fresnel.reflectance(fs, fp, rs, rp), 0.0, 1.0)
+    F = jnp.clip(fresnel.reflectance(fs, fp, rs, rp), 0.0, 1.0)
+    return jnp.where(outcomes.total_reflection(cos_incidence(ctx), ctx["n1"] / ctx["n2"]), 1.0, F)  # all of it
 
 
 def _dielectric(p, ctx):

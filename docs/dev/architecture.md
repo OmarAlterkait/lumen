@@ -21,7 +21,7 @@ It does three jobs:
 
 Built:
 - one Geant4-style navigator, with Geant4's overlap, facet and stuck rules;
-- one detector structure (`lumen.format`, schema `lumen-detector/6`) with GDML import and export (frozen as built),
+- one detector structure (`lumen.format`, schema `lumen-detector/7`) with GDML import and export (frozen as built),
   YAML in both directions; the tests build their toys (`toy_sphere`, `toy_cube`, `toy_tank`) with a builder of their
   own (`tests/unit/builder.py`);
 - Geant4's surface rule (border, then skin, then material default) over the Geant4 surface types (Surfaces);
@@ -222,7 +222,7 @@ None is the geometry's reach (`Model.reach`: the diagonal of the box holding eve
 
 ## The detector file
 
-### Layout and schema `lumen-detector/6`
+### Layout and schema `lumen-detector/7`
 
 Canonical JSON (sorted keys, one-space indent, shortest round-trip floats, one record per line) and one `.npy` per
 array, its sha256 in the manifest. The full world is kept; the detector volume is cut out at load. The files, the
@@ -377,11 +377,12 @@ with T a calibration key.
   (`BAND_FLOOR`, 1e-9 m) at every knot is bound opaque: Geant4 refracts the photon in and absorbs it within a length
   the navigator cannot resolve, and the navigator does not track inside a mesh. Elsewhere such a medium is tracked as
   Geant4 tracks it (decision 8).
-- **Thin WLS boxes are refused.** A box of a WLS material whose smallest dimension is below the band where it is placed
-  (`BAND_ULPS` float32 ulps of its largest coordinate plus `BAND_FLOOR`, `rules.navigation.band`; 0.5 um at 0.5 m, the
-  length below which two crossings are one) is refused at conversion; lumen lowers no film onto a surface. A recipe
-  makes such a film a volume the navigator resolves (SBND's TPB: lumen-tpc splits the CPA foil into a 25.4 um TPB
-  half, bulk WLS, and a vm2000 half keeping its skin; decision 9).
+- **A thin WLS or sensor volume makes the detector float64.** A WLS or sensor volume, any solid, whose wall (a float64
+  chord census of its solid, `geometry/walls.py`) is below float32's contact tolerance where it is placed (`K_ON`
+  bands at its largest coordinate) writes the detector file in float64 (`build/import_rules.thin_layers`; decision 29).
+  lumen lowers no film onto a surface: a recipe may still make a film a volume float32 resolves (SBND's TPB: lumen-tpc
+  splits the CPA foil into a 25.4 um TPB half, bulk WLS, and a vm2000 half keeping its skin; decision 9), which keeps
+  that detector float32.
 
 ## Photon state, step and estimator
 

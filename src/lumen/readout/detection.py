@@ -120,10 +120,11 @@ def pe_error(light):
     return out
 
 
-def pe_moment_error(h: Histograms, v: dict, pe2, n: int):
+def pe_moment_error(h: Histograms, v: dict, pe2, n):
     """Return the pe error per sensor of a group's histograms ``h`` at its split values ``v`` (those its pe moment
     was weighted by, ``lumen.readout.fill.readout``'s "pe2") from that moment ``pe2`` (per detector sensor, the
-    detector's order; per event first with events) over ``n`` photons: the efficiency times ``moment_error``."""  # noqa: D205, D209
+    detector's order; per event first with events) over ``n`` photons (``moment_error``'s: an int or per event):
+    the efficiency times ``moment_error``."""  # noqa: D205, D209
     from lumen.readout.grid import moment_error
 
     ids = slice(None) if h.sensors is None else jnp.asarray(h.sensors, jnp.int32)

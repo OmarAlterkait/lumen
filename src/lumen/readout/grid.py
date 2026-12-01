@@ -45,7 +45,7 @@ CELL_BYTES = 4  # float32 histogram cells
 NODES_PER_SIGMA = 4  # time nodes per narrowest time spread: the cubic split's spacing sigma / 4 (``node_spacing``)
 
 
-def moment_error(q2, s, n: int):
+def moment_error(q2, s, n):
     """Return the Monte Carlo error of a sum ``s`` of ``n`` i.i.d. photons from its per-photon second moment ``q2``.
 
     q2 = sum_i x_i^2, x_i photon i's share of the sum; the error is sqrt(n / (n - 1) (q2 - s^2 / n)), clipped at 0.
@@ -54,10 +54,20 @@ def moment_error(q2, s, n: int):
     distributed (a source drawing its rows at random). Rows that are fixed (``FromArrays``) are independent but not
     identically distributed: the estimate then includes the spread between the rows, the error of a run of rows drawn
     like them, and is larger than the spread over seeds of the same rows. It has no derivative (``stop_gradient``).
+    Below 2 photons there is no spread to estimate it from: NaN. ``n``: an int, or an integer array broadcast against
+    the sums (each event's own photons, ``lumen.simulate(..., events=)``).
     """
-    n = float(max(int(n), 2))
     q2, s = jax.lax.stop_gradient(q2), jax.lax.stop_gradient(s)
-    return jnp.sqrt(jnp.maximum(n / (n - 1.0) * (q2 - s * s / n), 0.0))
+    if np.ndim(n) == 0:
+        if int(n) < 2:
+            return jnp.full(jnp.broadcast_shapes(jnp.shape(q2), jnp.shape(s)), jnp.nan, jnp.result_type(q2, s))
+        n = float(int(n))
+        return jnp.sqrt(jnp.maximum(n / (n - 1.0) * (q2 - s * s / n), 0.0))
+    n = np.asarray(n, np.float64)
+    m = np.where(n < 2.0, 2.0, n)  # a placeholder where the error is NaN
+    dt = jnp.result_type(q2, s)
+    err = jnp.sqrt(jnp.maximum(jnp.asarray(m / (m - 1.0), dt) * (q2 - s * s / jnp.asarray(m, dt)), 0.0))
+    return jnp.where(n >= 2.0, err, jnp.nan)
 
 
 class Axis(NamedTuple):

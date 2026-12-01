@@ -85,6 +85,30 @@ def test_params_keys_info_and_precedence(converted):
         p.set("materials/Water/ABSLENGTH", Table(np.array([2.0, 3.0, 4.5]), np.array([1.0, 2.0, 3.0])))
 
 
+def test_a_source_parameter_without_a_default_is_set_and_required_by_simulate(converted):
+    """Its key had no spec once merged, so ``set`` refused it as unknown and no run could give it."""
+    import jax
+    from test_extend import _led
+
+    det = lumen.load(converted)
+    led = _led(m_default=None)
+    p = led.parameters(det.params())
+    assert "source/led/m" not in p and p.info("source/led/m").default is None
+    with pytest.raises(KeyError, match="declared without a default and not set"):
+        p["source/led/m"]
+    with pytest.raises(KeyError, match=r"source/led/m is declared without a default and not set: set it with led"):
+        lumen.simulate(det, led, p, samples=256, seed=0, backend="xla")
+    q = p.set("source/led/m", 4.0)
+    assert q["source/led/m"] == 4.0 and q.explain("source/led/m") == "user"
+    with pytest.raises(ValueError, match="outside"):
+        p.set("source/led/m", 60.0)
+    with pytest.raises(ValueError, match="shape"):
+        p.set("source/led/m", (1.0, 2.0))
+    got, want = led.values(q), _led(4.0).values(None)  # what a run reads: the set value as the default would be
+    assert all(np.array_equal(np.asarray(got[k]), np.asarray(want[k])) for k in ("x", "m"))
+    jax.jit(lambda m: led.check(q.set("source/led/m", m)) or 0.0)(4.0)  # traced: no default to draw the check at
+
+
 def test_a_value_set_again_keeps_the_treedef(converted):
     """The layers ride along a Params' flatten without being part of its treedef: a value set again (another layer)
     retraces nothing; the keys and declarations are the treedef."""
@@ -143,15 +167,33 @@ def test_save_calibration_and_its_digest_check(converted, tmp_path):
         lumen.load(converted, calibration="other")
 
 
-def test_the_detector_and_its_sensor_set_carry_one_version_a_calibration_its_own(converted):
+def test_save_calibration_keeps_the_detector_s_keys_of_params_with_source_keys(converted, tmp_path):
+    """The params a run is given may hold a source function's keys (``FunctionSource.parameters``): a calibration is
+    the detector's, so it holds the detector's changed keys and leaves the source's out (it raised UnknownParamKey)."""
+    from lumen.params import Param
+
+    det = lumen.load(converted)
+
+    @lumen.source(params={"m": Param("", (0, 50), default=4.0)})
+    def led(v, key, n):  # never run: only its keys are in the params
+        raise AssertionError
+
+    p = led.parameters(det.params().scale("materials/Water/ABSLENGTH", 0.5)).set("source/led/m", 2.0)
+    c = cal.read(det.save_calibration(p, "with_source", tmp_path))
+    assert set(c.values) == {"materials/Water/ABSLENGTH"}
+
+
+def test_the_detector_its_sensor_set_and_a_calibration_carry_their_own_versions(converted):
+    """detector.json says the directory's version, sensors.json its own (unchanged since lumen-detector/6, so an
+    unchanged detector keeps its digest), a calibration its own."""
     import json
 
     from lumen.format import schema
 
     det = lumen.load(converted)
     path = det.save_calibration(det.params().scale("materials/Water/ABSLENGTH", 0.9), "v", converted / "calibrations")
-    heads = [converted / "detector.json", converted / "sensors.json"]
-    assert {json.loads(f.read_text())["schema"] for f in heads} == {schema.SCHEMA}
+    assert json.loads((converted / "detector.json").read_text())["schema"] == schema.SCHEMA == "lumen-detector/7"
+    assert json.loads((converted / "sensors.json").read_text())["schema"] == schema.SENSORS_SCHEMA == "lumen-detector/6"
     assert json.loads(path.read_text())["schema"] == cal.SCHEMA == "lumen-calibration/1"
 
 

@@ -140,6 +140,21 @@ def test_what_geant4_refuses_is_refused_with_its_repair_named(tmp_path, lines, k
         reader.read(_gdml(tmp_path, define=define))
 
 
+@pytest.mark.parametrize("x", ["1/0", "exp(1000)", "10^400", "sin(1, 2)", "log(-1)", "+" * 5000 + "1"])
+def test_an_arithmetic_error_is_a_gdml_error_naming_the_attribute(tmp_path, x):
+    """1/0, an overflow, a wrong argument count, a domain error and a too-deep expression were Python's own errors,
+    naming neither the solid nor the attribute."""
+    with pytest.raises(reader.GDMLError, match="box 'b' attribute x: .* does not evaluate"):
+        reader.read(_gdml(tmp_path, solids=f'<box name="b" x="{x}" y="1" z="1"/>'))
+
+
+def test_a_chain_of_defines_deeper_than_the_recursion_limit_is_a_gdml_error(tmp_path):
+    chain = "".join(f'<constant name="c{i}" value="c{i - 1} + 1"/>' for i in range(1, 3000))
+    with pytest.raises(reader.GDMLError, match="does not evaluate: maximum recursion depth"):
+        reader.read(_gdml(tmp_path, define='<constant name="c0" value="0"/>' + chain,
+                          solids='<box name="b" x="c2999" y="1" z="1"/>'))  # fmt: skip
+
+
 def test_an_unused_matrix_that_does_not_evaluate_is_refused(tmp_path):
     with pytest.raises(reader.GDMLError, match="'broken'"):  # unused: Geant4 evaluates every matrix it reads
         reader.read(_gdml(tmp_path, define='<matrix name="broken" coldim="1" values="NOPE"/>'))

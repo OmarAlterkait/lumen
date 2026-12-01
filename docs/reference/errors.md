@@ -90,7 +90,7 @@ These mean the file is not GDML as Geant4 10.7 or 11 reads it. Geant4 refuses ea
 | `gdml <path>: <tag> <name> <attribute>: <literal> is overflow as a double: Geant4 refuses it too` | a number too large for a double |
 | `gdml <path>: matrix <name>: <detail>` · `coldim <n>` | a malformed matrix |
 | `<what>: <detail>` | an expression in an attribute did not evaluate; the detail is one of the next rows |
-| `cyclic definition of <name>` · `unknown identifier <name>` · `missing value` · `bad token in <text> at <pos>` · `trailing tokens in <text>` · `bad call of <name>` · `unknown function <name>` · `unknown matrix <name>` · `index out of range: <name><index>` · `missing )` · `unexpected token <token>` | the expression evaluator's errors, as Geant4's CLHEP evaluator would give them. Fix the expression |
+| `<text> does not evaluate: <reason>` · `cyclic definition of <name>` · `unknown identifier <name>` · `missing value` · `bad token in <text> at <pos>` · `trailing tokens in <text>` · `bad call of <name>` · `unknown function <name>` · `unknown matrix <name>` · `index out of range: <name><index>` · `missing )` · `unexpected token <token>` | the expression evaluator's errors, as Geant4's CLHEP evaluator would give them (`does not evaluate`: a division by zero, an overflow, a function's domain or argument count, or an expression nested too deeply). Fix the expression |
 
 ### Converting the GDML (`ImportRefused`)
 
@@ -137,7 +137,6 @@ or surface.
 | `material <name>: no <keys> for Geant4 <version><hint>` | the material lacks Geant4 11's scintillation keys (a GDML's complete Geant4-10 keys are read as them at import) |
 | `<what>: a complex index on a ground finish (the facet's Fresnel) is not supported` | use a polished finish |
 | `opticalsurface <name>: its reading detects nothing` | the surface in front of a `border_into` sensor is read as any surface is (the same refusals) and cannot detect the way Geant4 would. Use a detecting form, or the `any_entry` rule |
-| `WLS boxes <lvs> are thinner than the band where they are placed: ...` | a wavelength-shifting film the navigator cannot resolve: lumen lowers no film; thicken it in the recipe (SBND's CPA foil split, lumen-tpc) |
 
 ### The recipe and the sensor groups
 
@@ -410,7 +409,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: component <i>'s rise time <got> != <rise>` | `AssertionError` | `lumen.build.import_rules` |
 | `<what>: component <i>'s share <f> != Geant4 10.7's <share>` | `AssertionError` | `lumen.build.import_rules` |
 | `<what>: component <i>'s spectrum differs from Geant4 10.7's` | `AssertionError` | `lumen.build.import_rules` |
-| `WLS boxes <thin> are thinner than the band where they are placed: the navigator does not resolve them, and lumen lowers no film; thicken them in the recipe (a coated foil: split it into a coating half and a substrate half)` | `ImportRuleError` | `lumen.build.import_rules` |
 | `<section> <name>: parameter <join> has no recorded source (a reader that adds a parameter must record where it comes from)` | `LibraryError` | `lumen.build.library` |
 | `<what>: optics model <name> is not one this build reads as a <kind> (<table>; a model of your own is passed as a value: lumen.load(..., parts=))` | `LibraryError` | `lumen.build.library` |
 | `border surface <s>: its instances are read two ways (<sel> of <pvs> as a sensor, <hows> ways)` | `OpticsError` | `lumen.build.library` |
@@ -604,6 +602,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `the sensor set: <err>: convert the detector again` | `FormatError` | `lumen.format.sensorsets` |
 | `two sensor groups are named <name>` | `ValueError` | `lumen.format.sensorsets` |
 | `(a message built at run time)` | `YAMLError` | `lumen.format.yaml` |
+| `<file_name>, line <line>: the key <key> is given twice in one mapping` | `YAMLError` | `lumen.format.yaml` |
 | `<k> <name> is defined in <where> and in <name>` | `YAMLError` | `lumen.format.yaml` |
 | `<k> is <out> in <where> and <v> in <name>` | `YAMLError` | `lumen.format.yaml` |
 | `<name>: <k> is a list` | `YAMLError` | `lumen.format.yaml` |
@@ -661,6 +660,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `opticalsurface <surface>: <attr> <t> is no value of Geant4's enum (0 to <len>: <join>)` | `ImportRefused` | `lumen.gdml.importer` |
 | `tessellated <name>: no facets` | `ImportRefused` | `lumen.gdml.importer` |
 | `(a message built at run time)` | `GDMLError` | `lumen.gdml.reader` |
+| `<s> does not evaluate: <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `<type> <name>: solid <r> is not defined` | `GDMLError` | `lumen.gdml.reader` |
 | `<what>: <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `<what>: <s> is expected to have an integer value (G4GDMLEvaluator::EvaluateInteger)` | `GDMLError` | `lumen.gdml.reader` |
@@ -740,6 +740,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `optics model <name>: two models of one name` | `ValueError` | `lumen.models` |
 | `(a message built at run time)` | `UnknownParamKey` | `lumen.params` |
 | `(a message built at run time)` | `ValueError` | `lumen.params` |
+| `<key> is declared without a default and not set: set it (Params.set)` | `KeyError` | `lumen.params` |
 | `<key>: shape <shape> expected, got <shape>` | `ValueError` | `lumen.params` |
 | `<prefix><name>: declare a lumen.Param, not <__name__>` | `TypeError` | `lumen.params` |
 | `Param: default <default> has shape <shape>, declared <shape>` | `ValueError` | `lumen.params` |
@@ -748,7 +749,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `lumen.response: parameter <k> must be a lumen.Param that does not move the light` | `TypeError` | `lumen.readout.custom` |
 | `lumen.response: parameter name <k> (no '/')` | `ValueError` | `lumen.readout.custom` |
 | `response <name> reads group <group>, the histograms are <group>'s` | `ValueError` | `lumen.readout.custom` |
-| `response <name>: <prefix> has no default; set it in the params` | `KeyError` | `lumen.readout.custom` |
+| `response <name>: <prefix> is declared without a default and not set: set it with <name>.parameters(params).set(<prefix>, value)` | `KeyError` | `lumen.readout.custom` |
 | `readout: expected lumen.readout.Histograms (or a light of one modelled group), got <light>` | `TypeError` | `lumen.readout.detection` |
 | `readout: sensor group <group> has no sensor model: give the group a value set (SensorGroup.values)` | `ValueError` | `lumen.readout.detection` |
 | `readout: the light holds the histograms of the sensor groups <groups>: give light.group(name)` | `TypeError` | `lumen.readout.detection` |
@@ -848,7 +849,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `concat: no photons` | `ValueError` | `lumen.sources.function` |
 | `lumen.source: name <n> (no '/')` | `ValueError` | `lumen.sources.function` |
 | `lumen.source: parameter <k> must be a lumen.Param` | `TypeError` | `lumen.sources.function` |
-| `source <name>: <prefix> has no default; set it in the params` | `KeyError` | `lumen.sources.function` |
+| `source <name>: <prefix> is declared without a default and not set: set it with <name>.parameters(params).set(<prefix>, value)` | `KeyError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> has shape <shape> <dtype>, expected <shape> <k> (n = <n>)` | `SourceError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> is not finite at the defaults` | `SourceError` | `lumen.sources.function` |
 | `source <name>: directions are not unit vectors (\|d\| up to <max>)` | `SourceError` | `lumen.sources.function` |
@@ -865,6 +866,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `check_gradient: more than <power_floor> seeds (fewer cannot reject at the checks' level: stats.mean_test)` | `ValueError` | `lumen.tools.check` |
 | `check_gradient: stencil one of <STENCILS>, not <stencil>` | `ValueError` | `lumen.tools.check` |
 | `<what> keys <unknown> are not keys of the space` | `ValueError` | `lumen.tools.fit` |
+| `fit: the model's counts or their derivatives have <bad> entries that are not finite at the vector <array2string> (seed <seed>); a run's health says why (Light.health: invalid, nonfinite, records_dropped)` | `ValueError` | `lumen.tools.fit` |
+| `fit: the vector is outside the declared range of <out>: vary them in a transform that keeps them inside (lumen.tools.Space), or start further inside` | `ValueError` | `lumen.tools.fit` |
 | `the two seeds are both <a>: a fit needs two independent runs` | `ValueError` | `lumen.tools.fit` |
 | `layout: a mask of <sel> over <n> sensors` | `ValueError` | `lumen.tools.layout` |
 | `layout: kind <kind> is not 'auto' or one of <KINDS>` | `ValueError` | `lumen.tools.layout` |
@@ -877,6 +880,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `scan: <k> is not a single-number key of the space` | `ValueError` | `lumen.tools.scan` |
 | `scan: one or two axes` | `ValueError` | `lumen.tools.scan` |
 | `Space: <k> has a value <= 0; a key varied in log needs positive values` | `ValueError` | `lumen.tools.space` |
+| `Space: <k> has a value at an end of its range <range>; a key varied in logit needs values inside it (or vary it as a factor)` | `ValueError` | `lumen.tools.space` |
 | `Space: <k> is not a positive factor times the space's own value` | `ValueError` | `lumen.tools.space` |
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |
