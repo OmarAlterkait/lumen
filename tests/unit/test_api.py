@@ -320,6 +320,9 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     assert runner.capacity(room, records=3) == 4  # given: the power of two at or above it
     with pytest.raises(runner.RecordsUnknown, match="not one deposit record"):
         runner.capacity(0)
+    stated = r"free 0\.001 GB \(.*MemAvailable.*\); kept .* fixed \+ .* per record"  # the numbers it decided on
+    with pytest.raises(runner.RecordsUnknown, match=stated):
+        runner.capacity(0, why=lambda: runner.room_note(1e6, 0.0, fields, False, "cpu"))
     with pytest.raises(MemoryError, match="records="):
         runner.capacity(room, records=2 * room + 1)
     held = {"sensor": jnp.zeros(1000, jnp.int32), "q": jnp.zeros(1000, jnp.float32)}

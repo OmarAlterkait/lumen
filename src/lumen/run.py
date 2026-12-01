@@ -110,9 +110,11 @@ def run(  # noqa: PLR0913 -- the signature of docs/dev/architecture.md, "Data fl
     kept = readout_bytes(cells, True, backend)  # the readout's launch after it (a derivative's: the most it takes)
     inputs = (ops, rows, key, analog)
     concrete = all(jax.core.is_concrete(x) for x in jax.tree_util.tree_leaves(inputs))
-    room = records_room(_memory.share(_memory.free(backend), kept), fields, True, backend, batch_size(inputs))
+    free, batch = _memory.free(backend), batch_size(inputs)
+    room = records_room(_memory.share(free, kept), fields, True, backend, batch)
+    why = lambda: room_note(free, kept, fields, True, backend, batch)  # noqa: E731
     n = rows.x.shape[0]
-    cap = capacity(room, rows=n if concrete else None, records=records)
+    cap = capacity(room, rows=n if concrete else None, records=records, why=why)
 
     def go(cap):
         return trace(
@@ -135,7 +137,7 @@ def run(  # noqa: PLR0913 -- the signature of docs/dev/architecture.md, "Data fl
     if over:  # past its slots (poisoned): again at the count's power of two
         if need is None or need > room:
             raise MemoryError(f"a launch appends {int(t.count)} deposit records (int32), over the {room} slots that "
-                              "fit: give fewer rows")  # fmt: skip
+                              f"fit: give fewer rows ({why()})")  # fmt: skip
         cap = need
         t = go(cap)
     if not concrete:
@@ -584,6 +586,21 @@ def records_room(free: float, fields, derivative: bool, backend, batch: int = 1)
     return min(1 << n.bit_length() - 1, MAX_SLOTS) if n > 0 else 0
 
 
+def room_note(free: float, kept: float, fields, derivative: bool, backend, batch: int = 1) -> str:
+    """Return the numbers a launch's record slots were decided from (``records_room`` of
+    ``_memory.share(free, kept)``), for an error message: the free bytes and what they were read from
+    (``_memory.free_note``), the bytes kept beside the launch, the launch's share, and tallymap's statement of a
+    launch of these records (``tm.output_memory``: its fixed bytes and its bytes per record slot)."""  # noqa: D205, D209
+    share = _memory.share(free, kept)
+    room = records_room(share, fields, derivative, backend, batch)
+    b = resolve_backend(backend)[0]
+    m = tm.output_memory(_records_output(fields), b, "jvp" if derivative else None, cells=max(room, 1), batch=batch)
+    return (f"free {free / 1e9:.3f} GB ({_memory.free_note(backend)}); kept beside the launch {kept / 1e9:.3f} GB; "
+            f"the launch's share {share / 1e9:.3f} GB; tallymap {tm.__version__} states a launch of these records "
+            f"({b} backend, {'jvp' if derivative else 'no derivative'}, batch {batch}) at {m.fixed / 1e6:.1f} MB "
+            f"fixed + {m.per_cell:.0f} B per record slot: {room} slots fit")  # fmt: skip
+
+
 def batch_size(tree) -> int:
     """Return the product of the jax.vmap batch sizes ``tree``'s leaves carry (1 outside jax.vmap)."""
     from jax.interpreters import batching
@@ -599,7 +616,9 @@ def batch_size(tree) -> int:
     return size
 
 
-def capacity(room: int, *, rows: int | None = None, counted: int | None = None, records: int | None = None) -> int:
+def capacity(
+    room: int, *, rows: int | None = None, counted: int | None = None, records: int | None = None, why=None
+) -> int:
     """Return a launch's record slots (a power of two), at most ``room``, the most whose launch fits its share of the
     memory (``lumen.api._record_room``, from ``records_room``).
 
@@ -611,17 +630,19 @@ def capacity(room: int, *, rows: int | None = None, counted: int | None = None, 
     count cannot reach the host before the shapes are fixed: ``room`` itself, so nothing that fits the launch's share of
     the memory overflows; the result does not depend on the slots while nothing overflows (the records' layout is
     canonical, the readout's sums exact), and a launch past them is refused when it executes (``guard``). MemoryError
-    when ``records`` does not fit; ``RecordsUnknown`` when not one slot does.
+    when ``records`` does not fit; ``RecordsUnknown`` when not one slot does. ``why``: a callable returning the numbers
+    ``room`` was decided from (``room_note``), stated in either error.
     """  # noqa: D205
+    note = (lambda: f" ({why()})") if why is not None else (lambda: "")
     if records is not None:
         slots = pow2(records)
         if slots > room:
             raise MemoryError(f"records={int(records)} need {slots} slots, over the {room} that fit the memory left "
-                              "for them: use a smaller chunk")  # fmt: skip
+                              f"for them: use a smaller chunk{note()}")  # fmt: skip
         return slots
     if room < 1:
         raise RecordsUnknown("not one deposit record fits the memory left beside the readout: use a smaller chunk "
-                             "(or fewer jax.vmap members)")  # fmt: skip
+                             f"(or fewer jax.vmap members){note()}")  # fmt: skip
     if rows is None:
         return int(room)
     return int(min(counted if counted is not None else pow2(rows), room))
