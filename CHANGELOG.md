@@ -7,6 +7,12 @@ now, and what to do.
 
 ### Results that change
 
+- **lumen-tpc: DUNE's X-ARAPUCA readout delay keeps only its published decays.** `dune_fd1_xarapuca` and
+  `dune_fd2_xarapuca` (DUNE FD1, FD1 1x2x6, FD2) convolved a third exponential, a box transport time no public source
+  gives; it is gone (the sets' warning names it as not published). The delay is the pTP and EJ-286 decays of
+  arXiv:2406.07514: its mean goes from 4.520 ns to 2.335 ns, which moves the readout's photoelectron and waveform
+  times of those detectors. No validation check reads a delay table.
+
 - **The references are rebuilt in lumen-sim (Geant4 10.7.4, the current g4ref).** Every charge, geometry and overlap
   check passes against them as against the 0.2.x products: charge 21 of 21 entries (the same rows pass), overlap toys
   34 of 34, geometry 12 of 12. The g4ref references' hit totals agree with the products' within 0.2 %, and lumen's
