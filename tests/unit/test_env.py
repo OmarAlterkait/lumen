@@ -4,6 +4,8 @@ import os
 import threading
 from pathlib import Path
 
+import pytest
+
 from lumen import _cache, _env
 
 
@@ -104,3 +106,52 @@ def test_the_version_is_the_source_tree_s_not_another_install_s(monkeypatch):
     monkeypatch.setattr(lumen, "distribution", lambda name: Other())
     v = lumen._version()
     assert v != "9.9.9" and (v == "0.0.0" or v[0].isdigit()), v
+
+
+def _host(monkeypatch, tmp_path, cgroup: str, files: dict, available_gb: float):
+    """Point lumen._env at a fake /proc/self/cgroup, cgroup tree and /proc/meminfo; {relative path: text}."""
+    from lumen import _env
+
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    (tmp_path / "self_cgroup").write_text(cgroup)
+    (tmp_path / "meminfo").write_text(f"MemTotal: 16000000 kB\nMemAvailable: {int(available_gb * 1e9 / 1024)} kB\n")
+    for rel, text in files.items():
+        f = tmp_path / "cg" / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    monkeypatch.setattr(_env, "PROC_CGROUP", tmp_path / "self_cgroup")
+    monkeypatch.setattr(_env, "CGROUP", tmp_path / "cg")
+    monkeypatch.setattr(_env, "MEMINFO", tmp_path / "meminfo")
+    monkeypatch.setattr(_env, "host_ram", lambda: 16e9)
+    return _env
+
+
+def test_host_memory_counts_a_cgroup_s_usage_only_under_its_limit(monkeypatch, tmp_path):
+    """A CI runner: every process of the job, and the page cache of its installs, in one cgroup without a limit
+    (memory.max "max"), its memory.current near the RAM. Its usage is not subtracted: the run has the machine's
+    available memory (the CPU unit tier on GitHub's 16 GB runners found no room for one record before)."""
+    g = 1e9
+    env = _host(monkeypatch, tmp_path, "0::/system.slice/runner.service\n",
+                {"system.slice/runner.service/memory.max": "max\n",
+                 "system.slice/runner.service/memory.current": f"{int(15.5 * g)}\n"}, 8.0)  # fmt: skip
+    assert env.host_memory() == 16 * g
+    assert env.host_available() == pytest.approx(8 * g, rel=1e-6)
+
+
+def test_host_memory_finds_the_nearest_limit_above_the_process_and_reclaims_its_cache(monkeypatch, tmp_path):
+    """A Slurm job: the limit sits on the job's cgroup, the process in a step below it. The limit is found there, and
+    what the job holds counts without its inactive file cache (the kernel reclaims it first); cgroup v1 too, whose
+    huge limit means none."""
+    g = 1e9
+    job = "system.slice/slurmstepd.scope/job_7"
+    env = _host(monkeypatch, tmp_path, f"0::/{job}/step_batch/user/task_0\n",
+                {f"{job}/memory.max": f"{int(4 * g)}\n", f"{job}/memory.current": f"{int(3.5 * g)}\n",
+                 f"{job}/memory.stat": f"anon {int(1.5 * g)}\ninactive_file {int(2 * g)}\n",
+                 f"{job}/step_batch/memory.max": "max\n",
+                 f"{job}/step_batch/memory.current": "1\n"}, 100.0)  # fmt: skip
+    assert env.host_memory() == 4 * g
+    assert env.host_available() == pytest.approx(2.5 * g, rel=1e-6)  # 4 - (3.5 - 2)
+    env = _host(monkeypatch, tmp_path / "v1", "5:memory:/job_8\n",
+                {"memory/job_8/memory.limit_in_bytes": "9223372036854771712\n",
+                 "memory/job_8/memory.usage_in_bytes": f"{int(15 * g)}\n"}, 6.0)  # fmt: skip
+    assert env.host_memory() == 16 * g and env.host_available() == pytest.approx(6 * g, rel=1e-6)
