@@ -450,6 +450,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
+- On the CPU (tallymap's xla backend), tallymap 0.9.1 overstates a Records launch's fixed memory: about 230 MB stated
+  against about 1 MB measured at a capacity of 256. The one memory plan sizes the deposit records from that statement,
+  so a machine with only 1 to 2 GB free is refused. To be fixed in tallymap 0.9.2.
 
 ### Faster
 
