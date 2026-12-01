@@ -293,7 +293,8 @@ here).
 
 g4ref is a small Geant4 10.7.4 application that reads a GDML file, shoots optical photons from point sources and
 records which sensor volumes they reach; lumen's validation uses it for every Geant4 comparison. Its source is
-`tools/g4ref/g4ref.cc`; build it where Geant4 10.7.4 with GDML is installed (`geant4-config` on the PATH):
+`src/lumen/compare/g4ref.cc`. In the lumen-sim image ([images.md](images.md)) lumen compiles it on first use; elsewhere
+build it where Geant4 10.7.4 with GDML is installed (`geant4-config` on the PATH):
 
 ```bash
 tools/g4ref/build.sh /path/to/g4ref

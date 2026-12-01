@@ -75,3 +75,24 @@ def test_the_overlap_check_runs_on_the_cpu_target(toy):
     assert _ran_on_the_cpu()
     ref = placements.check(nav, n_pts=128, backend="auto" if GPU else "xla")
     assert all(np.array_equal(np.asarray(c[k]), np.asarray(ref[k])) for k in ref), (c, ref)
+
+
+@needs_openmp
+def test_the_cpu_target_s_reverse_mode_equals_its_forward_mode(toy):
+    """jax.grad of a random weighting of the per-seed charge on the CPU target against its jvp along each family, on
+    the same seeds (the same paths): the rule of the GPU's forward-against-reverse test (test_mie_transport.py)."""
+    s = toy("sphere", r=0.5, finish="ground", sigma_alpha=0.1, absorption=2.0)
+    p0, fams = families(s, ".R[", "Liquid:absorption")
+    q = charge(s, p0, fams, rows_at(K * N), seeds=K, backend="cpu")
+    c = jnp.asarray(np.random.default_rng(0).normal(size=K), jnp.float32)
+
+    def scalar(th):
+        return jnp.sum(c * q(th))
+
+    th = jnp.zeros(2, jnp.float32)
+    rev = np.asarray(jax.grad(scalar)(th), np.float64)
+    assert _ran_on_the_cpu()
+    fwd = [float(jax.jvp(scalar, (th,), (th.at[j].set(1.0),))[1]) for j in range(2)]
+    for name, r, f in zip(("dQ/dR", "dQ/dabsorption"), rev, fwd, strict=True):
+        assert np.isfinite(r) and f != 0, (name, r, f)
+        assert float(r) == pytest.approx(f, rel=1e-4, abs=1e-3), (name, r, f)

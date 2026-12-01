@@ -5,7 +5,9 @@
 
 lumen's own manifest is ``lumen/compare/references.json``; any other is given by its path (``extra``: a detector
 outside lumen is validated by the same commands with its own manifest of the same form, which may name its own store,
-``"store"``). A product lives in the store, ``LUMEN_DATA`` (else ``data`` under lumen's cache root, ``LUMEN_CACHE``)
+``"store"``). A reference is a recipe its user builds (``lumen.compare.recipes``: ``python -m lumen.compare
+reference build``) or a fixed product. A product lives in the store, ``LUMEN_DATA`` (else ``data`` under lumen's
+cache root, ``LUMEN_CACHE``)
 unless the manifest names one: ``<store>/<id>/``. A product the store lacks is fetched from its release asset into the
 store: the entry's ``url`` (a tar archive of the product's files, any URL urllib reads, ``file://`` too) and the
 archive's ``sha256``; with ``LUMEN_ASSETS`` set (a mirror's base URL), the archive of the same file name under it.
@@ -48,8 +50,8 @@ def manifests(extra=()) -> list:
 
 def spec(check: str, name: str, extra=()) -> dict:
     """Return the entry of ``check`` named ``name`` (a detector, or a reference such as "wcte_g4")."""
-    found = [dict(e, _store=m.get("store")) for m in manifests(extra) for e in m["checks"].get(check, ())
-             if e["name"] == name]  # fmt: skip
+    found = [dict(e, _store=m.get("store"), _package=Path(m.get("_path", "lumen/references.json")).parent.name)
+             for m in manifests(extra) for e in m["checks"].get(check, ()) if e["name"] == name]  # fmt: skip
     if not found:
         known = sorted({e["name"] for m in manifests(extra) for e in m["checks"].get(check, ())})
         raise ReferenceStoreError(f"no {check} check named {name!r}; the manifests list {known}")
@@ -62,6 +64,17 @@ REFERENCE_ENGINE = "g4ref"  # the producer of the references lumen follows: stoc
 
 
 def _entry(pid: str, extra=()) -> dict:
+    """Return a product's manifest entry, or a recipe's as a product's (its producer: the tool, and the recipe of the
+    same sources on the original GDML when it runs the export; ``lumen.compare.recipes``)."""  # noqa: D205, D209
+    from lumen.compare import recipes
+
+    table = recipes.recipes(extra)
+    if pid in table:
+        r = table[pid]
+        producer = {"binary": r["tool"], "recipe": pid}
+        if r.get("geometry", "export") == "export" and "detector" in r:  # the overlap-free export of its detector
+            producer["export"] = {"original": r["original"]} if r.get("original") else {}
+        return {"producer": producer}
     return next((m["products"][pid] for m in manifests(extra) if pid in m.get("products", {})), {})
 
 
@@ -71,20 +84,28 @@ def followed(pid: str, extra=()) -> bool:
     return isinstance(producer, dict) and producer.get("binary") == REFERENCE_ENGINE
 
 
+def export(pid: str, extra=()) -> dict | None:
+    """Return the export record of product ``pid`` when it is the reference engine on the overlap-free export of the
+    detector's geometry (its producer's ``export``: ``lumen.compare.ownership``'s record, the export's sha256), else
+    None."""  # noqa: D205, D209
+    rec = (_entry(pid, extra).get("producer") or {}).get("export") if followed(pid, extra) else None
+    return rec if isinstance(rec, dict) else None
+
+
 def original(pid: str, extra=()) -> str | None:
-    """Return the product on the original GDML that product ``pid`` pairs with: ``pid`` the reference engine on the
-    overlap-free export of the detector's geometry (its producer's ``export``: ``lumen.compare.ownership``, the
-    export's sha256 and ``original``, the engine's run of the same sources on the GDML the detector file was converted
-    from), else None."""  # noqa: D205, D209
-    export = (_entry(pid, extra).get("producer") or {}).get("export") if followed(pid, extra) else None
-    return export.get("original") if isinstance(export, dict) else None
+    """Return the product on the original GDML that export product ``pid`` pairs with (its export record's
+    ``original``: the engine's run of the same sources on the GDML the detector file was converted from), or None: not
+    an export, or an export written as the detector file is (nothing rewritten, no original run needed)."""  # noqa: D205, D209
+    rec = export(pid, extra)
+    return rec.get("original") if rec else None
 
 
 def gated(check: str, spec_: dict, extra=()) -> bool:
     """Return whether an entry's rows gate (pass or fail) or are reported only.
 
     One rule for every detector: the reference engine (``followed``) on the overlap-free export of the detector's
-    geometry (``original``) gates. lumen resolves overlapping volumes statically (a volume proved inside a sibling
+    geometry (``export``) gates, with or without a run on the original GDML (an export that rewrote nothing needs none).
+    lumen resolves overlapping volumes statically (a volume proved inside a sibling
     owns the shared region, else the one placed first), and the export writes that resolution out, so Geant4
     navigates the geometry lumen simulates; on a GDML whose volumes really overlap Geant4's answer depends on the
     path a photon takes, so the engine on the original GDML is reported, never gated (the charge check shows
@@ -95,9 +116,9 @@ def gated(check: str, spec_: dict, extra=()) -> bool:
     docs/explanation/validation.md).
     """
     if followed(spec_["reference"], extra):
-        return original(spec_["reference"], extra) is not None
+        return export(spec_["reference"], extra) is not None
     same = [e for m in manifests(extra) for e in m["checks"].get(check, ()) if e["detector"] == spec_["detector"]]
-    return not any(original(e["reference"], extra) is not None for e in same)
+    return not any(export(e["reference"], extra) is not None for e in same)
 
 
 def names(check: str, extra=()) -> list:
@@ -114,9 +135,16 @@ def store(spec_: dict | None = None) -> Path:
 def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
     """Return the directory of product ``pid``, fetched from its release asset when the store lacks it (``fetch``),
     after checking every file's sha256 against the manifest."""  # noqa: D205, D209
+    from lumen.compare import recipes
+
+    if pid in recipes.recipes(extra):  # a reference its user builds (python -m lumen.compare reference build)
+        try:
+            return recipes.built(pid, extra)
+        except recipes.RecipeError as e:
+            raise ReferenceStoreError(str(e)) from e
     entry = next((m["products"][pid] for m in manifests(extra) if pid in m.get("products", {})), None)
     if entry is None:
-        raise ReferenceStoreError(f"no reference product {pid!r} in the manifests")
+        raise ReferenceStoreError(f"no reference product or recipe {pid!r} in the manifests")
     d = store(spec_) / pid
     if (pid, str(d)) not in _VERIFIED:
         if not d.exists() and entry.get("url"):
@@ -166,7 +194,11 @@ def fetch(entry: dict, d: Path) -> Path:
 
 
 def provenance(pid: str, extra=()) -> dict:
-    """Return the manifest entry of a product (its producer, inputs and files)."""
+    """Return the manifest entry of a product (its producer, inputs and files), or a built recipe's MANIFEST.json."""
+    from lumen.compare import recipes
+
+    if pid in recipes.recipes(extra):
+        return recipes.provenance(pid, extra)
     for m in manifests(extra):
         if pid in m.get("products", {}):
             return m["products"][pid]

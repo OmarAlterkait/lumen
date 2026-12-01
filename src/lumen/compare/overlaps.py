@@ -15,6 +15,7 @@ less than one of Geant4's photons.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 
@@ -29,22 +30,25 @@ from lumen.tools import stats
 from lumen.units import HC
 
 PHOTONS = 1 << 21
+TOYS = Path(__file__).with_name("toys")  # the toys' GDMLs and sources (their recipes: lumen's manifest)
 SEED = 3
 
 
-def toy_detector(gdml, spec):
+def toy_detector(gdml, spec, toy=None):
     """Return the toy's detector, converted once into the cache (keyed by the GDML's content)."""
     group = SensorGroup("slab", rule="any_entry", lv=spec["sensor_lv"], settings={"entry_efficiency": 1.0})
-    recipe = Recipe(gdml.stem, spec["world"], groups=(group,))
-    out = _env.cache_dir() / "validate" / "toys" / f"{gdml.stem}-{sha256_file(gdml).removeprefix('sha256:')[:16]}.lumen"
+    toy = toy or gdml.stem
+    recipe = Recipe(toy, spec["world"], groups=(group,))
+    sha = sha256_file(gdml).removeprefix("sha256:")[:16]  # and the file's name, which the detector file records
+    out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{Path(gdml).stem}-{sha}.lumen"
     return lumen.load(api._convert_once(gdml, recipe, out))  # a cache entry: concurrent runs place it once
 
 
-def geant4(d, toy, launched):
-    """Return Geant4's (detected fraction, its error, mean time, its error, hits) of one toy."""
-    with np.load(d / f"{toy}.npz") as z:
+def geant4(d):
+    """Return Geant4's (detected fraction, its error, mean time, its error, hits) of one toy's reference."""
+    with np.load(d / "hits.npz") as z:
         t = z["t"].astype(np.float64)
-    n = launched[toy]
+    n = sum(json.loads((d / "launched.json").read_text()))
     f = len(t) / n
     sd = t.std(ddof=1) / np.sqrt(len(t)) if len(t) > 1 else np.nan
     return f, np.sqrt(max(f * (1 - f), 1.0 / n) / n), (t.mean() if len(t) else np.nan), sd, len(t)
@@ -71,16 +75,16 @@ def lumen_toy(det, spec, isotropic):
 def check(name, *, extra=()) -> list:
     """Run the overlap check named ``name`` (a manifest entry); return its record rows."""
     spec = references.spec("overlaps", name, extra)
-    d = references.product(spec["reference"], spec, extra)
-    launched = json.loads((d / "launched.json").read_text())
     rows = []
     for toy in spec["toys"]:
-        det = toy_detector(d / f"{toy}.gdml", spec)
+        ref = spec["recipe"].format(toy=toy)  # each toy's reference: a recipe (python -m lumen.compare reference build)
+        d = references.product(ref, spec, extra)  # Geant4 on the toy's overlap-free export
+        det = toy_detector(TOYS / f"{toy}.gdml", spec, toy)
         f, ef, tl, etl, q, health = lumen_toy(det, spec, toy in spec["isotropic"])
-        fg, eg, tg, etg, n_g4 = geant4(d, toy, launched)
+        fg, eg, tg, etg, n_g4 = geant4(d)
         z = (f - fg) / np.hypot(ef, eg) if np.hypot(ef, eg) > 0 else 0.0
         rows.append(records.row("overlaps", toy, "detected fraction", f, ef, z=z, passed=abs(z) <= stats.Z_MAX,
-                                reference=spec["reference"], geant4=fg, geant4_error=eg, geant4_hits=n_g4,
+                                reference=ref, geant4=fg, geant4_error=eg, geant4_hits=n_g4,
                                 **health))  # fmt: skip
         if n_g4 and q > 0:
             et = np.hypot(etl, etg)
@@ -88,6 +92,6 @@ def check(name, *, extra=()) -> list:
             zt = (tl - tg) / et if et > 0 else (0.0 if abs(tl - tg) <= rules.BAND_ULPS * rules.FLOAT32.eps * abs(tg)
                                       else np.inf)  # fmt: skip
             rows.append(records.row("overlaps", toy, "mean arrival time (ns)", tl, etl, z=zt,
-                                    passed=abs(zt) <= stats.Z_MAX, reference=spec["reference"], geant4=tg,
+                                    passed=abs(zt) <= stats.Z_MAX, reference=ref, geant4=tg,
                                     geant4_error=etg))  # fmt: skip
     return rows

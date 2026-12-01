@@ -8,9 +8,10 @@
     python -m lumen.compare report DIR [DIR ...] [--out docs/validation/report.md]
     python -m lumen.compare list                                                 # the checks every manifest lists
     python -m lumen.compare charge sk --package lumen_wc                         # a detector package's manifest
-    python -m lumen.compare gate --package lumen_wc [sk ...]                     # the MC gate (lumen.compare.mc)
+    python -m lumen.compare gate --package lumen_wc [sk ...] [--base v0.2.1]     # the MC gate: base against tree
     python -m lumen.compare mc run|compare|agree ...                             # its records (lumen.compare.mc)
     python -m lumen.compare export DET.lumen OUT.gdml                            # lumen.compare.ownership
+    python -m lumen.compare reference list|build NAME --package lumen_wc         # lumen.compare.recipes
 
 A check's name is a manifest entry (``lumen.compare.references``): lumen's own detectors, or a manifest given with
 ``--references`` or by a detector package (``--package PKG``: its ``REFERENCES``). Every check takes its own
@@ -34,8 +35,8 @@ CHECKS = ("charge", "gradients", "geometry", "overlaps")
 
 def _parser() -> argparse.ArgumentParser:
     """Return the parser of the manifest-driven commands: one sub-parser per check, each with its own flags only."""
-    v = argparse.ArgumentParser(prog="python -m lumen.compare", description=__doc__.splitlines()[0],
-                                epilog="also: gate, mc, export, geometry-file (each with its own --help)")  # fmt: skip
+    also = "also: gate, mc, export, reference, geometry-file (each with its own --help)"
+    v = argparse.ArgumentParser(prog="python -m lumen.compare", description=__doc__.splitlines()[0], epilog=also)
     sub = v.add_subparsers(dest="check", required=True)
 
     def check(name, help_):
@@ -63,7 +64,7 @@ def _parser() -> argparse.ArgumentParser:
 
     c = check("geometry", "points located as Geant4 locates them, on the entry's GDML")
     c.add_argument("--detector-file", help="the path of the entry's detector file (lumen.load takes a path)")
-    c.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4)")
+    c.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4; default: compiled in the lumen-sim image)")
 
     check("overlaps", "the overlap toys")
 
@@ -136,18 +137,24 @@ def package_references(packages) -> list:
 
 
 def _gate(argv) -> int:
+    import os
+
+    from lumen import _env
+
+    if not _env.gate_parent():  # the coordinator holds no device: it runs again on the CPU, in place of this process
+        os.execve(
+            sys.executable, [sys.executable, "-m", "lumen.compare", "gate", *argv], _env.gate_parent_environment()
+        )
     g = argparse.ArgumentParser(prog="python -m lumen.compare gate", description=mc.__doc__.splitlines()[0])
     g.add_argument("names", nargs="*", help="the package's mc entries (default: all)")
     g.add_argument("--package", required=True, help="the detector package (its REFERENCES and DETECTORS)")
-    g.add_argument("--out", default="validation/mc", help="the records' and detector files' directory")
-    g.add_argument("--against", help="compare with DIR/NAME.npz instead of the reference product's record")
+    g.add_argument("--base", help="the base ref of lumen's checkout (default: its latest release tag)")
+    g.add_argument("--out", default="validation/mc", help="the photons, records and detector files (base/, work/)")
+    g.add_argument("--envs", help="where the base's environment is installed (default: LUMEN_GATE_ENVS, else lumen's "
+                   "cache root); a few GB, kept per commit")  # fmt: skip
     g.add_argument("--data", help="the package's data directory (default: LUMEN_DATA)")
-    g.add_argument("--roulette", type=float, help="the step's roulette ε (default: lumen.Controls' own)")
-    g.add_argument("--speed", default="fast", choices=("fast", "exact"),
-                   help="exact: the plain Rayleigh walk instead of the diffusion jump (validation)")  # fmt: skip
     a = g.parse_args(argv)
-    return mc.gate(a.package, a.names, out=a.out, against=a.against, data=a.data, roulette=a.roulette,
-                   jump=a.speed == "fast")  # fmt: skip
+    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
 
 
 def main(argv=None) -> int:
@@ -158,6 +165,10 @@ def main(argv=None) -> int:
         return _gate(argv[1:])
     if head == ["mc"]:
         return mc.main(argv[1:])
+    if head == ["reference"]:  # build the references the recipes describe (lumen.compare.recipes)
+        from lumen.compare import recipes
+
+        return recipes.main(argv[1:])
     if head == ["export"]:
         return ownership.main(argv[1:])
     if head == ["geometry-file"]:  # the check on a detector file and its GDML, not a manifest entry

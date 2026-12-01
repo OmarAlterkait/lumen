@@ -6,7 +6,8 @@
 #
 # Runs, from lumen's top directory: the physics tier, the unit tests marked slow, the example scripts; then for each
 # family repository given: its tests (the notebooks included), and its MC gate, every "mc" check of its manifest
-# (converted with its recipe, bitwise against the reference record; the products are fetched like any reference).
+# (lumen's base ref, GATE_BASE or by default the latest release tag, against this tree, bit for bit on this GPU; the
+# base's environment under GATE_ENVS, else LUMEN_GATE_ENVS or lumen's cache root).
 # Run it inside a GPU allocation of your site (a Slurm job, for example); it starts no job itself. Outputs go to
 # $OUT (default: a new temporary directory).
 set -euo pipefail
@@ -33,6 +34,7 @@ for repo in "$@"; do
   echo "== $pkg: tests"
   (cd "$repo" && python -m pytest -q -p no:cacheprovider)
   echo "== $pkg: MC gate"
-  python -m lumen.compare gate --package "$pkg" --out "$OUT/mc-$pkg"
+  python -m lumen.compare gate --package "$pkg" --out "$OUT/mc-$pkg" ${GATE_BASE:+--base "$GATE_BASE"} \
+    ${GATE_ENVS:+--envs "$GATE_ENVS"}
 done
 echo "all GPU checks passed"

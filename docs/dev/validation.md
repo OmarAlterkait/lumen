@@ -75,41 +75,37 @@ too, so the exact test passes on it; an edge-rows bug (the outcome never propose
 difference that is not, and fails. `tests/physics/test_edge_rows.py` checks the same estimator on a toy with a closed
 form (dQ/dT = exp(−0.75 / L) per photon at T = 0+).
 
-## The MC gate and its re-baseline
+## The MC gate
 
-The MC gate is one command per detector package:
+The MC gate is one command per detector package, run on a GPU:
 
 ```bash
-python -m lumen.compare gate --package lumen_wc [sk wcte annie] --out validation/mc
-python -m lumen.compare gate --package lumen_tpc --out validation/mc
+python -m lumen.compare gate --package lumen_wc [sk wcte annie] [--base REF] --out validation/mc --envs SCRATCH_DIR
+python -m lumen.compare gate --package lumen_tpc --out validation/mc --envs SCRATCH_DIR
 ```
 
-It runs every `mc` entry of the package's manifest (`REFERENCES`): the entry's reference product (photon list and
-reference record) is fetched with `lumen.compare.references.product`, which checks every file's sha256 against the
-manifest; the package's detector is converted with its recipe; the record (16 seeds x 65,536 photons: the arrivals
-and the forward derivatives along the reference record's keys) is written with the run's environment
-(`lumen.compare.records.environment`: lumen and its tree, tallymap, jax, jaxlib, the CUDA runtime, NVRTC, the
-device) and compared bit for bit. The output names the environment entries that differ from the reference record's
-before the comparison, so a difference that comes from a new jax, CUDA or GPU model is told from one in the code.
-Exit 0 when every array of every entry is bitwise identical.
+It compares the working tree with a base ref of lumen (`--base`, default the latest release tag), bit for bit, in one
+job on one device. Nothing is stored or fetched: no record outlives the run, so there is no reference to re-baseline
+and no GPU model to pin.
 
-Bitwise identity holds on one environment: the same GPU model, CUDA runtime, NVRTC, jax/jaxlib and tallymap. A change
-of any of these, or a change that is meant to move results, needs a new reference, made as follows:
+- The base is installed from its commit with its own pinned dependencies (its own tallymap and jax) into an isolated
+  environment under `--envs` (default `LUMEN_GATE_ENVS`, else lumen's cache root), kept per commit, with its own
+  caches. A first run per commit installs it (minutes; a few GB with JAX's CUDA libraries).
+- Every `mc` entry of the package's manifest names a detector and the parameter keys to differentiate. The working
+  tree writes the entry's photons once: 65,536 isotropic rows at the sources of the gradients entry of the same name.
+  Each side converts the detector with its own lumen and the package's recipe, and writes its record: 16 seeds ×
+  65,536 photons, the arrivals and the forward derivatives along each key, with its environment (lumen, tallymap,
+  jax, the device). `src/lumen/compare/gate_side.py` does both, run by path under each side's python and using only
+  lumen's public API.
+- The records are compared array by array. The output names the environment entries that differ, then per array
+  whether it is bitwise identical, how many cells differ and the totals' relative change. Exit 0 when every array of
+  every entry is identical.
 
-1. Run the gate on the code before the change and on the code after it, in the new environment, and record both:
-   `python -m lumen.compare gate --package PKG --out before` (and `--out after`); `--against before` compares the two
-   bit for bit.
-2. A change meant to keep results must be bitwise identical to `before`. Otherwise test agreement in expectation on
-   independent seeds: `python -m lumen.compare mc run DET.lumen PHOTONS.npz new.npz --keys-from REF.npz --seed0 1000`
-   against the reference, then `python -m lumen.compare mc agree REF.npz new.npz`; every array agrees, or the change
-   is a physics change whose expected effect is stated and measured.
-3. Pack the new records with the same photon lists as a new product (`tools/g4ref/mc_store.sh`:
-   `<store>/mc-gate-<family>-<lumen commit>/`, its files' sha256 and its producer, the lumen and family commits and
-   the environment), add it to the package's manifest, point the `mc` entries at it, and make its release asset
-   (`tools/release_assets.py`: the archive, its URL and sha256 in the manifest). Keep the old product: a record is
-   never overwritten.
-4. Run the gate once more against the manifest, from an empty store: it fetches the new product, checks its sha256,
-   and is bitwise identical.
+A change meant to keep results passes. A change meant to alter outputs fails by design, and the gate says so; such a
+change is validated by the Geant4 charge check and the gradient check (`python -m lumen.compare charge|gradients`),
+and, for the expected size of a physics change, by `python -m lumen.compare mc agree` on records of independent
+seeds (`mc run --seed0 1000`). The base cannot run a package whose recipes need what the base does not have: then the
+gate fails to run and names the side that broke; give a `--base` that can.
 
 ## The absorbing Fresnel derivative
 

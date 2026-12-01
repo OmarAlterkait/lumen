@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gdml xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+ <define><matrix name="RIX1" coldim="2" values="1.5*eV 1.0 4.0*eV 1.0"/><matrix name="RIXW" coldim="2" values="1.5*eV 1.33 4.0*eV 1.33"/><matrix name="ABSW" coldim="2" values="1.5*eV 20.0*m 4.0*eV 20.0*m"/><matrix name="MIEL" coldim="2" values="1.5*eV 3.0*m 4.0*eV 3.0*m"/><matrix name="MIEF" coldim="1" values="0.6"/><matrix name="MIEB" coldim="1" values="0.3"/><matrix name="MIER" coldim="1" values="0.7"/></define>
+ <materials>
+  <element name="H" formula="H" Z="1"><atom value="1.008"/></element>
+  <material name="Vac"><D value="1e-6" unit="g/cm3"/><fraction n="1" ref="H"/><property name="RINDEX" ref="RIX1"/></material>
+  <material name="Liq"><D value="1.0" unit="g/cm3"/><fraction n="1" ref="H"/><property name="RINDEX" ref="RIXW"/><property name="ABSLENGTH" ref="ABSW"/><property name="MIEHG" ref="MIEL"/><property name="MIEHG_FORWARD" ref="MIEF"/><property name="MIEHG_BACKWARD" ref="MIEB"/><property name="MIEHG_FORWARD_RATIO" ref="MIER"/></material>
+  <material name="LiqS"><D value="1.0" unit="g/cm3"/><fraction n="1" ref="H"/><property name="RINDEX" ref="RIXW"/></material>
+ </materials>
+ <solids>
+  <box name="sWorld" x="12000" y="12000" z="12000" lunit="mm"/>
+  <box name="sL" x="10000.0" y="10000.0" z="10000.0" lunit="mm"/>
+  <box name="s_px" x="100.0" y="10200.0" z="10200.0" lunit="mm"/>
+  <box name="s_mx" x="100.0" y="10200.0" z="10200.0" lunit="mm"/>
+  <box name="s_py" x="10000.0" y="100.0" z="10200.0" lunit="mm"/>
+  <box name="s_my" x="10000.0" y="100.0" z="10200.0" lunit="mm"/>
+  <box name="s_pz" x="10000.0" y="10000.0" z="100.0" lunit="mm"/>
+  <box name="s_mz" x="10000.0" y="10000.0" z="100.0" lunit="mm"/>
+ </solids>
+ <structure>
+  <volume name="volL"><materialref ref="Liq"/><solidref ref="sL"/></volume>
+  <volume name="volS_px"><materialref ref="LiqS"/><solidref ref="s_px"/></volume>
+  <volume name="volS_mx"><materialref ref="LiqS"/><solidref ref="s_mx"/></volume>
+  <volume name="volS_py"><materialref ref="LiqS"/><solidref ref="s_py"/></volume>
+  <volume name="volS_my"><materialref ref="LiqS"/><solidref ref="s_my"/></volume>
+  <volume name="volS_pz"><materialref ref="LiqS"/><solidref ref="s_pz"/></volume>
+  <volume name="volS_mz"><materialref ref="LiqS"/><solidref ref="s_mz"/></volume>
+  <volume name="volWorld"><materialref ref="Vac"/><solidref ref="sWorld"/>
+   <physvol name="pL"><volumeref ref="volL"/></physvol>
+   <physvol name="pS_px"><volumeref ref="volS_px"/><position name="pS_pxp" x="5050.0" y="0" z="0" unit="mm"/></physvol>
+   <physvol name="pS_mx"><volumeref ref="volS_mx"/><position name="pS_mxp" x="-5050.0" y="0" z="0" unit="mm"/></physvol>
+   <physvol name="pS_py"><volumeref ref="volS_py"/><position name="pS_pyp" x="0" y="5050.0" z="0" unit="mm"/></physvol>
+   <physvol name="pS_my"><volumeref ref="volS_my"/><position name="pS_myp" x="0" y="-5050.0" z="0" unit="mm"/></physvol>
+   <physvol name="pS_pz"><volumeref ref="volS_pz"/><position name="pS_pzp" x="0" y="0" z="5050.0" unit="mm"/></physvol>
+   <physvol name="pS_mz"><volumeref ref="volS_mz"/><position name="pS_mzp" x="0" y="0" z="-5050.0" unit="mm"/></physvol>
+  </volume>
+ </structure>
+ <setup name="Default" version="1.0"><world ref="volWorld"/></setup>
+</gdml>
