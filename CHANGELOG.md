@@ -285,6 +285,12 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   with it: `lumen.run.placeable`, `memory_limit`, `memory_statistics`, `slots_in`, `slot_bytes`, `record_bytes`,
   `PEAK`, `KEY_BYTES`, `MAX_RECORDS` (now `MAX_SLOTS`: 2^30, the largest power of two tallymap's Records take),
   `lumen.readout.fill.halve`, `lumen.readout.detection.free_memory` and `BLOCK_SHARE`.
+- **A CPU run's free memory is the machine's available memory, under a limit's cap only.** Without a cgroup memory
+  limit, the host's free memory was the RAM less the cgroup's usage, which counts page cache and every process of the
+  job: on GitHub's 16 GB runners (the unit tier in four workers, after the installs) that left no room for one
+  deposit record (`RecordsUnknown`). It is now the kernel's `MemAvailable` (page cache counted as available) and, under
+  the nearest cgroup limit (the process's own or an ancestor's, as a Slurm job's), no more than that limit less what
+  the cgroup holds and cannot reclaim (usage less inactive file cache).
 - **Docs: the roulette's default ε is 0.01** (`docs/explanation/known-limits.md` said 0.1; 0.01 since 0.2.0).
 - **Why the photon loop runs tallymap's step schedule, re-measured** on an A100 with tallymap 0.9.0 (the comment cited
   L40S numbers from tallymap 0.6): against the item schedule, forward within 5 %, value and gradient up to 2.18x
