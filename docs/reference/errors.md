@@ -379,7 +379,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `simulate: <n> photons; a run traces at most <MAX_PHOTONS> (2^31 - 1, the range of the photon ids): split the run into calls of at most that many photons, each with its own seed` | `ValueError` | `lumen.api` |
 | `simulate: a <__name__> of one photon per row emits its <rows> rows, each once; samples=<samples> is not its row count (leave samples out)` | `ValueError` | `lumen.api` |
 | `simulate: a diagnostic reads <reads>; its reads are deposit fields of <FIELDS>` | `TypeError` | `lumen.api` |
-| `simulate: a launch of <size> photons appends <appended> deposit records, over the <room> that fit the device beside the readout's cells: give a smaller chunk` | `MemoryError` | `lumen.api` |
+| `simulate: a launch of <size> photons appends <appended> deposit records, over the <room> that fit the device beside the readout's cells: give a smaller chunk (<why>)` | `MemoryError` | `lumen.api` |
 | `simulate: a probe diagnostic runs in one chunk (its cells are indexed by the photon); samples <samples> > chunk <chunk>: pass chunk >= samples` | `ValueError` | `lumen.api` |
 | `simulate: a source row stands for <top> photons; a truth row is one photon: run samples >= the photons emitted (or split the rows)` | `ValueError` | `lumen.api` |
 | `simulate: chunk is a number of photons >= 1, got <chunk>` | `ValueError` | `lumen.api` |
@@ -806,11 +806,11 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: wls_time_profile <profile> is not one of G4OpWLS's <WLS_TIME_PROFILES>` | `OpticsRefused` | `lumen.rules.optics` |
 | `opticalsurface <name>: its reading detects nothing` | `OpticsRefused` | `lumen.rules.optics` |
 | `a launch appended <need> deposit records, over its <slots> slots: give records=<need> (or more), or a chunk below <below>` | `RecordsOverflow` | `lumen.run` |
-| `a launch appends <count> deposit records (int32), over the <room> slots that fit: give fewer rows` | `MemoryError` | `lumen.run` |
+| `a launch appends <count> deposit records (int32), over the <room> slots that fit: give fewer rows (<why>)` | `MemoryError` | `lumen.run` |
 | `backend must be one of <BACKENDS>, got <backend>` | `ValueError` | `lumen.run` |
 | `max_vertices must be >= 1, got <max_vertices>` | `ValueError` | `lumen.run` |
-| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)` | `RecordsUnknown` | `lumen.run` |
-| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk` | `MemoryError` | `lumen.run` |
+| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen.run` |
+| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen.run` |
 | `run: give the rows' analog weights (analog=) exactly when the model carries the analog photon` | `ValueError` | `lumen.run` |
 | `the photon loop closes over <floats> float array(s) <floats>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | `lumen.run` |
 | `the photon loop expects the GPU (<why>) but JAX runs on <default_backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | `lumen.run` |
