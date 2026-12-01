@@ -15,10 +15,10 @@ arrays: give a dict to differentiate).
 
 Every stage acts on each sensor alone, so the stages after the charge (``masses``, ``density`` and the hit and waveform
 readouts built on them) run over blocks of the group's sensors (``rows_map``): as many sensors at once as their working
-memory fits in the device's free memory (the one budget, as the readout's cells are built in blocks,
-``lumen.readout.fill.plan``), each block's rows written into the output in place, so no stage holds the whole group's
-intermediates (Hyper-K's 19,620 sensors x 13,008 time nodes, DUNE FD1's 160,137 nodes). When the whole group fits the
-stage runs on it in one piece, as before.
+memory fits in its share of the device's free memory (the one rule of ``lumen._memory``, as the readout's cells are
+built in blocks, ``lumen.readout.fill.plan``), each block's rows written into the output in place, so no stage holds the
+whole group's intermediates (Hyper-K's 19,620 sensors x 13,008 time nodes, DUNE FD1's 160,137 nodes). When the whole
+group fits the stage runs on it in one piece, as before.
 """
 
 from __future__ import annotations
@@ -33,9 +33,6 @@ from lumen.readout.grid import CELL_BYTES, Histograms
 from lumen.sources._base import bucket
 from lumen.units import S_PER_NS
 
-# a block's working memory is half the device's free memory (after the stage's output): the other half is XLA's own
-# (its temporaries, the FFT plans' work areas, a derivative's tangents)
-BLOCK_SHARE = 2
 FFT_ARRAYS = 8  # float32 arrays of an FFT's length one sensor's convolution holds (padded input, transforms, product)
 
 
@@ -140,28 +137,21 @@ def _einsum_events(h: Histograms, v: dict):
     return jax.vmap(lambda c: _einsum(dataclasses.replace(h, charge=c), v, "s"))(h.charge)
 
 
-def free_memory() -> float:
-    """Return the bytes free on the device JAX computes on: a GPU's limit less what is in use, else the host's."""
-    from lumen import run as runner
-
-    stats = runner.memory_statistics("auto")
-    if stats and "bytes_in_use" in stats:
-        return float(stats["bytes_limit"] - stats["bytes_in_use"])
-    return runner.memory_limit("auto")
-
-
 def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
     """Return ``f(0, n)``: the arrays (each of leading axis n, one row per sensor or hit) of n independent rows,
     computed over blocks of rows. ``f(start, size)`` returns the rows [start, start + size) (``start`` an int when
     the whole fits, else traced); ``row_bytes``: a row's working memory, ``out_row_bytes``: its output's.
 
-    A block is as many rows as fit in the free memory (``free_memory``) left by the output, over ``BLOCK_SHARE``; all
-    of them fit: one call ``f(0, n)``. Otherwise equal blocks run in turn (``lax.scan``, the last one ending at row n),
-    each written into the output in place (``dynamic_update_slice``) and rematerialised in reverse mode
-    (``jax.checkpoint``), so neither a value nor a derivative holds more than one block's intermediates.
+    A block is as many rows as fit in their share (``lumen._memory.share``) of the device's free bytes
+    (``lumen._memory.free``) beside the output; all of them fit: one call ``f(0, n)``. Otherwise a power of two of equal
+    blocks (so one block size serves free bytes within a factor of two: no new compile) run in turn (``lax.scan``, the
+    last one ending at row n), each written into the output in place (``dynamic_update_slice``) and rematerialised in
+    reverse mode (``jax.checkpoint``), so neither a value nor a derivative holds more than one block's intermediates.
     MemoryError when one row does not fit.
     """  # noqa: D205
-    budget = (free_memory() - n * out_row_bytes) / BLOCK_SHARE
+    from lumen import _memory
+
+    budget = _memory.share(_memory.free("auto"), n * out_row_bytes)
     b = int(budget // max(row_bytes, 1.0))
     if b >= n:
         return f(0, n)
@@ -169,7 +159,7 @@ def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
         raise MemoryError(f"the readout of one sensor needs {row_bytes / 1e9:.2f} GB, over the {budget / 1e9:.2f} GB "
                           "free for it: shorten the readout gates, widen the time spreads' declared lower ranges "
                           "(coarser nodes)")  # fmt: skip
-    nb = -(-n // b)
+    nb = min(1 << (-(-n // b) - 1).bit_length(), n)  # a power of two of blocks: one size for free bytes within 2x
     b = -(-n // nb)  # equal blocks
     starts = jnp.minimum(jnp.arange(nb, dtype=jnp.int32) * b, n - b)
     block = jax.checkpoint(lambda s: f(s, b))

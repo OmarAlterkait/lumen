@@ -173,10 +173,10 @@ def hits_nll(eh, data); def waveform_nll(w, data)
 - Photons run in chunks with `first_id` offsets, photon i under `fold_in(key(seed), i)`, so every photon is the same
   whatever the chunk size. Within a launch the GPU's exact sums are order-independent; the chunks' results are added
   in float32 (`api._ADD`), so a run of several chunks differs from one launch by that rounding (up to about 3e-7 of a
-  cell). The chunk is a memory lever: by default at most 2^20 (`api.CHUNK`), halved until the rows fit half the
-  memory the readout's cells leave; a launch whose count pass reports more records than fit beside the readout's
-  smallest block (`api._record_room`) is refused before its fill (`run.records_limit`, through tallymap's count hook)
-  and, with the default chunk, run again at the size that fits; a given chunk is refused (MemoryError).
+  cell). The chunk is a memory lever: by default at most 2^20 (`api.CHUNK`), halved until the rows fit their
+  share of the memory beside the readout's cells (`lumen._memory`); a launch whose count is past the slots that fit
+  beside the readout's smallest block (`api._record_room`) is poisoned and, with the default chunk, run again at the
+  size that fits; a given chunk is refused (MemoryError).
 - **Errors from per-photon moments.** Beside each charge cell and each sensor's arrival the readout builds sum_i
   x_i^2, x_i photon i's adds to the cell summed over its records before the square (`Readout.moments`; in
   `run.rebuild` the record that first adds to a (photon, cell) sums the photon's later adds from its neighbouring
@@ -191,16 +191,17 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   read (`run.record_fields`). No histogram, grid or axis lives in the loop; its sums are the health. Every binned
   output (charge, time, overflow, arrivals, a records diagnostic) is built from the records by `run.rebuild`, one
   tallymap item per record into exact sums, per block of sensors (`readout.fill.plan`); each add is formed as the
-  loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Before launch
-  (`api._memory`) the device's memory (`run.memory_limit`) pays the rows in flight and the readout's float32 cells
-  (and a derivative's tangents) first. The records' slots are the launch's own count, from tallymap's count pass,
-  rounded up to a power of two (`run.capacity` None; the same on a GPU and on the host), so their memory follows the
-  light and the fill compiles once per power of two. Under an outer jax.jit or jax.vmap the count cannot reach the
-  host before the shapes are fixed, so the caller gives the number there (`simulate(records=)`, bounded by
-  `health.records` of the run with values; its power of two), and a traced launch without it is refused
-  (`run.RecordsUnknown`), never launched at a guess. A launch past given slots is poisoned and counted in
-  `health.records_dropped`. The readout's exact cells (tallymap's bytes of them, `tm.call_memory` / `tm.max_cells`) take what is left, and no more
-  than the device's free memory after the launch, in as many blocks of sensors as they need (`api._block_budget`).
+  loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Memory has one plan
+  (`lumen._memory`): every launch takes at most half of the device's free bytes beside the arrays the run keeps (the
+  readout's float32 cells, a launch's records), each part sized from the bytes it states (tallymap's for its launches:
+  `tm.max_cells` of a Records output, `tm.call_memory` of the readout's exact cells). Before launch (`api._free`) the
+  free bytes pay the readout's float32 cells (and a derivative's tangents) until they are made. A launch with values
+  starts at one slot per row, then at the counts' power of two (`run.capacity`), so the records' memory follows the
+  light; a launch past its slots is poisoned and run again at the count's power of two. Under an outer jax.jit or
+  jax.vmap the count cannot reach the host before the shapes are fixed: the slots are the most the launch's share
+  holds (or `simulate(records=)`'s power of two), and a launch past them is refused when it runs (`run.guard`). The
+  readout's exact cells take their share of what the launch's records leave, in as many blocks of sensors as they
+  need (`api._block_budget`, `readout.fill.plan`).
 - `max_vertices` (2^22) is a guard against a photon that cannot end, not a physics cut; it exists only on `run`, and
   a photon it stops is reported (`truncated`), never dropped.
 

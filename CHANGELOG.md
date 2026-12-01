@@ -238,15 +238,25 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   unchanged. Nothing to do; a key you could not set before, set now.
 - **`Detector.save_calibration` takes params with a source function's keys** (`FunctionSource.parameters`): it raised
   `UnknownParamKey`; it now writes the detector's keys and leaves the source's out.
-- **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
-  device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
-  still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100
-  at `XLA_PYTHON_CLIENT_MEM_FRACTION=0.8`, raised RESOURCE_EXHAUSTED on its second source: a 25.31 GB scratch, 28.48 GB
-  free, the largest piece 25.22 GB. Before each block the run now asks the device for one buffer of the block's bytes
-  (`lumen.run.placeable`, freed at once); a block it cannot give runs as two halves (`lumen.readout.fill.halve`), down
-  to one sensor apart from the arrivals, and later runs of the detector plan their blocks within the larger half (a
-  refusal takes 10 s on an A100, the allocator's retries). Results are unchanged bit for bit: every sensor's cells are
-  the same adds into the same exact sums, whatever its block.
+- **One memory plan for a run (`lumen._memory`).** Every launch of a run is sized by one rule, from the bytes free on
+  the device (a GPU's limit less what JAX holds, else the host's available memory) and the bytes each part states: a
+  launch takes at most half of what is free beside the arrays the run keeps (its float32 cells, a launch's records).
+  The arrays kept between launches split the free bytes, and XLA asks for a launch's buffers as one piece: Hyper-K's
+  outer detector charge check on an A100 at `XLA_PYTHON_CLIENT_MEM_FRACTION=0.8` asked for 25.31 GB with 28.48 GB
+  free, the largest piece 25.22 GB. The readout's blocks of sensors are planned within half of what the launch's
+  records leave, so no block is tried and refused (a refusal took 10 s on an A100) and nothing is remembered between
+  runs. A readout runs in a power of two of blocks, each 1/n of its cells, so the plan and the launches it compiles
+  change only when the free memory changes by a factor of two (a plan that followed the free bytes compiled new
+  launches at every call). The deposit records' slots come from tallymap's statement of a Records launch's memory (`tm.max_cells`, with
+  `batch=` for the members of a `jax.vmap`), not from lumen's copy of tallymap's layout (a 2.4x factor measured on an
+  older tallymap, a key size, an integer-copy count). Under `jax.jit` or `jax.vmap` a run without `records=` takes half
+  the free memory for its records, not nearly all of it. The readout stages' blocks of sensors (`rows_map`) follow
+  the same rule. The readout's float32 cells are counted once (they were counted twice, "for a copy XLA makes"): the
+  run checks once that the free memory holds them twice, for the histograms built from them at its end. Results are
+  unchanged bit for bit (every sensor's cells are the same adds into the same exact sums, whatever its block). Removed
+  with it: `lumen.run.placeable`, `memory_limit`, `memory_statistics`, `slots_in`, `slot_bytes`, `record_bytes`,
+  `PEAK`, `KEY_BYTES`, `MAX_RECORDS` (now `MAX_SLOTS`: 2^30, the largest power of two tallymap's Records take),
+  `lumen.readout.fill.halve`, `lumen.readout.detection.free_memory` and `BLOCK_SHARE`.
 - **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
   placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
   mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that
