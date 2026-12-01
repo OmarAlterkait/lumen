@@ -50,6 +50,14 @@ Any set of chunks is an unbiased sample of every source, with its photons launch
 from some of them is usable: its `MANIFEST.json` says `complete: false` and lists the chunks, and the checks run on the
 statistics it has. A later build adds the missing chunks; a complete reference is read-only.
 
+## Events recipes
+
+A recipe that names an `events` table (rows `{name, particle, mev, vertex_m, direction, seed}`, as
+`python tools/g4ref/events.py table` writes them) instead of `sources` builds Geant4 events for the events check:
+chunk k runs row k as one g4ref `--gun` event with the recipe's flags (`--cherenkov --scintillation`, ...) and
+extracts it (`lumen.compare.event.extract`). Its reference holds the table, `<row name>.npz` per event run and
+`MANIFEST.json`; a partial one gives the check the events it has.
+
 ## How long
 
 Measured on AMD EPYC 7713 cores, 32 per reference: all 42 references (lumen's 18 overlap toys, lumen-wc's 16,

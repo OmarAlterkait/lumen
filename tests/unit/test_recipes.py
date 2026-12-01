@@ -7,7 +7,7 @@ import sys
 import numpy as np
 import pytest
 
-from lumen.compare import recipes, references
+from lumen.compare import event, recipes, references
 
 TOOL = """
 import numpy as np
@@ -29,6 +29,19 @@ def run_chunk(r, inputs, k, n, out):
     rows = ["sensor,path,lv,cx_mm,cy_mm,cz_mm", "1,w/b,volB,1,0,0", "0,w/a,volA,0,0,0", ""]
     (out / f"chunk{k}_sensors.csv").write_text("\\n".join(rows))
     np.save(out / f"chunk{k}_hits.npy", h)
+STEP = [(c, "<f4") for c in ("q", "x0", "y0", "z0", "x1", "y1", "z1", "t0", "t1", "b0", "b1", "edep", "len")]
+def run_event(r, inputs, row, out):
+    st = np.zeros(2, STEP + [("evt", "<i4"), ("pdg", "<i4"), ("nc", "<i4"), ("ns", "<i4"), ("mat", "<i4")])
+    st["x0"], st["x1"], st["edep"], st["ns"] = 1000 * row["vertex_m"][0], 1000 * row["vertex_m"][0] + 1, 1.0, 10
+    h = np.zeros(row["seed"] % 5, [("evt", "<i4"), ("sensor", "<i4"), ("t", "<f4"), ("E", "<f4"), ("origin", "<i4")])
+    np.save(f"{out}_steps.npy", st)
+    np.save(f"{out}_hits.npy", h)
+    with open(f"{out}_sensors.csv", "w") as f:
+        f.write("sensor,path,lv,cx_mm,cy_mm,cz_mm\\n0,w/a,volA,0,0,0\\n")
+    with open(f"{out}_materials.csv", "w") as f:
+        f.write("index,name\\n0,LAr\\n")
+    with open(f"{out}_summary.txt", "w") as f:
+        f.write(f"seed {row['seed']}\\ngdml {inputs['geometry.gdml']}\\n")
 """
 
 
@@ -40,10 +53,15 @@ def manifest(tmp_path, monkeypatch):
     (pkg / "tool.py").write_text(TOOL)
     (pkg / "toy.cfg").write_text("# x y z N E\n0 0 0 150000 3.0\n10 0 0 50000 2.5\n")
     (pkg / "toy.gdml").write_text("<gdml/>\n")
+    rows = [dict(name=f"toy_mu_{i}", particle="mu-", mev=800.0, vertex_m=[0.1 * i, 0, 0], direction=[0, 0, 1],
+                 seed=11 + i) for i in range(3)]  # fmt: skip
+    (pkg / "events.json").write_text(json.dumps({"rows": rows}))
     m = dict(schema=references.SCHEMA, store=str(tmp_path / "store"), checks={}, products={},
              recipe_defaults={"seed": 7, "toy": {"flags": ["--a"]}},
              recipes={"toy-ref": {"tool": "toy", "gdml": "toy.gdml", "geometry": "original",
-                                  "sources": "toy.cfg"}})  # fmt: skip
+                                  "sources": "toy.cfg"},
+                      "toy-events": {"tool": "toy", "gdml": "toy.gdml", "geometry": "original",
+                                     "events": "events.json"}})  # fmt: skip
     (pkg / "references.json").write_text(json.dumps(m))
     chain = tmp_path / "toolchain.json"
     chain.write_text(json.dumps({"geant4": {"version": "10.7.4"}, "wcsim": {"patches": {"a.patch": "1"}}}))
@@ -100,3 +118,32 @@ def test_a_build_outside_lumen_sim_is_refused_and_a_check_there_finds_the_refere
     with pytest.raises(recipes.RecipeError, match="lumen-sim"):
         recipes.key("toy-ref", extra)
     assert references.product("toy-ref", {}, extra) == out  # found by its recipe, inputs and tool
+
+
+def test_an_events_recipe_runs_a_row_per_chunk_and_its_partial_reference_holds_the_events_run(manifest):
+    extra, _ = manifest
+    d = recipes.prepare("toy-events", extra)
+    assert recipes.chunks_of(d) == 3 and not (d / "sources.cfg").exists()
+    out = recipes.build("toy-events", extra, chunks=range(1, 2), log=lambda s: None)
+    m = json.loads((out / "MANIFEST.json").read_text())
+    assert (m["complete"], m["chunks"]["list"], m["events"]) == (False, "1", 1)
+    assert sorted(p.name for p in out.glob("*.npz")) == ["toy_mu_1.npz"]
+    assert references.product("toy-events", {}, extra) == out  # usable with the events it has
+    out = recipes.build("toy-events", extra, log=lambda s: None)
+    m = json.loads((out / "MANIFEST.json").read_text())
+    assert m["complete"] and m["hits"] == sum((11 + i) % 5 for i in range(3)) and m["events"] == 3
+    ev = event.read(out / "toy_mu_2.npz")
+    assert ev.meta["case"] == "toy_mu_2" and ev.meta["position_mm"] == "200.0,0.0,0.0" and ev.meta["seed"] == "13"
+    assert ev.steps["start"][0][0] == pytest.approx(0.2) and ev.materials == ("LAr",)
+    assert json.loads((out / "events.json").read_text()) == json.loads((d / "events.json").read_text())
+    assert recipes.status("toy-events", extra) == "built"
+
+
+def test_an_edited_events_table_writes_the_inputs_again_and_makes_a_new_key(manifest):
+    extra, _ = manifest
+    d = recipes.prepare("toy-events", extra)
+    k = recipes.key("toy-events", extra)
+    table = recipes.table(d)
+    (d.parents[3] / "pkgs" / "toyrefs" / "events.json").write_text(json.dumps({"rows": table[:2]}))
+    d = recipes.prepare("toy-events", extra)
+    assert recipes.chunks_of(d) == 2 and recipes.key("toy-events", extra) != k

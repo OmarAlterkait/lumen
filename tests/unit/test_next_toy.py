@@ -12,7 +12,9 @@ Its four cases switch on one kind of surface each, and every one of them is a fe
 - ``wls``: ``all`` with the coatings shifting the light (as NEXT's TPB does) and 1 um thick, and sensors blind to the
   unshifted light: only a navigator that resolves the coating sees anything, so this is the float32 limit end to end.
 
-Each case's detected fractions per group are compared with g4ref's on the same GDML (``tests/data/next_toy``
+Each case's detected fractions per group, and on ``wls`` the arrival times per group (the charge check's two time
+tests: the mean, and the distribution by Kolmogorov-Smirnov; TPB's 2 ns delay under the delta profile on both sides),
+are compared with g4ref's on the same GDML (``tests/data/next_toy``
 ``geant4.json``, Geant4 11.3.0; the toy reads no property whose Geant4 10.7.4 path differs, so one release stands for
 both). Every case is checked in float64, the two that do not touch the coatings in float32 as well, the end-to-end
 counts of ``all`` at both precisions (its 3 um coating is 1.9 float32 bands where it sits, so float32 still tracks
@@ -52,26 +54,42 @@ def _detector(tmp, case, precision="float32"):
 PV_OF = {"pmt": "pmt_cath", "sipm": "sipm_sense"}  # the group's sensors: the physvol in their placed-volume path
 
 
-def _fractions(det, seed=11):
-    """Return {group: (fraction detected, its error)} of the toy's two point sources, each of one photon."""
+def _fractions(det, seed=11, nodes=None):
+    """Return {group: (fraction detected, its error)} of the toy's two point sources, each of one photon; with
+    ``nodes`` (count, ns apart) also {group: the arrival times' moments and node histogram} (``photons.Detected``, the
+    charge check's readout)."""
     import lumen
     from lumen import units
+    from lumen.compare import photons
     from lumen.sources import Point
 
     pvs = det.sensor_table().name
     rows = {g: [i for i, pv in enumerate(pvs) if PV_OF[g] in pv] for g in GROUPS}
     assert all(rows[g] for g in GROUPS), (rows, pvs)
+    group = np.full(len(pvs), -1)
+    for k, g in enumerate(GROUPS):
+        group[rows[g]] = k
+    assert np.all(group >= 0), pvs
+    times = nodes is not None
+    diag = photons.Detected(len(pvs), (-np.inf, np.inf), tuple(int(k) for k in group), *nodes) if times else None
     tot = {g: (0.0, 0.0) for g in GROUPS}
+    mom = {g: dict.fromkeys(("q", "tw", "var_q", "var_tw", "cov", "q2", "h"), 0.0) for g in GROUPS}
     for pos in SOURCES:
         light = lumen.simulate(det, Point(pos, n_photons=1.0, lam=units.wavelength_of(ENERGY_EV)),
-                               samples=SAMPLES, seed=seed)  # fmt: skip
+                               samples=SAMPLES, seed=seed, diagnostics=(diag,) if times else ())  # fmt: skip
         a = np.asarray(light.arrivals, np.float64)
         e = np.asarray(light.arrivals_error, np.float64)
-        for g in GROUPS:
+        d = photons.detected(light, diag) if times else None
+        for k, g in enumerate(GROUPS):
             f, err = tot[g]
             tot[g] = (f + a[rows[g]].sum() / len(SOURCES),
                       math.hypot(err, np.sqrt((e[rows[g]] ** 2).sum()) / len(SOURCES)))  # fmt: skip
-    return tot
+            if times:  # the sources' runs are independent and a photon ends in one sensor: the moments add
+                for key, cell in (("q", "Q"), ("tw", "Tw"), ("var_q", "Q_var"), ("var_tw", "Tw_var"), ("cov", "cov"),
+                                  ("q2", "Q2")):  # fmt: skip
+                    mom[g][key] += float(d[cell][rows[g], 0].sum())
+                mom[g]["h"] = mom[g]["h"] + d["H"][k, 0]
+    return (tot, mom) if times else tot
 
 
 def _agree(case, got, which=GROUPS):
@@ -89,6 +107,49 @@ def _agree(case, got, which=GROUPS):
     assert not bad, f"{case}: " + "; ".join(bad)
 
 
+def _times_agree(case, mom):
+    """Check each group's arrival times against Geant4's hits by the charge check's two time tests: the mean time
+    (``stats.mean_time_test``, lumen's error from its photons' moments) and the distribution on the reference's nodes
+    (``stats.times``, Kolmogorov-Smirnov with lumen's effective photons), each at the suites' level over the groups
+    (``stats.z_limit``)."""
+    from scipy.stats import norm
+
+    from lumen.tools import stats
+
+    ref = GEANT4[case]
+    level = 2.0 * float(norm.sf(stats.z_limit(len(GROUPS))))
+    bad, out = [], {}
+    for g in GROUPS:
+        m = mom[g]
+        # mean_time_test reads the hits' count, mean and variance: a sample of the reference's exactly
+        n, sd = ref[f"{g}_counts"], ref[f"{g}_t_sd"]
+        t_ref = np.full(n, ref[f"{g}_t_mean"])
+        t_ref[:2] += np.array([1.0, -1.0]) * sd * math.sqrt((n - 1) / 2.0)
+        mt = stats.mean_time_test(m["q"], m["tw"], m["var_q"], m["var_tw"], m["cov"], t_ref, level)
+        n_eff = float(stats.effective_count(m["q"], m["q2"]))
+        tm = stats.times(np.asarray(m["h"]), np.asarray(ref[f"{g}_t_hist"]), ref["t_dt"], n_eff, level)
+        out[g] = (mt, tm)
+        print(
+            f"{case} {g}: mean t lumen {mt['t_lumen']:.4f}, Geant4 {mt['t_ref']:.4f} +- {mt['dt_err']:.4f} ns "
+            f"(z {mt['z']:.2f}); KS d {tm['ks_d']:.4g}, p {tm['ks_p']:.3g} (n_lumen {n_eff:.0f}), level {level:.3g}"
+        )
+        if mt["passed"] is not True or tm["ks_passed"] is not True:
+            bad.append(f"{g}: mean t lumen {mt['t_lumen']:.4f}, Geant4 {mt['t_ref']:.4f} ns (z {mt['z']:.2f}); "
+                       f"KS d {tm['ks_d']:.4g} p {tm['ks_p']:.3g} at level {level:.3g}")  # fmt: skip
+    assert not bad, f"{case} times: " + "; ".join(bad)
+    return out
+
+
+def _check(case, det):
+    """Check a case's counts against Geant4's, and on ``wls`` (its reference has the hits' times) its arrival times."""
+    if "t_dt" not in GEANT4[case]:
+        _agree(case, _fractions(det))
+        return
+    got, mom = _fractions(det, nodes=(GEANT4[case]["t_nodes"], GEANT4[case]["t_dt"]))
+    _agree(case, got)
+    _times_agree(case, mom)
+
+
 needs_reference = pytest.mark.skipif(not GEANT4, reason="no Geant4 reference for the NEXT toy yet")
 
 
@@ -97,7 +158,7 @@ needs_reference = pytest.mark.skipif(not GEANT4, reason="no Geant4 reference for
 @pytest.mark.parametrize("case", ["plain", "sigma1"])
 def test_the_skin_sensors_and_a_sigma_alpha_of_one_match_geant4_in_float32(tmp_path, case):
     """The cases that do not need the coatings: float32 tracks them as Geant4 does."""
-    _agree(case, _fractions(_detector(tmp_path, case)))
+    _check(case, _detector(tmp_path, case))
 
 
 @pytest.mark.slow
@@ -106,7 +167,7 @@ def test_the_skin_sensors_and_a_sigma_alpha_of_one_match_geant4_in_float32(tmp_p
 def test_every_case_matches_geant4_in_float64(tmp_path, case):
     """Every feature together, in float64: the glisur borders across the coatings' coincident faces too."""
     with enable_x64():
-        _agree(case, _fractions(_detector(tmp_path, case, "float64")))
+        _check(case, _detector(tmp_path, case, "float64"))
 
 
 @pytest.mark.slow

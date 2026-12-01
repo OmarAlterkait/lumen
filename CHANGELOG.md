@@ -302,6 +302,13 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Added
 
+- **The NEXT toy's wavelength-shifting case compares arrival times.** Its Geant4 reference (`tests/data/next_toy`,
+  `tools/g4ref/next_toy.py reduce`, counts unchanged bit for bit) records each sensor group's mean time and time
+  histogram; the test gates both with the charge check's two time tests (`stats.mean_time_test`, `stats.times`).
+  `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). At 2^21
+  photons per source lumen's PMT light arrives 0.08 to 0.09 ns (0.8 %) earlier than Geant4's in the middle of the
+  distribution, the earliest light agreeing; the cause is not found (the test, at 2^18 photons, passes at z -2.7).
+
 - **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
   A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
   GDML or its overlap-free export, the source config, one seed per manifest. `reference build NAME` (in the lumen-sim
@@ -312,6 +319,20 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   never the image digest). All 42 references of lumen, lumen-wc and lumen-tpc took 49.1 CPU-hours on AMD EPYC 7713
   cores. A g4ref chunk is the same bit for bit when rerun, on another CPU model (EPYC 7713 and 7542), and however the
   run is cut into chunks (1, 2 or 7). docs/howto/references.md.
+
+- **Geant4 events as a gated check: `python -m lumen.compare events NAME`, and events recipes.** A recipe may name an
+  `events` table (rows of particle, energy, vertex, direction and seed; `tools/g4ref/events.py table` writes one) in
+  place of `sources`: `reference build` runs each row as one g4ref particle-gun event with the recipe's flags and
+  extracts it (`lumen.compare.event.extract`), one chunk per row, keyed and stored as the photon references (a partial
+  one is usable). A manifest's `checks.events` entries name the detector, the events recipe, the `lights` and lumen's
+  `samples`; per light the check gates lumen / Geant4 pooled over the events, and per event the count, the mean arrival
+  time and the arrival-time distribution, each family at ALPHA over its tests (events x lights), by the rule
+  `references.gated` applies (g4ref on the export gates). docs/explanation/validation.md. `tools/g4ref/events.py run`
+  is gone: the recipe runs the events. SBND, 100 muons of 800 MeV and 100 electrons of 30 MeV on its export (the
+  detector file's LAr scintillation and Cherenkov light): lumen / Geant4 0.99996 +- 0.00047 in scintillation (late
+  fraction beyond 100 ns 0.7367 against 0.7368) and 0.99993 +- 0.00089 in Cherenkov light, every per-event test passing
+  (NVIDIA H200). A recipe's prepared inputs are written again when a file it names changes (its stamp held the names,
+  not the contents: an edited source config or events table was run as it was before).
 
 - **Validation of polarisation end to end, Mie scattering at detector scale and the CPU target's reverse mode.** A pile
   of glass plates at Brewster's angle against the exact transmission with the polarisation carried through ten faces

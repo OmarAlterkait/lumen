@@ -510,6 +510,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<name>: no chunk run yet (<work>)` | `RecipeError` | `lumen.compare.recipes` |
 | `<path>: no <missing> in the tool chain (it has <chain>)` | `RecipeError` | `lumen.compare.recipes` |
 | `<r> provides no reference tool <r> (its REFERENCE_TOOLS: <tools>)` | `RecipeError` | `lumen.compare.recipes` |
+| `<r> runs no events (no run_event): an events recipe needs a tool that does` | `RecipeError` | `lumen.compare.recipes` |
 | <r>'s reference tool <r> declares no ''uses'' (the tool chain parts its runs depend on) | `RecipeError` | `lumen.compare.recipes` |
 | `a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json` | `RecipeError` | `lumen.compare.recipes` |
 | `no recipe <name>; the manifests list <table>` | `RecipeError` | `lumen.compare.recipes` |
