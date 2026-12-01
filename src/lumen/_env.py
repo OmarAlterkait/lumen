@@ -61,7 +61,7 @@ def container() -> str | None:
     return os.environ.get("APPTAINER_CONTAINER") or os.environ.get("SINGULARITY_CONTAINER") or None
 
 
-def tool_environment(**extra) -> dict:
+def tool_environment(**extra: str) -> dict[str, str]:
     """Return this process's environment with ``extra`` added: a reference tool's run's (``lumen.compare.recipes``)."""
     return dict(os.environ, **extra)
 
@@ -163,12 +163,14 @@ def gate_parent() -> bool:
     return GATE_PLATFORMS in os.environ
 
 
-def gate_parent_environment() -> dict:
+def gate_parent_environment() -> dict[str, str]:
     """Return the environment the gate's coordinator re-executes in: JAX on the CPU, the caller's platforms kept."""
     return dict(os.environ, JAX_PLATFORMS="cpu", **{GATE_PLATFORMS: os.environ.get("JAX_PLATFORMS", "")})
 
 
-def child_environment(path=None, caches=(), cache=None) -> dict:
+def child_environment(
+    path: list[str] | None = None, caches: tuple[str, ...] = (), cache: str | Path | None = None
+) -> dict[str, str]:
     """Return the environment of a gate side: the caller's JAX platforms back (``gate_parent_environment``); with
     ``path`` (the base side) one that imports only its own packages: no PYTHONPATH, PYTHONHOME, VIRTUAL_ENV or user
     site from here, ``path`` as its PYTHONPATH, each of ``caches`` under ``cache`` (its own)."""  # noqa: D205, D209

@@ -76,7 +76,7 @@ class YAMLError(ValueError):
     """A YAML detector that cannot be read: its syntax, an unknown or missing field, a bad value, a broken rule."""
 
 
-class _Loader(getattr(pyyaml, "CSafeLoader", pyyaml.SafeLoader)):
+class _Loader(getattr(pyyaml, "CSafeLoader", pyyaml.SafeLoader)):  # type: ignore[misc]  # (libyaml's when present)
     """PyYAML's safe loader, refusing a mapping that gives one key twice (PyYAML keeps the last one silently)."""
 
     file_name = ""  # for the error
