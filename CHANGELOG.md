@@ -305,9 +305,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 - **The NEXT toy's wavelength-shifting case compares arrival times.** Its Geant4 reference (`tests/data/next_toy`,
   `tools/g4ref/next_toy.py reduce`, counts unchanged bit for bit) records each sensor group's mean time and time
   histogram; the test gates both with the charge check's two time tests (`stats.mean_time_test`, `stats.times`).
-  `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). At 2^21
-  photons per source lumen's PMT light arrives 0.08 to 0.09 ns (0.8 %) earlier than Geant4's in the middle of the
-  distribution, the earliest light agreeing; the cause is not found (the test, at 2^18 photons, passes at z -2.7).
+  `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). The case
+  is float64 by the rule above (its 1 um coating), and is gated so. At 2^21 photons per source (three seeds, A100)
+  lumen's PMT light arrives earlier than Geant4's: the mean by 0.065 to 0.088 ns (0.7 to 0.9 %, z -2.8 to -3.8), the
+  median by 0.11 to 0.19 ns (1.3 to 2.2 %, 3.0 to 5.0 sigma); the SiPMs' within their errors (mean z -0.2 to -1.5).
+  The cause is not found.
 
 - **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
   A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
