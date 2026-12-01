@@ -4,7 +4,7 @@ Two container images, defined in `tools/images/`:
 
 | image | holds | for |
 |---|---|---|
-| `lumen` (`lumen.def`) | Ubuntu 22.04, Python 3.10, JAX 0.6.2 with its CUDA 12 plugin, tallymap v0.9.0, g++ (tallymap compiles its kernels' shims), the test, notebook and lint packages | running lumen, its unit tests, the MC gate, the docs' notebooks |
+| `lumen` (`lumen.def`) | Ubuntu 22.04, Python 3.10, JAX 0.6.2 with its CUDA 12 plugin, tallymap v0.9.1, g++ (tallymap compiles its kernels' shims), the test, notebook and lint packages | running lumen, its unit tests, the MC gate, the docs' notebooks |
 | `lumen-sim` (`lumen-sim.def`, on `lumen`) | Geant4 10.7.4 (sequential, GDML, every dataset), ROOT 6.26/16, WCSim e2dc7a48 with two patches (`tools/images/wcsim/`), the compilers | building the Geant4 and WCSim references the checks compare against ([references.md](references.md)) |
 
 lumen itself is not inside either image: put a checkout's `src` on `PYTHONPATH` (or `pip install -e .` into a

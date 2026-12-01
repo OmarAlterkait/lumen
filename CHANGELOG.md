@@ -500,7 +500,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Pinned
 
-- tallymap v0.9.0 (was v0.8.2).
+- tallymap v0.9.1 (0.2.1 pinned v0.8.1). 0.9.1's `tm.max_cells(batch=)` states the records' memory under
+  `jax.vmap` (the one memory plan, above), so lumen needs it.
 
 ## 0.2.1 (2026-11-23)
 
