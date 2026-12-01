@@ -15,9 +15,10 @@ now, and what to do.
   `tools/images/wcsim/wcsim_photon_velocity.patch`; without it WCSim's times on Hyper-K's OD sources were 22 % short):
   its hit totals agree within 0.1 %, and lumen's mean times against it are as they were on 10.3.3 (Hyper-K OD -0.5 to
   0.0 ns, within errors of 0.2 to 0.9 ns; WCTE 0.00 to +0.03 ns). WCSim's median times stay 0.2 % short of g4ref's on
-  WCTE (0.9977 to 0.9984), as on 10.3.3: not the photon speed. WCSim's entries are reported cross-checks; g4ref's
-  gate. The overlap toys now run on each toy's overlap-free export, as the 0.2.0 product's runs did (its archive held
-  the toys' original GDMLs).
+  WCTE (0.9977 to 0.9984): WCSim times a hit where the photon enters the PMT glass, g4ref and lumen where it reaches
+  the photocathode, 10 to 24 ps later on WCTE's 2 mm glass (lumen-wc refs/README.md). WCSim's entries are reported
+  cross-checks; g4ref's gate. The overlap toys now run on each toy's overlap-free export, as the 0.2.0 product's runs
+  did (its archive held the toys' original GDMLs).
 - **float32 crosses a layer more than one band thick.** A face more than one band from the photon is now met at its own
   distance; it was taken for the face the photon sat on up to the on-face tolerance (4 bands), so a coating up to
   4 float32 bands thick entered through its neighbour's face (a TPB coating on teflon, entered from the gas) was
