@@ -352,8 +352,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   define them, in place of the Apptainer definitions `lumen.def` and `lumen-sim.def`, which are gone. Every input is
   pinned: the base image by digest, Ubuntu's packages by an archive snapshot, every Python package by version,
   tallymap and WCSim by commit, Geant4's and ROOT's tarballs by sha256. `.github/workflows/images.yml` builds
-  and pushes both for every pushed commit, lumen-sim on that commit's lumen by digest, adds the version tag on a
-  release tag (no `latest`; a published tag is never moved) and lists the digests in the run's summary. `/licenses` in each image holds the licenses of what it carries.
+  and pushes both for every pushed commit, lumen-sim on that commit's lumen by digest, builds a release tag as its
+  version (no `latest`; a published tag is never moved) and lists the digests in the run's summary. The OCI labels
+  `org.opencontainers.image.version` (the tag), `.revision` (the commit), `.source` and `.licenses` are set by the
+  image, not inherited from Ubuntu's. `/licenses` in each image holds the licenses of what it carries.
   Apptainer users: `apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.2`. A reference's key hashes the
   tool chain the image records, not the image, so the pulled image, its SIF and a local build give the same keys.
   ANNIE's WCSim and LArSoft environments stay recipes only, never published. docs/howto/images.md.

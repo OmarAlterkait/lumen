@@ -50,8 +50,14 @@ RUN grep -o 'G4[A-Z]*DATA=.*' /opt/lumen-sim/env.sh | while IFS== read -r k v; d
       [ "${!k:-}" = "$v" ] || { echo "ENV $k is '${!k:-}'; Geant4 installed $v" >&2; exit 1; }; done \
  && geant4-config --version && root-config --version && test -x /opt/wcsim/bin/WCSim
 
+# as in the lumen image: every org.opencontainers.image label set here, over the ones lumen-sim inherits
+ARG IMAGE_VERSION=unversioned
+ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title=lumen-sim \
       org.opencontainers.image.description="lumen + Geant4 10.7.4, ROOT 6.26/16, WCSim e2dc7a48" \
+      org.opencontainers.image.version=${IMAGE_VERSION} \
+      org.opencontainers.image.revision=${IMAGE_REVISION} \
+      org.opencontainers.image.source=https://github.com/OmarAlterkait/lumen \
       org.opencontainers.image.licenses="Apache-2.0 AND LicenseRef-Geant4 AND LGPL-2.1-or-later AND MIT" \
       org.lumen.image=lumen-sim org.lumen.geant4=10.7.4 org.lumen.root=6.26.16 \
       org.lumen.wcsim=e2dc7a48b1f83c74a541123542606a90d7b67a6f

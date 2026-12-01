@@ -30,8 +30,14 @@ COPY tools/images/licenses/README.md /licenses/README.md
 RUN mkdir /licenses/tallymap && cp /opt/lumen/lib/python3.10/site-packages/tallymap-*.dist-info/licenses/* /licenses/tallymap/
 
 ENV PATH=/opt/lumen/bin:$PATH
+# the image's version (X.Y.Z for a release, sha-<12 hex> otherwise) and commit, passed by .github/workflows/images.yml;
+# declared last so they change no layer. Every org.opencontainers.image label is set here, over the base image's.
+ARG IMAGE_VERSION=unversioned
+ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title=lumen \
       org.opencontainers.image.description="lumen's runtime: JAX 0.6.2 (CUDA 12), tallymap v0.9.1, g++" \
+      org.opencontainers.image.version=${IMAGE_VERSION} \
+      org.opencontainers.image.revision=${IMAGE_REVISION} \
       org.opencontainers.image.source=https://github.com/OmarAlterkait/lumen \
       org.opencontainers.image.licenses=Apache-2.0 \
       org.lumen.image=lumen org.lumen.jax=0.6.2 org.lumen.tallymap=v0.9.1

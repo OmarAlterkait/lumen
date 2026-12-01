@@ -10,8 +10,10 @@ Container Registry:
 
 lumen itself is not inside either image: put a checkout's `src` on `PYTHONPATH` (or `pip install -e .` into a
 writable environment), so one image serves every lumen commit, and the detector packages likewise. Every commit
-pushed to lumen's repository is published as `sha-<12 hex digits of the commit>`, a release also as its version
-(`0.2.2`, the same digest); a published tag is never moved, and there is no `latest`.
+pushed to lumen's repository is published as `sha-<12 hex digits of the commit>`, a release as its version
+(`0.2.2`, built from the release tag: its own digest); a published tag is never moved, and there is no `latest`. The
+image's labels say which: `org.opencontainers.image.version` is that tag, `.revision` the commit, `.source` lumen's
+repository and `.licenses` the licenses of what it carries (`apptainer inspect`, `docker inspect`).
 
 ## Pull them
 
@@ -77,9 +79,10 @@ by digest (`--build-arg LUMEN=ghcr.io/omaralterkait/lumen@sha256:<digest>`) give
 release's.
 
 The workflow `.github/workflows/images.yml` runs on every push (and by hand): it builds `lumen` and pushes it as
-`sha-<commit>`, builds `lumen-sim` on that `lumen` by digest and pushes it likewise, and lists both digests in the
-run's summary. A commit already published is not rebuilt; a `vX.Y.Z` tag adds the tag `X.Y.Z` to the same digests,
-and is refused if that version is already published.
+`sha-<commit>` (a `vX.Y.Z` tag: as `X.Y.Z`), builds `lumen-sim` on that `lumen` by digest and pushes it likewise,
+and lists both digests in the run's summary. The tag is passed to the build as `IMAGE_VERSION` and the commit as
+`IMAGE_REVISION`, for the labels; a local build without them is labelled `unversioned`. A tag already published for
+the same commit is not rebuilt; one published for another commit is refused.
 
 ## Sizes and build times
 
