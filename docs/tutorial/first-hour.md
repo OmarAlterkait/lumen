@@ -46,8 +46,8 @@ RECIPE = lumen.Recipe(
   The experiments' packages ship value sets transcribed from WCSim and sbndcode, such as lumen-wc's
   `lumen_wc:wcte_r14374`.
 
-`detector()` converts the GDML once into a **detector file** (`lumen-examples/example_tank-<digest>.lumen/`) and
-loads it:
+`detector()` converts the GDML once into a **detector file** (`example_tank-<digest>.lumen/` under `examples` in
+lumen's cache, `$LUMEN_CACHE`, or `$LUMEN_EXAMPLES_OUT`) and loads it:
 
 ```python
 det = detector()

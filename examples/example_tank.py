@@ -1,7 +1,7 @@
 """The tutorial detector: a 1 m water cube with 8 disc PMTs (examples/data/example_tank.gdml) and its recipe.
 
     from example_tank import detector
-    det = detector()          # converted once into ./lumen-examples (or $LUMEN_EXAMPLES_OUT), then loaded
+    det = detector()          # converted once into lumen's cache (or $LUMEN_EXAMPLES_OUT), then loaded
 
 The recipe says what the GDML cannot: which volume lumen simulates (the detector volume), which volumes are sensors,
 how a photon is counted there, and which sensor model turns the light into photoelectrons and waveforms.
@@ -14,11 +14,14 @@ import os
 from pathlib import Path
 
 import lumen
+from lumen import _env
 from lumen.format.sensorsets import SensorGroup
 
 DATA = Path(__file__).resolve().parent / "data"
 GDML = DATA / "example_tank.gdml"
-OUT = Path(os.environ.get("LUMEN_EXAMPLES_OUT", "lumen-examples"))
+# where the converted detector goes: $LUMEN_EXAMPLES_OUT, else "examples" under lumen's per-user cache root (as lumen's
+# own conversions), never the directory it is run from
+OUT = Path(os.environ.get("LUMEN_EXAMPLES_OUT") or _env.cache_dir() / "examples")
 
 RECIPE = lumen.Recipe(
     name="example_tank",

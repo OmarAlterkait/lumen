@@ -185,6 +185,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
+- **The tutorial detector is converted into lumen's cache, not the working directory.** `example_tank.detector()`
+  (examples/example_tank.py) wrote `./lumen-examples/example_tank-<digest>.lumen` wherever it ran, so the tests that
+  load it (the physics tier's error and hook tests) left that directory in the checkout. Its default is now
+  `examples` under lumen's per-user cache root (`LUMEN_CACHE`, as lumen's own conversions); `LUMEN_EXAMPLES_OUT` still
+  sets it. `tests/unit/test_example_output.py` checks that the working directory is unchanged.
 - **The geometry check fails on a material or an optical surface that differs, not on a placement name alone.** A
   point passes when lumen and Geant4 agree on its material and on the surfaces there (the skin surfaces of its logical
   volume and the border surfaces naming its placement, `geometry.surfaces`); different placement names with the same
