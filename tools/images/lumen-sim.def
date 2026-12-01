@@ -44,8 +44,8 @@ Stage: build
   cmake --build rb -j$N && cmake --install rb
   t2=$(date +%s)
   # WCSim: the commit the WC references name, with lumen's patches (a GDML writer; the stepping action's boundary
-  # cast, which crashes on Geant4 10.7; HyperK's obsolete-geometry exit removed; the C++ standard ROOT needs); built
-  # against the Geant4 and ROOT above
+  # cast, which crashes on Geant4 10.7; HyperK's obsolete-geometry exit removed; the C++ standard ROOT needs; g4ref's
+  # correction of Geant4 10.7's photon speed after a boundary step); built against the Geant4 and ROOT above
   git clone -q https://github.com/WCSim/WCSim.git wcsim-src
   git -C wcsim-src checkout -q $WCSIM
   for p in /opt/src/wcsim-patches/*.patch; do git -C wcsim-src apply "$p"; done
