@@ -114,7 +114,6 @@ struct Options {
   long seed = 12345;
   int batch = 1000;               // photons per event
   int chunk = 0, nchunks = 1;     // this job runs global events g with g % nchunks == chunk
-  double splitEV = 6.19;          // per-sensor totals split at this energy
   bool writeHits = true;
   bool rayleigh = true, absorption = true, wls = true, mie = true, boundary = true;
   bool fixVelocity = true;        // reset photon speed to GROUPVEL of the medium entered (see README)
@@ -137,7 +136,8 @@ struct Options {
   std::vector<std::pair<std::string, double>> birks;   // --birks MAT=kB [cm/MeV]: G4EmSaturation's constant
   std::vector<std::pair<std::string, double>> scintYield;   // --scint-yield MAT=Y [/MeV]: SCINTILLATIONYIELD
   std::vector<std::string> iscalc;                          // --iscalc MAT: LArSoft's ISCalcCorrelated light
-  double iscalcPrescale = 0.0392, iscalcQProton = 0.71, iscalcTemperature = 88.4;   // SBND's (ICARUS: 0.073 1 87.5)
+  double iscalcPrescale = NAN, iscalcQProton = NAN, iscalcTemperature = NAN;   // --iscalc-*: required with --iscalc
+  std::string iscalcRecombination;                          // --iscalc-recombination: required with --iscalc
   std::vector<std::pair<std::string, double>> efield;       // --efield LV=kV/cm: the drift field in a volume
   std::vector<std::pair<std::string, double>> stepLimit;    // --step-limit LV=mm: G4UserLimits max step
   std::string emTables;           // --em-tables MAT: write Geant4's energy-loss tables for MAT and exit
@@ -161,7 +161,6 @@ static void usage() {
     "  --seed S             base seed (default 12345)\n"
     "  --batch K            photons per event (default 1000)\n"
     "  --chunk k --nchunks n  run only global events g with g % n == k\n"
-    "  --split-ev E         VUV/visible split for totals (default 6.19)\n"
     "  --no-hits            do not write the per-hit file\n"
     "  --no-rayleigh --no-absorption --no-wls --no-mie   switch processes off\n"
     "  --wcsim-hits         a hit is a photon KILLED on a boundary step into a sensitive volume (any OpBoundary\n"
@@ -191,15 +190,17 @@ static void usage() {
     "                       applies it to scintillation; the GDML never sets it, so it is 0 by default)\n"
     "  --scint-yield MAT=Y  SCINTILLATIONYIELD of material MAT [/MeV] in place of the GDML's (LArSoft's\n"
     "                       MaterialPropertyLoader: ScintYield x ScintPreScale)\n"
-    "  --iscalc MAT         scintillation of MAT per step from LArSoft's ISCalcCorrelated with SBND's\n"
-    "                       configuration (EllipsModBox + LArQL recombination at the step's --efield, the\n"
-    "                       fast ratio by particle, ScintPreScale 0.0392): replaces the yield, Birks and\n"
-    "                       YIELDRATIO (not with --birks / --scint-yield on MAT)\n"
+    "  --iscalc MAT         scintillation of MAT per step from LArSoft's ISCalcCorrelated (the recombination at\n"
+    "                       the step's --efield, larproperties' fast ratio by particle): replaces the yield, Birks\n"
+    "                       and YIELDRATIO (not with --birks / --scint-yield on MAT). Needs all of --iscalc-prescale,\n"
+    "                       --iscalc-qproton, --iscalc-temperature and --iscalc-recombination\n"
     "  --nrefl-count stock|before_hit  a hit's reflection count (default before_hit: only reflections before the\n"
     "                       step that enters the sensor; stock: also the reflection ending that first step inside\n"
     "                       the sensor, e.g. off a steel plate behind it). --nrefl-before-hit = --nrefl-count before_hit\n"
-    "  --iscalc-prescale P --iscalc-qproton Q --iscalc-temperature K   the --iscalc configuration in place of\n"
-    "                       SBND's (0.0392, 0.71, 88.4 K); ICARUS: 0.073 1 87.5 (icarusalg 692ba35c)\n"
+    "  --iscalc-prescale P --iscalc-qproton Q --iscalc-temperature K   the experiment's ScintPreScale, proton\n"
+    "                       quenching and LAr temperature (SBND: 0.0392 0.71 88.4, sbndcode's fcl)\n"
+    "  --iscalc-recombination ellipsmodbox_larql   EllipsModBox (ModBox where the step's angle to the field is\n"
+    "                       undefined) with LArQL's correction, at larsim's standard_largeantparameters (SBND's)\n"
     "  --efield LV=KV       drift field [kV/cm] in logical volume LV (along x; elsewhere 0), recorded per step\n"
     "  --step-limit LV=MM   maximum step [mm] of charged particles in logical volume LV (G4StepLimiter; LArSoft's\n"
     "                       LArG4Detector stepLimits)\n"
@@ -248,7 +249,6 @@ static Options parse(int argc, char** argv) {
     else if (a == "--batch") o.batch = std::stoi(next());
     else if (a == "--chunk") o.chunk = std::stoi(next());
     else if (a == "--nchunks") o.nchunks = std::stoi(next());
-    else if (a == "--split-ev") o.splitEV = std::stod(next());
     else if (a == "--no-hits") o.writeHits = false;
     else if (a == "--no-rayleigh") o.rayleigh = false;
     else if (a == "--no-absorption") o.absorption = false;
@@ -289,6 +289,7 @@ static Options parse(int argc, char** argv) {
     else if (a == "--iscalc-prescale") o.iscalcPrescale = std::stod(next());
     else if (a == "--iscalc-qproton") o.iscalcQProton = std::stod(next());
     else if (a == "--iscalc-temperature") o.iscalcTemperature = std::stod(next());
+    else if (a == "--iscalc-recombination") o.iscalcRecombination = next();
     else if (a == "--efield" || a == "--step-limit") {
       std::string t = next(); auto k = t.find('=');
       if (k == std::string::npos) { std::cerr << a << " LV=VALUE\n"; std::exit(2); }
@@ -311,6 +312,10 @@ static Options parse(int argc, char** argv) {
   if (o.dumpPhotons && o.gun.empty()) { std::cerr << "--dump-photons needs --gun\n"; std::exit(2); }
   if (o.sensRegex.empty() && o.sensAux.empty())
     std::cerr << "WARNING: no sensitive-volume rule given; no hits will be recorded\n";
+  if (!o.iscalc.empty() && (std::isnan(o.iscalcPrescale) || std::isnan(o.iscalcQProton) ||
+                            std::isnan(o.iscalcTemperature) || o.iscalcRecombination != "ellipsmodbox_larql")) {
+    std::cerr << "--iscalc needs --iscalc-prescale, --iscalc-qproton, --iscalc-temperature and "
+                 "--iscalc-recombination ellipsmodbox_larql\n"; std::exit(2); }
   for (auto& m : o.iscalc)
     for (auto& [n, v] : o.birks) if (n == m) { std::cerr << "--iscalc " << m << " with --birks\n"; std::exit(2); }
   for (auto& m : o.iscalc)
@@ -407,7 +412,7 @@ struct State {
   std::vector<SensorInfo> sensors;
   std::unordered_map<std::string, int> sensorId;
   // per source x sensor counts: total, >= split, < split, wls
-  std::map<std::pair<int, int>, std::array<long, 4>> totals;
+  std::map<std::pair<int, int>, std::array<long, 2>> totals;
   std::map<std::string, long> fates;          // photon end states
   std::vector<long> launched;                 // per source
   int curSource = -1; long curGlobalEvent = -1;
@@ -909,8 +914,9 @@ static double fieldAt(const G4Step& st) {
   return it == S.fieldLV.end() ? 0.0 : it->second;
 }
 
-// LArSoft's ISCalcCorrelated (larsim v10_23_00 IonizationScintillation/ISCalcCorrelated.cxx, ISCalc.cxx) with SBND's
-// configuration, every constant from the public fcl:
+// LArSoft's ISCalcCorrelated (larsim v10_23_00 IonizationScintillation/ISCalcCorrelated.cxx, ISCalc.cxx). The
+// recombination (--iscalc-recombination ellipsmodbox_larql) is SBND's choice; QProton, the temperature and
+// ScintPreScale come from --iscalc-*. Every constant from the public fcl:
 //   sbndcode v10_23_00 simulationservices_sbnd.fcl: UseEllipsModBoxRecomb true, UseModLarqlRecomb true, QProton 0.71;
 //   larsim v10_23_00 simulationservices.fcl standard_largeantparameters: EllipsModBox A 0.904, B 0.204, R 1.25,
 //     ModBox A 0.930, B 0.212 (the step-angle-undefined fallback), LArQL chi0 A..D, alpha, beta, QAlpha 0.43, Wph 19.5 eV;
@@ -927,7 +933,7 @@ const double A = 0.904, B = 0.204, R = 1.25, mbA = 0.930, mbB = 0.212;
 const double chi0A = 0.00338427, chi0B = -6.57037, chi0C = 1.88418, chi0D = 0.000129379, qlAlpha = 0.0372, qlBeta = 0.0124;
 const double QAlpha = 0.43, Wph = 19.5e-6, Wion = 1.0 / 4.237e7 * 1e3;
 double photons(double E, double ds_cm, double ef, double cosphi, bool phi_ok, int pdg) {   // E [MeV]
-  const double QProton = S.opt.iscalcQProton, prescale = S.opt.iscalcPrescale;      // --iscalc-* (default SBND)
+  const double QProton = S.opt.iscalcQProton, prescale = S.opt.iscalcPrescale;      // --iscalc-*
   const double rho = -0.00615 * S.opt.iscalcTemperature + 1.928;                     // g/cm3
   double num_ions = E >= Wion ? E / Wion : 0.0, num_quanta = E / Wph;
   double dEdx = ds_cm <= 0.0 ? 0.0 : E / ds_cm;
@@ -1447,7 +1453,7 @@ class Stepping : public G4UserSteppingAction {
       int id = sensorFor((idAt ? idAt : at)->GetTouchableHandle());
       double E = at->GetKineticEnergy();
       auto& tot = S.totals[{S.curSource, id}];
-      tot[0]++; tot[E >= S.opt.splitEV * eV ? 1 : 2]++; if (isWLS) tot[3]++;
+      tot[0]++; if (isWLS) tot[1]++;
       if (S.hits) {
         G4ThreeVector x = at->GetPosition(), d = at->GetMomentumDirection(), v = tr->GetVertexPosition();
         HitRec h{S.curSource, (int32_t)S.curGlobalEvent, id, isWLS ? 1 : 0,
@@ -1746,15 +1752,14 @@ int main(int argc, char** argv) {
         << s.centre.y() / mm << "," << s.centre.z() / mm << "\n";
     } }
   { std::ofstream f(S.opt.out + "_totals.csv");
-    f << "src,sensor,n,n_ge_split,n_lt_split,n_wls\n";
+    f << "src,sensor,n,n_wls\n";
     for (auto& kv : S.totals)
-      f << kv.first.first << "," << kv.first.second << "," << kv.second[0] << ","
-        << kv.second[1] << "," << kv.second[2] << "," << kv.second[3] << "\n"; }
+      f << kv.first.first << "," << kv.first.second << "," << kv.second[0] << "," << kv.second[1] << "\n"; }
   { std::ofstream f(S.opt.out + "_summary.txt");
     f << "geant4 " << G4Version << "\ngdml " << S.opt.gdml << "\nconfig " << S.opt.config
       << "\nsens_regex " << S.opt.sensRegex << "\nsens_aux " << S.opt.sensAux << "\nwcsim_hits " << S.opt.wcsimHits << "\nwcsim_boundary " << S.opt.wcsimBoundary << "\nseed "
       << S.opt.seed << "\nbatch " << S.opt.batch << "\nchunk " << S.opt.chunk << "\nnchunks "
-      << S.opt.nchunks << "\nsplit_ev " << S.opt.splitEV << "\nwall_s " << dt << "\nhits "
+      << S.opt.nchunks << "\nwall_s " << dt << "\nhits "
       << S.nHits << "\n";
     f << "physics_mode " << physicsMode() << "\ncerenkov_count " << S.opt.cerenkovCount << "\nscint_split "
       << S.opt.scintSplit << "\nnrefl_count " << S.opt.nreflCount << "\n";

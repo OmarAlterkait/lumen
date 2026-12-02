@@ -92,3 +92,17 @@ def test_light_leaving_a_glisur_coat_crosses_the_gas_at_the_gas_s_speed(g4ref, t
     assert len(h) > 10000 and np.median(n_app) == pytest.approx(1.01, abs=0.005), (len(h), np.median(n_app))
     slow = int(np.sum(n_app > 1.3))
     assert slow == 0, f"{slow} of {len(h)} hits crossed the gas slower than c / 1.3 (max index {n_app.max():.3f})"
+
+
+THREE = ("--iscalc-prescale", "1", "--iscalc-qproton", "1", "--iscalc-temperature", "87")
+
+
+@pytest.mark.parametrize("given", [(), THREE, ("--iscalc-recombination", "ellipsmodbox_larql")])
+def test_iscalc_has_no_default_configuration(g4ref, tmp_path, given):
+    """--iscalc runs with the experiment's ScintPreScale, proton quenching, temperature and recombination model given
+    explicitly; a missing one is refused, not taken from SBND."""
+    (tmp_path / "toy.gdml").write_text(GDML)
+    r = subprocess.run([g4ref, "--gdml", str(tmp_path / "toy.gdml"), "--gun", "mu-", "--gun-mev", "100", "--events",
+                        "1", "--iscalc", "GXe", *given, "--out", str(tmp_path / "run")],
+                       capture_output=True, text=True)  # fmt: skip
+    assert r.returncode == 2 and "--iscalc needs" in r.stderr, (r.returncode, r.stderr[-500:])
