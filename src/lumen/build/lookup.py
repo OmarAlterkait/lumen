@@ -774,7 +774,7 @@ class _Coincident:
         self.read: set = set()  # the class pairs resolved on such a border
 
     def _relation(self, p, b, q, rp, rq):
-        return boundary.coincident((p, b) in self.inside, (q, b) in self.inside, rp, rq, bool(self.bordered))
+        return boundary.coincident((p, b) in self.inside, (q, b) in self.inside, rp, rq)
 
     def _through_pass(self, p, b, q, fb, fq):
         names = self.r.class_names
