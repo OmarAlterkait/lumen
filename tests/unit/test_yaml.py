@@ -45,6 +45,25 @@ def test_a_quantity_written_as_text_is_read_by_exact_decimal():
 
 
 # ----------------------------------------------------------------------------------------- the hand toy
+def test_a_yaml_detector_exports_to_gdml_and_reads_back_with_each_volume_s_daughters(tmp_path):
+    """YAML numbers the tank's placement before its PMTs; a GDML holds each volume's daughters together, daughters
+    first, so the export was refused ("not in an order a GDML file can hold"). It now writes, losslessly, and the
+    re-import has the same placements, each volume's daughters by name in their order (the numbering differs)."""
+    from lumen.format import io
+    from lumen.gdml import exporter, importer
+
+    df = io.read(lumen.convert(TOY, tmp_path / "yaml_toy.lumen"))
+    rep = exporter.export(df, tmp_path / "toy.gdml")
+    assert rep.lossless
+    back = importer.read_gdml(str(tmp_path / "toy.gdml"))
+
+    def daughters(d):
+        return {n: [d.placements[i].name for i in v.daughters] for n, v in d.volumes.items()}
+
+    assert daughters(back) == daughters(df)
+    assert sorted(p.name for p in back.placements) == sorted(p.name for p in df.placements)
+
+
 def test_the_hand_written_toy_converts_and_loads(tmp_path):
     path = lumen.convert(TOY, tmp_path / "yaml_toy.lumen")
     det = lumen.load(path)

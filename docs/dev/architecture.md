@@ -324,7 +324,7 @@ importer (`gdml/importer.py`, then a recipe), the YAML reader (`format/yaml.py`:
 decisions) and the tests' builder (`tests/unit/builder.py`) all end in `format.check`, the import rules and the sensor ids
 (`recipe.import_structure`), and `convert` saves the result. YAML maps the records one to one (exact both ways); it is
 never what `load` reads (25-30x slower than the JSON). A built detector exported to GDML reads back with the same
-geometry and values.
+geometry and values (the global placement numbering can differ: a GDML holds each volume's daughters together).
 
 **Recipe:** the detector volume, sensor groups, an id remap, extra tables GDML lacks (recorded with `origin`), the
 recorded films (Surfaces), shipped calibrations; typed fields only.
