@@ -35,6 +35,25 @@ declares it uses (g4ref: Geant4 and the compiler; WCSim: those, ROOT and WCSim's
 them and the key changes; a new lumen whose export writes the same GDML keeps the key and finds the reference built,
 and a new WCSim patch leaves every g4ref key as it was.
 
+## What g4ref changes from Geant4 10.7.4
+
+g4ref (`src/lumen/compare/g4ref.cc`) runs Geant4 10.7.4's optical physics, with five changes on by default. Every
+recipe in the manifests runs with them; lumen follows the same physics.
+
+| default | what Geant4 10.7.4 does | what g4ref does | Geant4's own |
+|---|---|---|---|
+| `--cerenkov-count exact` | G4Cerenkov's mean photon number assumes RINDEX rises with energy (argon's does not) | the Frank-Tamm integral, exact on every segment of the RINDEX table | `--cerenkov-count stock` |
+| `--scint-split binomial` | a step's fast photons are `int(YIELDRATIO N)` | the fast share is drawn Binomial(N, YIELDRATIO) | `--scint-split stock` |
+| `--nrefl-count before_hit` | (bookkeeping only) the reflection that ends a photon's first step in the sensor is counted | a hit's reflection count stops before the step that enters the sensor | `--nrefl-count stock` |
+| the speed reset | after a reflection off a volume without RINDEX the photon keeps speed c, and after a boundary step OpBoundary may leave it the speed of a medium it is not in | after every boundary step the photon's speed is the GROUPVEL of the medium it continues in: the post-step one after a refraction or transmission; after a reflection the pre-step one, or the post-step one when the photon ends inside the post-step volume (a relocation into an overlapping sibling) or leaves its surface into it (a glisur ground facet loop that refracted, swapped the media and then reflected) | `--no-fix-velocity` |
+| the revive | a step of under 1 um out of a volume without RINDEX into one with it is killed as NoRINDEX: an intersection-precision artefact after a reflection off a curved metal surface (1.4 % of WCTE's photons) | the photon continues in the volume it re-enters | `--no-revive` |
+
+`--geant4-stock` sets the first three to stock; `--geant4-stock --no-fix-velocity --no-revive` is Geant4 10.7.4's own.
+The rest are opt-in and change nothing unless given: `--birks`, `--scint-yield`, `--iscalc` (LArSoft's
+ISCalcCorrelated: `--iscalc-prescale`, `--iscalc-qproton`, `--iscalc-temperature` and `--iscalc-recombination`
+must all be given), `--wcsim-hits` (WCSim's hit definition in place of entry into a sensor volume) and
+`--wls-profile`. `g4ref --help` lists every option.
+
 ## Chunks: batch systems and partial references
 
 A run is cut into chunks of 100 Geant4 events of 1000 photons; chunk k of N runs the events k, k + N, ... of every

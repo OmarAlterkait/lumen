@@ -1,9 +1,10 @@
 // g4ref: minimal Geant4 optical-photon transport reference from a GDML file.
 //
 // Defaults: the correct physics (exact Cherenkov count, binomial split, nrefl before the hit); --geant4-stock
-//           for Geant4 10.7's own (bitwise the stock binary dd7c09cd).
-// Physics : G4OpticalPhysics only (absorption, Rayleigh, Mie, boundary, WLS; Cerenkov and
-//           scintillation switched off -- photons are primaries).
+//           for Geant4 10.7's own. Also on by default: the photon speed reset after a boundary step and the
+//           sub-micron NoRINDEX revive (--no-fix-velocity, --no-revive; see SteppingAction).
+// Physics : G4OpticalPhysics (absorption, Rayleigh, Mie, boundary, WLS); optical photons are the primaries, or
+//           with --gun a charged particle makes them (EM physics, --cherenkov and/or --scintillation).
 // Sources : point sources from a text config (position, N, energy or spectrum file),
 //           isotropic direction, random linear polarisation perpendicular to the direction.
 // Sensors : a photon whose step STARTS inside a logical volume matching --sens-regex (or with a
@@ -17,7 +18,7 @@
 // Output  : <out>_hits.npy (structured), <out>_sensors.csv, <out>_totals.csv, <out>_summary.txt
 //
 // Sensor paths are /pvname:copy@index-in-mother/... (unique even for unnamed GDML physvols).
-// Built and tested against Geant4 10.7.4 (the version in develop.sif), sequential mode.
+// Built and tested against Geant4 10.7.4 (the version in the lumen-sim image), sequential mode.
 
 #include "G4RunManager.hh"
 #include "G4VUserDetectorConstruction.hh"
@@ -119,7 +120,7 @@ struct Options {
   bool fixVelocity = true;        // reset photon speed to GROUPVEL of the medium entered (see README)
   bool revive = true;             // a sub-micron step out of a no-RINDEX volume is not a kill (see SteppingAction)
   // physics defaults: the correct physics (exact Cherenkov count, binomial fast/slow split, reflections counted before
-  // the sensor is entered); --geant4-stock restores Geant4 10.7's own (bitwise the dd7c09cd binary's outputs)
+  // the sensor is entered); --geant4-stock restores Geant4 10.7's own
   std::string nreflCount = "before_hit";   // --nrefl-count stock|before_hit: a hit's nrefl (before_hit: lumen's
                                            // definition, without the reflection ending its first step in the sensor)
   std::string wlsProfile = "delta";
@@ -177,7 +178,8 @@ static void usage() {
     "                       written to PREFIX_steps.npy (with the photons Geant4 made in it)\n"
     "  --max-cerenkov-per-step N  (Geant4 10.7 default 100)\n"
     "  --geant4-stock       Geant4 10.7's own physics and bookkeeping: --cerenkov-count stock --scint-split stock\n"
-    "                       --nrefl-count stock (outputs bitwise those of the earlier stock binary dd7c09cd);\n"
+    "                       --nrefl-count stock (the velocity reset and the revive stay: --no-fix-velocity,\n"
+    "                       --no-revive);\n"
     "                       later options override single settings. Default: exact, binomial, before_hit\n"
     "  --cerenkov-count stock|exact|monotonic_fix  the mean Cherenkov photon number per step (default exact;\n"
     "                       stock: G4Cerenkov 10.7). exact: the Frank-Tamm integral of (1 - 1/(beta n)^2)_+ over the RINDEX\n"
@@ -437,7 +439,7 @@ static std::string physicsMode() {
 
 // Startup check: G4Cerenkov 10.7 assumes RINDEX increases with energy (its threshold search, Rindex->GetEnergy(1/beta))
 // and takes the vector's last value as its maximum (GetMaxValue). A table that is non-monotonic, or whose last value is
-// not its maximum, gets an approximate stock Cherenkov count (and threshold) -- campaign s3x: +52 % for 300 MeV protons
+// not its maximum, gets an approximate stock Cherenkov count (and threshold): +52 % for 300 MeV protons
 // in LAr. One warning per such material, naming the count in use; also written to the summary (rindex_warning).
 static std::vector<std::string> gRindexWarn;
 static void rindexCheck() {
@@ -966,7 +968,7 @@ double fastRatio(int pdg) {
 }
 }  // namespace iscalc
 
-// ---------------------------------------------------------------- exact-physics variants (campaign s3x)
+// ---------------------------------------------------------------- exact-physics variants
 // G4RefCerenkov (--cerenkov-count exact|monotonic_fix): G4Cerenkov 10.7 with its mean photon number replaced.
 // G4Cerenkov::GetAverageNumberOfPhotons is not virtual in 10.7, so the two virtual methods that call it
 // (PostStepGetPhysicalInteractionLength: the step limit; PostStepDoIt: the photons) are copied here from
