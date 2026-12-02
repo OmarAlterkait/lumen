@@ -108,5 +108,5 @@ compressed):
 | installed on top of `lumen` | | Geant4 1.4 GB (with its datasets), ROOT 314 MB, WCSim 35 MB |
 
 On GitHub's 4-core runners (`images` workflow), a push that changes the tool chain's inputs takes 1 h 14 min, the tool
-chain's compilation 60 min of it (Geant4, ROOT, WCSim); a push that does not builds `lumen-sim` without compiling: it
-copies the tool chain's directories onto `lumen`.
+chain's compilation 60 min of it (Geant4, ROOT, WCSim); a push that changes neither the tool chain's nor lumen's inputs
+takes 1 min 5 s, every step cached (`lumen-sim` copies the tool chain's directories onto `lumen`).
