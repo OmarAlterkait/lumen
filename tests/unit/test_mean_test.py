@@ -175,3 +175,22 @@ def test_a_kinks_growth_is_resolved_at_half_an_ulp():
     tight = stats.fd_order(lad, f0, ad, h0, False, 1e-6, 1e-4, resolve=2.0**-24)
     assert loose["applies"] and loose["ratio"] > 1.0  # the allowance hides the growth: a false failure
     assert not tight["applies"]  # resolved: not converging, reported
+
+
+def test_a_paired_test_does_not_depend_on_the_outputs_mean():
+    """The paired test sees the seeds' differences: shifting both samples by a constant changes nothing (a derivative
+    output scattering about 0 counts its seeds, not its values' Kish count, 2/pi of them for a normal scatter)."""
+    rng = np.random.default_rng(4)
+    a, b = rng.normal(0, 1, (16, 4)), rng.normal(0, 1, (16, 4))
+    zero, shifted = stats.mean_test(a, b, paired=True), stats.mean_test(a + 10.0, b + 10.0, paired=True)
+    assert np.allclose(zero["df"], shifted["df"]) and np.allclose(zero["z"], shifted["z"])
+
+
+def test_the_size_on_zero_mean_outputs_is_the_level():
+    """Zero-mean signed outputs (gradients) on 8 seeds: the test rejects at its level, not at a fraction of it (Kish
+    over the seeds' values gave 0.65x)."""
+    rng, reps, hits = np.random.default_rng(2), 4000, 0
+    for _ in range(reps):
+        a, b = rng.normal(0, 1, (8, 1)), rng.normal(0, 1, (8, 1))
+        hits += stats.mean_test(a, b, paired=True, level=LEVEL)["passed"] is False
+    assert LEVEL - 3 * math.sqrt(LEVEL * (1 - LEVEL) / reps) <= hits / reps <= SIZE_MAX

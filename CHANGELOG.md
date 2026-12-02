@@ -19,9 +19,18 @@ now, and what to do.
   tail was the FFT's float32 round-off (non-monotone: SK at m = 0.5 gave -69 at 55 pe and -19 at 64 pe) and it stepped
   by up to 0.2 nats at the switch (every water Cherenkov set). Now the windows up to the grid's range are the SPE
   convolved directly (no FFT, every value to its own size; the SPE masses too), each larger window the Gaussian of its
-  compound charge, summed in log space with Poisson weights: smooth in m, monotone in the tail, no floor, no clip; on
+  compound charge, summed in log space with Poisson weights: smooth in m, no round-off floor, no clamp, no clip; on
   the grid it agrees with a float64 direct sum (docs/explanation/known-limits.md, "The hit likelihood's charge above
   the grid's range"). `ExpectedHits` gains `windows`; `hits.window_charge` is replaced by `hits.window_charges`.
+
+- **The comparisons' test counts the seeds that carry an output, not Kish's count over their values.**
+  `lumen.tools.stats.mean_test` (the gradient gates' value and production tests, `check_gradient` and `python -m
+  lumen.compare mc agree`) took an output's seeds as Kish's effective count of its per-seed values, which for a
+  derivative scattering about 0 is about 2/pi of the seeds and less for heavy tails: the t degrees of freedom and the
+  power cut were the values' spread's, and the gates rejected at 0.08x to 0.32x their stated level on zero-mean
+  outputs. `stats.seed_count` is now the number of seeds where the output is not 0; Kish stays for photon-level
+  `counts`. An output can gain power, and a test can now reject where it did not; the samples (seeds, photons) and
+  the run time are unchanged.
 
 ### Refused
 
@@ -34,7 +43,6 @@ now, and what to do.
 - **A QE above the cathode's absorptance off axis.** The run's check D <= A_n read the detection at normal incidence
   only; it now reads the largest over every axis but the wavelength (a CE rising off axis counts). No shipped set
   changes (each is largest on axis).
-
 - **A group velocity of 0 and a negative scintillation time, share or spectrum.** GROUPVEL's range is now (0, c]
   (`lumen._core.domains.Open`: an end not admitted), one domain for the detector file and `Params.set`: a calibration
   reaching 0 was accepted and timed its photons NaN. `SCINTILLATIONTIMECONSTANTi`, `SCINTILLATIONYIELDi` and
@@ -48,8 +56,8 @@ now, and what to do.
   grid for Air (WCSim's Air: Rayleigh 1 mm, absorption 1e-11 m), where light is absorbed on entry and never scatters.
   A medium whose longest absorption length is shorter than the smallest jump's R_0^2 = 16 Rayleigh lengths now gets
   no grid (``fastpath.prepare`` records why). SK's cold model build takes 5.2 s (was 163.3 s); WCTE, HK and IWCD
-  compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and WCTE, two seeds,
-  on an H200); water and liquid argon keep their grids.
+  compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and
+  WCTE, two seeds, on an H200); water and liquid argon keep their grids.
 
 ## 0.2.2 - 2026-12-01
 
