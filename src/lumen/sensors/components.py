@@ -33,7 +33,6 @@ import functools
 from dataclasses import dataclass
 from typing import ClassVar
 
-import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import log_ndtr, ndtr
@@ -397,15 +396,9 @@ class GaussExpCharge(Form):
         return (1.0 - w) * ndtr((q - self._peak(p)) / p["sigma"]) + w * expo
 
     def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe), each formed on its own side of the peak (no
-        difference of CDFs near 1: a tail bin's mass is accurate to its own size)."""  # noqa: D205, D209
-        w, tau = p["fraction"], jnp.maximum(p["tau"], 1e-6)
-        z = (jnp.asarray(edges, jnp.float32) - self._peak(p)) / p["sigma"]
-        za, zb = z[..., :-1], z[..., 1:]
-        gauss = jnp.where(za >= 0.0, ndtr(-za) - ndtr(-zb), ndtr(zb) - ndtr(za))
-        a, b = (jnp.maximum(jnp.asarray(x, jnp.float32), 0.0) for x in (edges[:-1], edges[1:]))
-        expo = jnp.exp(-a / tau) * -jnp.expm1(-(b - a) / tau)
-        return (1.0 - w) * gauss + w * expo
+        """Return the masses on charge bins of the given edges (pe)."""
+        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
+        return c[..., 1:] - c[..., :-1]
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""
@@ -438,13 +431,9 @@ class TableCharge(Form):
         return _interp_cdf(q, self.edges, p["pdf"])
 
     def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe): each table bin's share of each charge bin, summed
-        (no difference of CDFs near 1: a tail bin's mass is accurate to its own size)."""  # noqa: D205, D209
-        e = jnp.asarray(self.edges, jnp.float32)
-        lo, width = e[:-1], e[1:] - e[:-1]
-        x = jnp.asarray(edges, jnp.float32)[:, None] - lo  # (charge edges, table bins)
-        part = jnp.where(width > 0.0, jnp.clip(x / jnp.where(width > 0.0, width, 1.0), 0.0, 1.0), x >= 0.0)
-        return jnp.matmul(part[1:] - part[:-1], p["pdf"] / jnp.sum(p["pdf"]), precision=jax.lax.Precision.HIGHEST)
+        """Return the masses on charge bins of the given edges (pe)."""
+        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
+        return c[..., 1:] - c[..., :-1]
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""

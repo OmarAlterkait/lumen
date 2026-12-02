@@ -163,12 +163,14 @@ readout/grid.py | <module> | 8 | 1 | choice | stated in place: TIME_ULPS, float3
 readout/hits.py | <module> | 1e-30 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 32 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 96 | 1 | choice | no stated reason in place
+readout/hits.py | _digitise | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 readout/hits.py | <module> | 0.0001 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 10000.0 | 1 | choice | no stated reason in place
 readout/hits.py | _sensor_row_bytes | 3 | 1 | choice | no stated reason in place
+readout/hits.py | _charge_logp | 1.001 | 1 | choice | no stated reason in place
+readout/hits.py | _charge_logp | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 readout/hits.py | hits_nll | 3 | 1 | choice | no stated reason in place
-readout/hits.py | window_charges | -0.5 | 1 | structural | exact math (a charge bin's half width either side of its node)
-readout/hits.py | hits_nll | 4 | 1 | choice | float32 arrays per hit and window size: the density, the Poisson weight, their log terms
+readout/hits.py | hits_nll | 16 | 1 | choice | no stated reason in place
 readout/waveform.py | <module> | 4 | 1 | choice | stated in place: points per bin averaging the pulse
 rules/optics.py | <module> | 7.658e-23 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
 rules/optics.py | <module> | 283.15 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
@@ -187,7 +189,6 @@ sensors/components.py | <module> | 3.0 | 1 | structural | exact math (cubic B-sp
 sensors/components.py | <module> | -2.0 | 2 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | 6.0 | 2 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | GaussExpCharge.cdf | 1e-06 | 1 | choice | no stated reason in place
-sensors/components.py | GaussExpCharge.pmf | 1e-06 | 1 | choice | the decay floor of GaussExpCharge.cdf (the same spectrum)
 sensors/components.py | TableCharge.moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | BiGaussPulse.shape | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/features.py | polar_angle | 1e-30 | 1 | choice | no stated reason in place

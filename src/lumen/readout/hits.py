@@ -24,9 +24,8 @@ unrecorded window's W is taken as free time (its blocking is neglected: a window
 more light). A sensor with no hit has exp(-Lambda_r(g0, g1)). Lambda is exact (node masses through the time spread's
 CDF); r(m(t)) is averaged over each interval on the time nodes, so Lambda_r is exact wherever r is constant.
 
-Charge: f(q | m) sums the windows of j photoelectrons weighted by Pois(j - 1; m), in log space: the windows up to the
-charge grid's range (in pe) tabulated on its static grid (``window_charges``: direct convolutions, exact in the SPE
-values), each larger one the Gaussian of its compound charge (``_charge_logp``).
+Charge: the measured charge of j photoelectrons from the characteristic function on a static charge grid (one FFT per
+hit, exact in m and the SPE values); a window whose 1 + m exceeds half the grid's range is taken Gaussian.
 
 The light of each sensor (and of each hit) is its own: both run per block of sensors, and of hits
 (``detection.rows_map``), so no step holds the whole group's node-by-node intermediates.
@@ -41,7 +40,6 @@ from typing import Any
 import jax
 import jax.numpy as jnp
 import numpy as np
-from jax.scipy.special import ndtr
 
 from lumen.readout.detection import (
     CELL_BYTES,
@@ -54,7 +52,7 @@ from lumen.readout.detection import (
     values,
 )
 from lumen.readout.grid import check_sensors
-from lumen.rules.choices import M_GRID_POINTS, Q_NEGATIVE, WINDOW_BAND, WINDOW_BISECTIONS
+from lumen.rules.choices import M_GRID_POINTS, Q_NEGATIVE
 from lumen.units import S_PER_NS, TWO_PI
 
 FLOOR = 1e-30  # a float32 log(0) guard: inert wherever the dark rate (or the light) is above 0
@@ -97,10 +95,9 @@ class Hits:
 class ExpectedHits:
     """Per sensor: ``pe``, ``mu`` (every photoelectron of the light, whatever its time, plus the dark ones over the
     gate) and ``p_hit`` (the probability of at
-    least one recorded hit); the charge grid ``charge_grid`` (N,) in measured units, ``windows`` (J, N) the recorded
-    windows' charge masses of j = 1..J photoelectrons on it (``window_charges``) and ``recorded`` (J,) their totals,
-    the probability such a window is recorded; and what the likelihood needs (node masses, overflow cells, the values,
-    the histograms).
+    least one recorded hit); the charge grid ``charge_grid`` (N,) in measured units and ``recorded`` (J,), the
+    probability a window of j = 1..J photoelectrons is recorded; and what the likelihood needs (node masses, overflow
+    cells, the values, the histograms).
     """  # noqa: D205
 
     pe: Any
@@ -108,7 +105,6 @@ class ExpectedHits:
     p_hit: Any
     charge_grid: Any
     recorded: Any
-    windows: Any
     nodes: Any
     late: Any
     early: Any
@@ -117,7 +113,7 @@ class ExpectedHits:
 
 
 jax.tree_util.register_dataclass(Hits, data_fields=["sensor", "t", "q", "prev", "last", "hit"], meta_fields=[])
-_EXPECTED = ["pe", "mu", "p_hit", "charge_grid", "recorded", "windows", "nodes", "late", "early", "values", "hist"]
+_EXPECTED = ["pe", "mu", "p_hit", "charge_grid", "recorded", "nodes", "late", "early", "values", "hist"]
 jax.tree_util.register_dataclass(ExpectedHits, data_fields=_EXPECTED, meta_fields=[])
 
 
@@ -129,46 +125,45 @@ def charge_grid(model):
 
 
 def _spe(model, v):
-    """Return the SPE charge masses (N,) on the charge grid (linear order) and the grid's (n, n_neg, q)."""
+    """Return the SPE charge masses on the grid, q = 0 at index 0 (circular), and the grid's (n, n_neg, q)."""
     n, n_neg, q = charge_grid(model)
     dq = model.charge_step
-    return model.charge.pmf(v["charge"], np.r_[q - 0.5 * dq, q[-1] + 0.5 * dq]), (n, n_neg, q)
+    edges = np.r_[q - 0.5 * dq, q[-1] + 0.5 * dq]
+    return jnp.roll(model.charge.pmf(v["charge"], edges), -n_neg), (n, n_neg, q)
 
 
-def windows(model) -> int:
-    """Return J, the largest window (photoelectrons) whose charge is tabulated: the grid's range in pe."""
-    return max(int(model.charge_max), 1)
+def _window_transform(model, v, m):
+    """Return (the charge transform (Q, N/2 + 1) of windows of 1 + Poisson(m) photoelectrons (Q,): the first
+    photoelectron's SPE charge and a compound Poisson sum of m, the grid (n, n_neg, q))."""  # noqa: D205, D209
+    spe, grid = _spe(model, v)
+    phi1 = jnp.fft.rfft(spe)
+    return phi1[None, :] * jnp.exp(jnp.asarray(m)[:, None] * (phi1[None, :] - 1.0)), grid
 
 
-def window_charges(model, v):
-    """Return (J, N): the masses on ``charge_grid`` (linear order) of the measured charge of a recorded window of
-    j = 1..J photoelectrons (``windows``): the SPE convolved j times, the threshold, the noise, q > 0.
+def window_charge(model, v, m):
+    """Return (charge masses (Q, N) on ``charge_grid``, linear order) of windows of 1 + Poisson(m) photoelectrons (Q,),
+    before the threshold and noise."""  # noqa: D205, D209
+    phi, (n, n_neg, _) = _window_transform(model, v, m)
+    return jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
 
-    Direct (linear) convolutions of non-negative masses, as products with Toeplitz matrices: every value is accurate
-    to its own size (no FFT round-off floor), so the density's tail is right as far as float32 reaches. A window's
-    charge above the grid is not represented; on the grid it is exact (no wrap).
-    """  # noqa: D205
-    spe, (n, n_neg, q) = _spe(model, v)
-    d = jnp.arange(n)[:, None] - jnp.arange(n)[None, :]  # a charge bin's offset from another, in bins
-    k = d + n_neg  # the SPE bin that moves charge bin k' to k' + d
-    step = jnp.where((k >= 0) & (k < n), spe[jnp.clip(k, 0, n - 1)], 0.0)
-    hp = jax.lax.Precision.HIGHEST
 
-    def more(c, _):  # a window of one photoelectron more
-        c = jnp.matmul(step, c, precision=hp)
-        return c, c
+def _digitise(model, v, phi, grid):
+    """Return the recorded windows' measured-charge masses (..., N) (linear order) of charge transforms ``phi``."""
+    n, n_neg, q = grid
+    qpdf = jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
+    acc = model.threshold.accept(v["threshold"], jnp.asarray(q, jnp.float32)) if model.threshold is not None else 1.0
+    w = TWO_PI * jnp.fft.rfftfreq(n, model.charge_step)
+    noisy = jnp.fft.irfft(jnp.fft.rfft(jnp.roll(qpdf * acc, -n_neg, -1)) * jnp.exp(-0.5 * (v["frontend"][
+        "charge_noise"] * w) ** 2), n)  # fmt: skip
+    return jnp.roll(noisy, n_neg, -1) * jnp.asarray(q > 0.0, jnp.float32)
 
-    _, rest = jax.lax.scan(more, spe, None, length=windows(model) - 1)
-    c = jnp.concatenate([spe[None], rest])
-    if model.threshold is not None:
-        c = c * model.threshold.accept(v["threshold"], jnp.asarray(q, jnp.float32))
-    sigma = v["frontend"]["charge_noise"]
-    on = sigma > 0.0
-    a = model.charge_step / jnp.where(on, sigma, 1.0)
-    ad = jnp.abs(d).astype(jnp.float32)
-    noise = jnp.where(ad == 0.0, 1.0 - 2.0 * ndtr(-0.5 * a), ndtr(-(ad - 0.5) * a) - ndtr(-(ad + 0.5) * a))
-    noise = jnp.where(on, noise, ad == 0.0)  # symmetric: noise[k, k'] the mass moved from bin k' to bin k
-    return jnp.matmul(c, noise, precision=hp) * jnp.asarray(q > 0.0, jnp.float32)
+
+def recorded(model, v):
+    """Return (J,) the probability that a window of j = 1..J photoelectrons is recorded (J the grid's range in pe)."""
+    spe, grid = _spe(model, v)
+    phi1 = jnp.fft.rfft(spe)
+    j = jnp.arange(1, int(model.charge_max) + 1, dtype=jnp.float32)
+    return _digitise(model, v, phi1[None, :] ** j[:, None], grid).sum(-1)
 
 
 def record_probability(rec, m):
@@ -274,8 +269,7 @@ def expected_hits(light, params) -> ExpectedHits:
     mu = pe_s + v["dark_rate"] * S_PER_NS * (g1 - g0)
     q = jnp.asarray(charge_grid(m)[2], jnp.float32) * v["frontend"]["charge_scale"]
     H, late, early = masses(h, v) if h.time is not None else (None, None, None)
-    w = window_charges(m, v)
-    e = ExpectedHits(pe_s, mu, None, q, w.sum(-1), w, H, late, early, v, h)
+    e = ExpectedHits(pe_s, mu, None, q, recorded(m, v), H, late, early, v, h)
     if H is None:
         return e
     cdf, sf = spread(h, v)
@@ -286,7 +280,7 @@ def expected_hits(light, params) -> ExpectedHits:
         return _lambda_r(eb, _record_share(eb), jnp.arange(b), *full, cdf, sf)
 
     lr = rows_map(block, H.shape[0], _sensor_row_bytes(h), CELL_BYTES)
-    return ExpectedHits(pe_s, mu, -jnp.expm1(-lr), q, e.recorded, w, H, late, early, v, h)
+    return ExpectedHits(pe_s, mu, -jnp.expm1(-lr), q, e.recorded, H, late, early, v, h)
 
 
 def _sensor_row_bytes(h) -> float:
@@ -306,67 +300,29 @@ def _restrict(e: ExpectedHits, start, size: int, rows=None) -> ExpectedHits:
     take = lambda x: None if x is None else jnp.asarray(x)[rows]  # noqa: E731
     per = lambda k, x: k in PER_SENSOR and jnp.ndim(x) > 0 and jnp.shape(x)[0] == n  # noqa: E731
     v = {k: take(x) if per(k, x) else x for k, x in e.values.items()}
-    return ExpectedHits(take(e.pe), take(e.mu), take(e.p_hit), e.charge_grid, e.recorded, e.windows, take(e.nodes),
-                        take(e.late), take(e.early), v, e.hist)  # fmt: skip
-
-
-def _log0(x):
-    """Return log x, -inf at x = 0, with a finite derivative there (the branch not taken is not differentiated)."""
-    return jnp.where(x > 0.0, jnp.log(jnp.where(x > 0.0, x, 1.0)), -jnp.inf)
-
-
-def _large_windows(qpe, m, J: int, m1, v1, noise2):  # noqa: N803
-    """Return log sum_{n > J} Pois(n - 1; m) N(qpe; n m1, n v1 + noise2) per hit: the windows of more than J
-    photoelectrons, each its compound charge's Gaussian, summed over the ``WINDOW_BAND`` sizes about the summand's
-    peak (log-concave in n: found by bisection of its derivative, the windows' sizes taken continuous)."""  # noqa: D205, D209
-    lm = jnp.log(jnp.where(m > 0.0, m, 1.0))
-
-    def slope(n):  # d/dn of the log summand
-        var = n * v1 + noise2
-        u = qpe - n * m1
-        return lm - jax.scipy.special.digamma(n) + m1 * u / var + v1 * u * u / (2.0 * var * var) - v1 / (2.0 * var)
-
-    def halve(_, ab):
-        lo, hi = ab
-        mid = 0.5 * (lo + hi)
-        up = slope(mid) > 0.0
-        return jnp.where(up, mid, lo), jnp.where(up, hi, mid)
-
-    lo = jnp.full_like(qpe, J + 1.0)
-    hi = lo + 2.0 * (m + 1.0) + 2.0 * jnp.maximum(qpe, 0.0) / m1  # past both the Poisson's and the charge's peak
-    lo, hi = jax.lax.fori_loop(0, WINDOW_BISECTIONS, halve, (lo, hi))
-    start = jnp.maximum(jnp.floor(lo) - WINDOW_BAND // 2, J + 1.0)
-    n = jax.lax.stop_gradient(start)[None, :] + jnp.arange(WINDOW_BAND, dtype=jnp.float32)[:, None]  # (B, Q)
-    var = n * v1 + noise2
-    pois = jnp.where(m > 0.0, (n - 1.0) * lm - m - jax.lax.lgamma(n), -jnp.inf)
-    return jax.nn.logsumexp(pois - 0.5 * (qpe - n * m1) ** 2 / var - 0.5 * jnp.log(TWO_PI * var), 0)
+    return ExpectedHits(take(e.pe), take(e.mu), take(e.p_hit), e.charge_grid, e.recorded, take(e.nodes), take(e.late),
+                        take(e.early), v, e.hist)  # fmt: skip
 
 
 def _charge_logp(e: ExpectedHits, q, m):
     """Return log f(q | m) per hit: the density (measured unit) of a recorded window of 1 + Poisson(m) photoelectrons
-    with measured charge q (its total over q is the window's recording probability r(m), ``record_probability``).
-
-    f = sum_n Pois(n - 1; m) g_n(q), summed in log space over the window's size n: g_n for n <= J the tabulated
-    windows (``window_charges``, linear between the grid's nodes, 0 off the grid); for n > J the Gaussian of their
-    compound charge times r_J, the J window's recording probability (``_large_windows``). m enters only through the
-    Poisson weights, so f is smooth in m, and every term is positive, so its tail is right as far as float32 reaches.
-    """  # noqa: D205
-    model, v, tab = e.hist.model, e.values, e.windows
-    J = tab.shape[0]
+    with measured charge q (its total over q is the window's recording probability)."""  # noqa: D205, D209
+    model, v = e.hist.model, e.values
     s = v["frontend"]["charge_scale"]
+    big = 1.0 + m > 0.5 * model.charge_max
+    phi, grid = _window_transform(model, v, jnp.where(big, 0.0, m))
+    pdf = _digitise(model, v, phi, grid)
     dq = model.charge_step * s
-    x = (q - e.charge_grid[0]) / dq
+    x = jnp.clip((q - e.charge_grid[0]) / dq, 0.0, e.charge_grid.shape[0] - 1.001)
     i = jnp.floor(x).astype(jnp.int32)
     f = x - i
-    pick = lambda j: jnp.take(tab, j, axis=1, mode="fill", fill_value=0.0)  # noqa: E731
-    dens = ((1.0 - f) * pick(i) + f * pick(i + 1)) / jnp.abs(dq)  # (J, Q)
-    n = jnp.arange(J, dtype=jnp.float32)[:, None]  # the window's other photoelectrons
-    lm = jnp.log(jnp.where(m > 0.0, m, 1.0))
-    pois = jnp.where(m > 0.0, n * lm - m - jax.lax.lgamma(n + 1.0), jnp.where(n == 0.0, 0.0, -jnp.inf))
+    pick = jnp.take_along_axis(pdf, jnp.stack([i, i + 1], -1), -1)
+    dens = jnp.maximum(((1.0 - f) * pick[:, 0] + f * pick[:, 1]) / dq, FLOOR)
     m1, m2 = model.charge.moments(v["charge"])
-    noise2 = v["frontend"]["charge_noise"] ** 2
-    big = _large_windows(q / s, m, J, m1, m2 - m1 * m1, noise2) + _log0(jnp.sum(tab[-1])) - jnp.log(jnp.abs(s))
-    return jax.nn.logsumexp(jnp.concatenate([pois + _log0(dens), big[None]]), 0)
+    mean = (1.0 + m) * m1 * s
+    var = ((m2 - m1 * m1) + m * m2) * s**2 + (v["frontend"]["charge_noise"] * s) ** 2
+    gauss = -0.5 * (q - mean) ** 2 / var - 0.5 * jnp.log(TWO_PI * var)
+    return jnp.where(big, gauss, jnp.log(dens))
 
 
 def hits_nll(e: ExpectedHits, data: Hits):
@@ -412,7 +368,6 @@ def hits_nll(e: ExpectedHits, data: Hits):
         extra_pe = _mass(Hm, tt, T0, tau, tau + W, cdf, sf) + _dark(eb, rows, tau, tau + W)
         return -jnp.log(dens) - _charge_logp(e, q, extra_pe) + gap + tail
 
-    per_hit = rows_map(
-        hits, K, CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + 4 * (e.windows.shape[0] + WINDOW_BAND)), CELL_BYTES
-    )
+    n_q = e.charge_grid.shape[0]
+    per_hit = rows_map(hits, K, CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + 16 * n_q), CELL_BYTES)
     return none + jnp.sum(per_hit)

@@ -238,23 +238,28 @@ up to about 1e-3, about 10 times the error the cubic split alone gives. Not meas
 **The limit.** Hit likelihoods, and fits on them, carry this error where a window goes unrecorded. Integrating r over
 each piece of the piecewise-linear node mass would remove it; that changes likelihood values and is not in 0.2.
 
-## The hit likelihood's charge above the grid's range
+## The hit likelihood's charge in its deep tail: float32 FFT round-off
 
-**What.** `hits_nll`'s charge density f(q | m) sums the windows of n photoelectrons. Those up to the value set's
-`charge_max_pe` are the SPE convolved n times on the charge grid, exact on the grid (in float32, to its own size); a
-larger window is the Gaussian of its compound charge. Above the grid's top (85.7 pe for the water Cherenkov sets) only
-those Gaussian windows contribute.
+**What.** `hits_nll`'s charge density f(q | m) is one float32 FFT per hit on the value set's charge grid (the SPE's
+transform through the compound Poisson sum, then the threshold and the noise). The transform's round-off is about
+1e-8 of the window's largest mass, so where the true density is smaller than that the value is the round-off: of
+either sign, a positive residue giving log f between about -17 and -24, a negative one the 1e-30 floor (-69.1).
+Above the grid's top (85.7 pe for the water Cherenkov sets) q is read at the top; at 1 + m above half the value set's
+`charge_max_pe` the window is one Gaussian of its compound charge.
 
-**Measured** (against a float64 direct sum of the same SPE, threshold and noise, m = 0 to 63): on the grid, every
-shipped hits set agrees to 0.1 nats but SK's at large m and small q (m = 60, q = 0.3 pe: -35.7 against -51.1; its SPE
-puts 12 % of a photoelectron's charge below 0.1 pe, a Gaussian window does not). Above the top, Hyper-K's and IWCD's
-sets agree within 6 % of log f, ANNIE's and SBND's X-ARAPUCA within 1.5 %; WCTE's and SK's SPEs reach 6.3 and 19.7
-pe, so their small windows reach past the top: a 100 pe hit at m = 0.5 gets -284 against -174 (WCTE) and -262
-against -59 (SK).
+**Measured** (against a float64 direct sum of the same SPE, threshold and noise, n-fold convolutions without an FFT; q =
+0.3, 1, 2, 5, 10, 20, 40, 64, 100 pe; m = 0.1, 0.5, 2, 10, 30): where the reference is above about -15 every set agrees
+to 0.05 nats (SK, WCTE, Hyper-K R14374, ANNIE R7081, SBND X-ARAPUCA). Below it the floor: WCTE at m = 0.5, q = 100 pe
+gives -18.3 against -174.4 (156 nats too likely), at q = 64 pe -18.0 against -105.1; Hyper-K R14374 at m = 0.5, q = 100
+pe -19.0 against -302.3; SK at m = 0.5, q = 100 pe (above the top) -69.1 against -58.6, at q = 64 pe -19.4 against
+-36.4.
 
-**The limit.** A hit far above what its window expects, or far below, is penalised as the Gaussian windows give it.
-f stays smooth in m and its tail has no round-off floor and no clamp. Raising a set's `charge_max_pe` tabulates more
-windows (cost: two products of that many N x N matrices per readout).
+**The limit.** A hit far above (or below) what its window expects gets a likelihood set by the round-off, not the
+spectrum, and not smooth in m there: such hits are fitted as less unlikely than they are. A grid long enough to reach
+every hit's charge (the next power of two over the largest charge and the windows' reach, no Gaussian switch) was
+measured: it removes the clip and the switch but not the floor (SK at m = 0.5, q = 100 pe: -19.3 against -58.6) and
+costs 3.1x to 5.1x on SK's hits at q up to 150 pe and m up to 100 (A100 and CPU, 1k and 16k hits); it is not taken.
+Reaching below the floor needs the density in log space, not an FFT.
 
 ## The comparisons' test at a loose level with fewer seeds than outputs
 

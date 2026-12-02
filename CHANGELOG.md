@@ -14,15 +14,6 @@ now, and what to do.
   X-ARAPUCA's table spread 0.063 ns late; now -0.11 % on each (the finite quantile sample), -0.012 ns. Every hits
   likelihood value moves: by a constant log(1 ns) and by the bias. `hits_nll` loses its `t_window` argument (a
   script passing it fails: drop it); the three time-spread forms have a `pdf`.
-- **`hits_nll`'s charge density is an exact sum over the window's photoelectrons.** f(q | m) was one FFT per hit on the
-  charge grid, floored at 1e-30 and clipped at the grid's top, switching to one Gaussian at 1 + m = half the grid: its
-  tail was the FFT's float32 round-off (non-monotone: SK at m = 0.5 gave -69 at 55 pe and -19 at 64 pe) and it stepped
-  by up to 0.2 nats at the switch (every water Cherenkov set). Now the windows up to the grid's range are the SPE
-  convolved directly (no FFT, every value to its own size; the SPE masses too), each larger window the Gaussian of its
-  compound charge, summed in log space with Poisson weights: smooth in m, no round-off floor, no clamp, no clip; on
-  the grid it agrees with a float64 direct sum (docs/explanation/known-limits.md, "The hit likelihood's charge above
-  the grid's range"). `ExpectedHits` gains `windows`; `hits.window_charge` is replaced by `hits.window_charges`.
-
 - **The comparisons' test counts the seeds that carry an output, not Kish's count over their values.**
   `lumen.tools.stats.mean_test` (the gradient gates' value and production tests, `check_gradient` and `python -m
   lumen.compare mc agree`) took an output's seeds as Kish's effective count of its per-seed values, which for a

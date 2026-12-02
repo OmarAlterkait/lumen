@@ -122,58 +122,37 @@ def test_emg_tts_closed_form():
     np.testing.assert_allclose(got, stats.exponnorm.cdf(x, 2.5 / 0.7, loc=-0.2, scale=0.7), atol=2e-6)
 
 
-def _charge_model(**over):
-    """A toy with a Gaussian SPE (sigma 0.35 pe: windows of n pe are N(n, 0.35^2 n)), no threshold, no charge noise."""
-    fe = dict(toys.toy_set()["frontend"], charge_noise_pe=0.0)
-    m = toys.model(threshold=None, frontend=fe, charge=dict(form="gauss_exp", sigma_pe=0.35, fraction=0.0, tau_pe=0.5),
-                   **over)  # fmt: skip
-    v = values(rd.Histograms(charge=None, model=m, group="pmt"), toys.params(m))
-    return m, v
-
-
-def test_a_window_of_n_photoelectrons_is_the_spe_convolved_n_times():
-    """The tabulated windows of n = 1..J photoelectrons are the SPE's n-fold convolution (bin masses, closed form for a
-    Gaussian SPE), recorded when positive; their totals are the recording probabilities."""
-    m, v = _charge_model()
-    w = np.asarray(rd.hits.window_charges(m, v))
+def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
+    """Q of a window of 1 + Poisson(m) photoelectrons (it opens at one): mass 1, mean (1 + m) m1, variance
+    (m2 - m1^2) + m m2; a Gaussian SPE in closed form."""
+    m = toys.model(threshold=None)
+    p = toys.params(m)
+    v = values(rd.Histograms(charge=None, model=m, group="pmt"), p)
+    mu = jnp.asarray([0.0, 0.3, 2.0, 7.5])
+    qpdf = rd.hits.window_charge(m, v, mu)
     q = rd.hits.charge_grid(m)[2]
-    n = np.arange(1, w.shape[0] + 1)[:, None]
-    dq = m.charge_step
-    s = 0.35 * np.sqrt(n)
-    want = (stats.norm.sf(q - dq / 2, n, s) - stats.norm.sf(q + dq / 2, n, s)) * (q > 0)
-    np.testing.assert_allclose(w, want, atol=1e-5)
-    n_neg = int(np.sum(q < 0))
-    spe = stats.norm.sf(q - dq / 2, 1, 0.35) - stats.norm.sf(q + dq / 2, 1, 0.35)
-    direct, c = [], spe  # the same bin masses convolved in float64 (binning widens a window by n dq^2 / 12)
-    for _ in range(w.shape[0]):
-        direct.append(c * (q > 0))
-        c = np.convolve(c, spe)[n_neg : n_neg + len(q)]
-    direct = np.array(direct)
-    tail = (q > n + 6 * s) & (direct > 1e-30)  # past 6 widths: each mass to its own size, no FFT round-off floor
-    np.testing.assert_allclose(w[tail], direct[tail], rtol=1e-3)
-    rec = w.sum(-1)
+    m1, m2 = (float(x) for x in m.charge.moments(v["charge"]))
+    np.testing.assert_allclose(qpdf.sum(-1), 1.0, rtol=1e-5)
+    mean = (qpdf * q).sum(-1)
+    np.testing.assert_allclose(mean, (1 + mu) * m1, rtol=2e-4)
+    var = (m2 - m1 * m1) + mu * m2
+    np.testing.assert_allclose((qpdf * q**2).sum(-1), var + ((1 + mu) * m1) ** 2, rtol=2e-3)
+    g = toys.model(threshold=None, charge=dict(form="gauss_exp", sigma_pe=0.35, fraction=0.0, tau_pe=0.5))
+    vg = values(rd.Histograms(charge=None, model=g, group="pmt"), toys.params(g))
+    qg = rd.hits.window_charge(g, vg, mu)
+    n = np.arange(1, 60)
+    pois = stats.poisson.pmf(n[None, :] - 1, np.asarray(mu)[:, None])
+    dq = g.charge_step
+    want = (
+        pois[:, :, None]
+        * (
+            stats.norm.cdf(q + dq / 2, n[:, None], 0.35 * np.sqrt(n[:, None]))
+            - stats.norm.cdf(q - dq / 2, n[:, None], 0.35 * np.sqrt(n[:, None]))
+        )[None]
+    ).sum(1)
+    np.testing.assert_allclose(qg, want, atol=5e-6)
+    rec = np.asarray(rd.hits.recorded(m, v))  # no threshold, no noise: a window is recorded when its charge is > 0
     np.testing.assert_allclose(float(rd.hits.record_probability(jnp.asarray(rec), 0.0)), rec[0], rtol=1e-6)
-
-
-def test_the_charge_density_is_the_window_sum_smooth_in_m_and_right_in_its_tail():
-    """log f(q | m) is log sum_n Pois(n - 1; m) N(q; n, 0.35^2 n) for a Gaussian SPE: in the bulk, in the tail (it was
-    the float32 FFT's round-off or a 1e-30 floor there, non-monotone in q) and past the grid; and continuous in m
-    (it stepped where it switched to a Gaussian, at 1 + m = half the grid's range)."""
-    m, v = _charge_model()
-    e = rd.expected_hits(toys.hist(m, n=50), toys.params(m))
-    q = np.array([0.5, 1.0, 3.0, 10.0, 20.0, 40.0, 80.0, 200.0])
-    n = np.arange(1, 3000)[:, None]
-    for mu in (0.5, 5.0, 40.0):
-        got = np.asarray(rd.hits._charge_logp(e, jnp.asarray(q, jnp.float32), jnp.full(len(q), mu, jnp.float32)))
-        lt = stats.poisson.logpmf(n - 1, mu) + stats.norm.logpdf(q, n, 0.35 * np.sqrt(n))
-        want = np.logaddexp.reduce(lt, 0)
-        np.testing.assert_allclose(got, want, atol=0.05, rtol=2e-3, err_msg=f"m = {mu}")
-    qf = jnp.linspace(3.0, 300.0, 600)
-    tail = np.asarray(rd.hits._charge_logp(e, qf, jnp.full(600, 0.5)))
-    assert np.isfinite(tail).all() and (np.diff(tail) < 0).all()
-    switch, near = 0.5 * m.charge_max - 1.0, jnp.asarray(q[q <= 40.0], jnp.float32)
-    lo, hi = (np.asarray(rd.hits._charge_logp(e, near, jnp.full(near.shape, switch + d))) for d in (-1e-3, 1e-3))
-    np.testing.assert_allclose(hi, lo, atol=0.02)
 
 
 def test_expected_waveform_delta_arrival():
