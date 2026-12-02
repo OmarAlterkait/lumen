@@ -158,6 +158,13 @@ now, and what to do.
   not sha256 (a reference's key and MANIFEST.json record its inputs); the tutorial's times as measured on an A100.
   docs/dev/README.md installs the families with `--no-deps`, so pip keeps your editable lumen.
 
+### Pinned
+
+- tallymap v0.9.3 (0.2.2 pinned v0.9.2), a patch release of fixes: three silent wrong results now raise (a 64-bit
+  output without x64, an uneven sharded item split, an input table past 2^31 elements), the xla backend's CPU
+  accumulator copies are gone, and `tm.clear_caches()` is added. A program that ran correctly on 0.9.2 gives the
+  same results (tallymap's CHANGELOG).
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
