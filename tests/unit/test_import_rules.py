@@ -45,6 +45,18 @@ def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp
     assert [c.name for c in det.parts.library.media["Shifter"].medium.channels] == ["wls"]
 
 
+def test_a_float64_detector_s_placements_are_checked_at_float64(tmp_path):
+    """The thin film makes the detector float64; its two counting slabs overlap by 100 nm, deeper than float64's
+    contact tolerance there (4e-9 m) and within float32's (3.4e-6 m). The placement check ran at float32 whatever
+    the file's precision, so it took the overlap for a contact and reported none."""
+    from lumen.format import io
+
+    text = film_gdml(HOLDERS[:2], film=2e-5).replace('x="0" y="700"', 'x="0" y="-690.0001"')
+    df = io.read(lumen.convert(_write(tmp_path, "overlap", text), tmp_path / "overlap.lumen", recipe=RECIPE))
+    assert df.precision == "float64"
+    assert any("Slab1LV owned by Slab0LV" in r for r in df.report), [r for r in df.report if "placement" in r]
+
+
 def _write(tmp_path, name, text):
     src = tmp_path / f"{name}.gdml"
     src.write_text(text)
