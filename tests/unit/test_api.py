@@ -126,6 +126,26 @@ def test_a_value_set_again_keeps_the_treedef(converted):
     assert jax.tree_util.tree_unflatten(*reversed(jax.tree_util.tree_flatten(q))).explain(k) == "user"
 
 
+def test_a_params_out_of_a_jitted_step_says_traced_and_is_not_refused(converted):
+    """The layers ride the treedef unseen, so a jit's cache hit returned the first call's layers: a ``source/`` key the
+    user set came back as the source's copy and simulate refused it. A Params from a trace now says "traced"."""
+    import jax
+
+    from lumen import sources
+
+    det = lumen.load(converted)
+    src = sources.Point(position=tuple(INSIDE), lam=400.0, n_photons=1e6)
+    p = src.parameters(det.params())
+    q = p.set("source/n_photons", 3.0)  # the user's value
+    k = "surfaces/Liner/REFLECTIVITY"
+    step = jax.jit(lambda x: x.set(k, x[k]))
+    step(p)
+    out = step(q)  # a cache hit of the trace of p
+    assert out.explain("source/n_photons") == "traced" and float(out["source/n_photons"]) == 3.0
+    lumen.simulate(det, src, out, samples=64, seed=0)  # was: "given as ['source/n_photons'] ... with other values"
+    assert jax.tree_util.tree_map(lambda v: v, q).explain("source/n_photons") == "user"  # concrete: layers kept
+
+
 def test_a_calibration_changes_values_never_the_file(converted):
     det = lumen.load(converted)
     path = cal.save(
