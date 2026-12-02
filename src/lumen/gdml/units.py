@@ -1,8 +1,11 @@
 """Units in GDML: CLHEP's table (Geant4's internal units mm, ns, MeV, rad) and the exact conversion to lumen's units.
 
-``UNITS`` maps every unit name a GDML expression may use to its value in Geant4's internal units, as CLHEP defines
-it. ``UNIT_TABLE`` is Geant4's units table, the names a ``unit``, ``lunit`` or ``aunit`` attribute may hold (an exact
-name, not an expression), each with its category.
+``UNITS`` maps every name a GDML expression may use to its value in Geant4's internal units: the names Geant4's GDML
+evaluator defines in 10.7.4 or in 11.2 (11.2's are a superset: 10.7.4's and um, nm, parsec, pc, minute, hour, day,
+year, millielectronvolt), so a file valid in either reads the same. A name's value is CLHEP's (SystemOfUnits.h:
+``_CLHEP``, else Geant4's units table) where it gives the name, else the 11.2 evaluator's own arithmetic
+(``_evaluator_units``). ``UNIT_TABLE`` is Geant4's units table, the names a ``unit``, ``lunit`` or ``aunit`` attribute
+may hold (an exact name, not an expression), each with its category.
 ``LENGTH_M`` and ``ENERGY_EV`` (``lumen.units``, shared with the YAML reader) give the units that are exact decimal
 multiples of a metre and an electronvolt: a plain literal in one of them converts by exact decimal arithmetic
 (``exact("12.5", LENGTH_M["mm"])`` is exactly 0.0125, rounded once), and anything else is evaluated with CLHEP's unit
@@ -19,7 +22,7 @@ import math
 import re
 from decimal import Decimal
 
-from lumen.units import C_M_S, E_CHARGE_C, H_PLANCK_J_S, NUMBER, TWO_PI
+from lumen.units import E_CHARGE_C, NUMBER
 
 _EV = 1.0e-6
 _JOULE = _EV / E_CHARGE_C
@@ -31,23 +34,21 @@ _CM = 10.0
 _PASCAL = _JOULE / (_M**3)
 # CLHEP's definitions (SystemOfUnits.h, PhysicalConstants.h), in the same arithmetic
 _PARSEC = 3.0856775807e16 * _M
-_C_LIGHT = C_M_S * _M / _S
-_H_PLANCK = H_PLANCK_J_S * _JOULE * _S
 
-UNITS = {
+_CLHEP = {
     "mm": 1.0, "millimeter": 1.0, "cm": 10.0, "centimeter": 10.0, "m": 1000.0,
     "meter": 1000.0, "km": 1.0e6, "kilometer": 1.0e6, "um": 1.0e-3,
     "micrometer": 1.0e-3, "nm": 1.0e-6, "nanometer": 1.0e-6,
     "angstrom": 1.0e-7, "fermi": 1.0e-12, "pc": _PARSEC, "parsec": _PARSEC,
     "mm2": 1.0, "cm2": 100.0, "m2": 1.0e6, "mm3": 1.0, "cm3": 1000.0,
-    "m3": 1.0e9, "L": 1.0e6, "l": 1.0e6, "liter": 1.0e6, "dL": 1.0e5,
+    "m3": 1.0e9, "L": 1.0e6, "liter": 1.0e6,
     "cL": 1.0e4, "mL": 1.0e3,
     "rad": 1.0, "radian": 1.0, "mrad": 1.0e-3, "milliradian": 1.0e-3,
     "deg": math.pi / 180.0, "degree": math.pi / 180.0, "sr": 1.0,
     "steradian": 1.0,
     "eV": _EV, "electronvolt": _EV, "keV": 1.0e-3, "kiloelectronvolt": 1e-3,
     "MeV": 1.0, "megaelectronvolt": 1.0, "GeV": 1.0e3, "gigaelectronvolt": 1e3,
-    "TeV": 1.0e6, "PeV": 1.0e9, "meV": 1.0e-9, "joule": _JOULE, "J": _JOULE,
+    "TeV": 1.0e6, "PeV": 1.0e9, "joule": _JOULE, "J": _JOULE,
     "s": _S, "second": _S, "ms": 1.0e6, "millisecond": 1.0e6, "us": 1.0e3,
     "microsecond": 1.0e3, "ns": 1.0, "nanosecond": 1.0, "ps": 1.0e-3,
     "picosecond": 1.0e-3, "Hz": 1.0 / _S, "hertz": 1.0 / _S,
@@ -56,15 +57,270 @@ UNITS = {
     "mole": 1.0, "mol": 1.0, "kelvin": 1.0, "K": 1.0,
     "pascal": _PASCAL, "Pa": _PASCAL, "bar": 1.0e5 * _PASCAL,
     "atmosphere": 101325.0 * _PASCAL, "atm": 101325.0 * _PASCAL,
-    "perCent": 0.01, "percent": 0.01, "perThousand": 0.001,
-    "perMillion": 1.0e-6, "candela": 1.0, "cd": 1.0,
-    "pi": math.pi, "twopi": TWO_PI, "halfpi": math.pi / 2,
-    "pi2": math.pi * math.pi, "e": math.e, "gamma": 0.577215664901532861,
-    "c_light": _C_LIGHT, "h_Planck": _H_PLANCK, "hbarc": _H_PLANCK / TWO_PI * _C_LIGHT,
-    "hbar_Planck": _H_PLANCK / TWO_PI,
-    "universe_mean_density": 1.0e-25 * _G / (_CM**3),
-    "inch": 25.4, "in": 25.4, "ft": 304.8, "foot": 304.8,
+    "candela": 1.0, "cd": 1.0,
+    "pi": math.pi, "e": math.e, "gamma": 0.577215664901532861,
 }  # fmt: skip
+_STD_MATH = ("pi", "e", "gamma", "radian", "rad", "degree", "deg")  # CLHEP's Evaluator::setStdMath variables
+
+
+def _evaluator_units(meter, kilogram, second, ampere, kelvin, mole, candela) -> dict:  # noqa: PLR0913, PLR0915 -- its signature and body are CLHEP's
+    """Return the names Geant4 11.2's GDML evaluator defines, with their values.
+
+    A line for line transcription of CLHEP's ``Evaluator::setSystemOfUnits`` (setSystemOfUnits.cc: the same arithmetic
+    in the same order), given the base units in Geant4's internal ones as ``G4GDMLEvaluator`` does. 11.2's names are
+    10.7.4's and um, nm, parsec, pc, minute, hour, day, year and millielectronvolt; its e_SI is CLHEP's (10.7.4's
+    evaluator has the older 1.60217733e-19).
+    """
+    v = {}
+    kilo_ = 1.0e03
+    mega_ = 1.0e06
+    giga_ = 1.0e09
+    tera_ = 1.0e12
+    peta_ = 1.0e15
+    deci_ = 1.0e-01
+    centi_ = 1.0e-02
+    milli_ = 1.0e-03
+    micro_ = 1.0e-06
+    nano_ = 1.0e-09
+    pico_ = 1.0e-12
+    m = meter
+    v["meter"] = m
+    v["metre"] = m
+    v["m"] = m
+    kg = kilogram
+    v["kilogram"] = kg
+    v["kg"] = kg
+    s = second
+    v["second"] = s
+    v["s"] = s
+    A = ampere
+    v["ampere"] = A
+    v["amp"] = A
+    v["A"] = A
+    K = kelvin
+    v["kelvin"] = K
+    v["K"] = K
+    mol = mole
+    v["mole"] = mol
+    v["mol"] = mol
+    cd = candela
+    v["candela"] = cd
+    v["cd"] = cd
+    rad = 1.0
+    v["radian"] = rad
+    v["rad"] = rad
+    v["milliradian"] = milli_ * rad
+    v["mrad"] = milli_ * rad
+    pi = 3.14159265358979323846
+    deg = rad * pi / 180.0
+    v["degree"] = deg
+    v["deg"] = deg
+    sr = 1.0
+    v["steradian"] = sr
+    v["sr"] = sr
+    Hz = 1.0 / s
+    v["hertz"] = Hz
+    v["Hz"] = Hz
+    N = m * kg / (s * s)
+    v["newton"] = N
+    v["N"] = N
+    Pa = N / (m * m)
+    v["pascal"] = Pa
+    v["Pa"] = Pa
+    atm = 101325.0 * Pa
+    v["atmosphere"] = atm
+    v["atm"] = atm
+    bar = 100000 * Pa
+    v["bar"] = bar
+    J = N * m
+    v["joule"] = J
+    v["J"] = J
+    W = J / s
+    v["watt"] = W
+    v["W"] = W
+    C = A * s
+    v["coulomb"] = C
+    v["C"] = C
+    V = J / C
+    v["volt"] = V
+    v["V"] = V
+    ohm = V / A
+    v["ohm"] = ohm
+    S = 1.0 / ohm
+    v["siemens"] = S
+    v["S"] = S
+    F = C / V
+    v["farad"] = F
+    v["F"] = F
+    T = V * s / (m * m)
+    v["tesla"] = T
+    v["T"] = T
+    Gs = 1.0e-4 * T
+    v["gauss"] = Gs
+    v["Gs"] = Gs
+    Wb = V * s
+    v["weber"] = Wb
+    v["Wb"] = Wb
+    H = Wb / A
+    v["henry"] = H
+    v["H"] = H
+    lm = cd * sr
+    v["lumen"] = lm
+    v["lm"] = lm
+    lx = lm / (m * m)
+    v["lux"] = lx
+    v["lx"] = lx
+    Bq = 1.0 / s
+    v["becquerel"] = Bq
+    v["Bq"] = Bq
+    v["kilobecquerel"] = kilo_ * Bq
+    v["kBq"] = kilo_ * Bq
+    v["megabecquerel"] = mega_ * Bq
+    v["MBq"] = mega_ * Bq
+    v["gigabecquerel"] = giga_ * Bq
+    v["GBq"] = giga_ * Bq
+    v["curie"] = 3.7e10 * Bq
+    v["Ci"] = 3.7e10 * Bq
+    v["millicurie"] = milli_ * 3.7e10 * Bq
+    v["mCi"] = milli_ * 3.7e10 * Bq
+    v["microcurie"] = micro_ * 3.7e10 * Bq
+    v["uCi"] = micro_ * 3.7e10 * Bq
+    Gy = J / kg
+    v["gray"] = Gy
+    v["Gy"] = Gy
+    v["kilogray"] = kilo_ * Gy
+    v["milligray"] = milli_ * Gy
+    v["microgray"] = micro_ * Gy
+    Sv = J / kg
+    v["sievert"] = Sv
+    v["Sv"] = Sv
+    mm = milli_ * m
+    v["millimeter"] = mm
+    v["mm"] = mm
+    cm = centi_ * m
+    v["centimeter"] = cm
+    v["cm"] = cm
+    v["decimeter"] = deci_ * m
+    km = kilo_ * m
+    v["kilometer"] = km
+    v["km"] = km
+    v["micrometer"] = micro_ * m
+    v["micron"] = micro_ * m
+    v["um"] = micro_ * m
+    v["nanometer"] = nano_ * m
+    v["nm"] = nano_ * m
+    parsec = 3.0856775807e16 * m
+    v["parsec"] = parsec
+    v["pc"] = parsec
+    v["angstrom"] = 1.0e-10 * m
+    v["fermi"] = 1.0e-15 * m
+    v["m2"] = m * m
+    v["mm2"] = mm * mm
+    v["cm2"] = cm * cm
+    v["km2"] = km * km
+    barn = 1.0e-28 * m * m
+    v["barn"] = barn
+    v["millibarn"] = milli_ * barn
+    v["mbarn"] = milli_ * barn
+    v["microbarn"] = micro_ * barn
+    v["nanobarn"] = nano_ * barn
+    v["picobarn"] = pico_ * barn
+    v["m3"] = m * m * m
+    v["mm3"] = mm * mm * mm
+    v["cm3"] = cm * cm * cm
+    v["cc"] = cm * cm * cm
+    v["km3"] = km * km * km
+    L = 1.0e-3 * m * m * m
+    v["liter"] = L
+    v["litre"] = L
+    v["L"] = L
+    v["centiliter"] = centi_ * L
+    v["cL"] = centi_ * L
+    v["milliliter"] = milli_ * L
+    v["mL"] = milli_ * L
+    dpt = 1.0 / m
+    v["diopter"] = dpt
+    v["dioptre"] = dpt
+    v["dpt"] = dpt
+    g = 0.001 * kg
+    v["gram"] = g
+    v["g"] = g
+    v["milligram"] = milli_ * g
+    v["mg"] = milli_ * g
+    v["millisecond"] = milli_ * s
+    v["ms"] = milli_ * s
+    v["microsecond"] = micro_ * s
+    v["us"] = micro_ * s
+    v["nanosecond"] = nano_ * s
+    v["ns"] = nano_ * s
+    v["picosecond"] = pico_ * s
+    v["ps"] = pico_ * s
+    minute = 60 * s
+    v["minute"] = minute
+    hour = 60 * minute
+    v["hour"] = hour
+    day = 24 * hour
+    v["day"] = day
+    year = 365 * day
+    v["year"] = year
+    v["milliampere"] = milli_ * A
+    v["mA"] = milli_ * A
+    v["microampere"] = micro_ * A
+    v["nanoampere"] = nano_ * A
+    v["kilohertz"] = kilo_ * Hz
+    v["kHz"] = kilo_ * Hz
+    v["megahertz"] = mega_ * Hz
+    v["MHz"] = mega_ * Hz
+    v["kilonewton"] = kilo_ * N
+    v["kN"] = kilo_ * N
+    v["kilobar"] = kilo_ * bar
+    v["kbar"] = kilo_ * bar
+    v["millibar"] = milli_ * bar
+    v["mbar"] = milli_ * bar
+    v["kilojoule"] = kilo_ * J
+    v["kJ"] = kilo_ * J
+    v["megajoule"] = mega_ * J
+    v["MJ"] = mega_ * J
+    v["gigajoule"] = giga_ * J
+    v["GJ"] = giga_ * J
+    e_SI = 1.602176634e-19
+    ePlus = e_SI * C
+    eV = ePlus * V
+    v["electronvolt"] = eV
+    v["eV"] = eV
+    v["millielectronvolt"] = milli_ * eV
+    v["kiloelectronvolt"] = kilo_ * eV
+    v["keV"] = kilo_ * eV
+    v["megaelectronvolt"] = mega_ * eV
+    v["MeV"] = mega_ * eV
+    v["gigaelectronvolt"] = giga_ * eV
+    v["GeV"] = giga_ * eV
+    v["teraelectronvolt"] = tera_ * eV
+    v["TeV"] = tera_ * eV
+    v["petaelectronvolt"] = peta_ * eV
+    v["PeV"] = peta_ * eV
+    v["kilowatt"] = kilo_ * W
+    v["kW"] = kilo_ * W
+    v["megawatt"] = mega_ * W
+    v["MW"] = mega_ * W
+    v["gigawatt"] = giga_ * W
+    v["GW"] = giga_ * W
+    v["kilovolt"] = kilo_ * V
+    v["kV"] = kilo_ * V
+    v["megavolt"] = mega_ * V
+    v["MV"] = mega_ * V
+    v["millifarad"] = milli_ * F
+    v["mF"] = milli_ * F
+    v["microfarad"] = micro_ * F
+    v["uF"] = micro_ * F
+    v["nanofarad"] = nano_ * F
+    v["nF"] = nano_ * F
+    v["picofarad"] = pico_ * F
+    v["pF"] = pico_ * F
+    v["kilogauss"] = kilo_ * Gs
+    v["kGs"] = kilo_ * Gs
+    return v
+
 
 # Geant4 10.7.4's units table (G4UnitsTable.cc, G4UnitDefinition::BuildUnitsTable): (name, symbol, category, value),
 # values from CLHEP's SystemOfUnits.h. A unit attribute is a name or symbol of it, looked up exactly
@@ -130,6 +386,13 @@ UNIT_TABLE: dict = {}
 for _name, _symbol, _category, _value in _G4_UNITS:  # the first entry of a name wins, as in GetValueOf's search
     for _key in (_name, _symbol):
         UNIT_TABLE.setdefault(_key, (_category, _value))
+
+_AMPERE = 1.0 / E_CHARGE_C / _S  # CLHEP: coulomb / second, coulomb = eplus / e_SI
+# a name's value: CLHEP's (the table above, else Geant4's units table) where it gives the name, else the evaluator's
+UNITS = {
+    n: _CLHEP[n] if n in _CLHEP else UNIT_TABLE[n][1] if n in UNIT_TABLE else v
+    for n, v in {**dict.fromkeys(_STD_MATH), **_evaluator_units(_M, _KG, _S, _AMPERE, 1.0, 1.0, 1.0)}.items()
+}
 
 LITERAL = re.compile(rf"^\s*{NUMBER}\s*$")  # lumen.units.NUMBER, the YAML reader's too
 PRODUCT = re.compile(rf"^\s*({NUMBER})\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*$")
