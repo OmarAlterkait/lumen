@@ -83,7 +83,9 @@ only when it prints PASS for every cell. A change after the run is a new commit 
 
 ## Hooks
 
-`.pre-commit-config.yaml` runs, all locally: ruff format and ruff check, mypy on the host-side modules, the site-path
+`.pre-commit-config.yaml` runs, all locally: ruff format and ruff check, mypy on the host-side modules (`--no-site-packages`:
+the environment's numpy stubs target its own Python, which `python_version = "3.10"` in `pyproject.toml` refuses; GitHub's
+lint job checks against numpy's stubs on Python 3.10), the site-path
 check (style rule 9: no absolute path outside the repository, no Slurm account) and the privacy guard on staged
 content, commit messages and every pushed commit. The guard reads its patterns from the file named by
 `LUMEN_PRIVATE_PATTERNS`, kept outside the repository; unset, it does nothing and says so.
