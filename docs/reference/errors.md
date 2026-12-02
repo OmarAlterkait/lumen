@@ -100,6 +100,7 @@ same for a detector written in YAML, raised there as `StructureError`.
 
 | Message | Meaning and fix |
 |---|---|
+| `no material in the detector volume <name> has RINDEX: Geant4 kills every optical photon there (NoRINDEX)` (`StructureError`; when the GDML gave RINDEX as a constant it adds `: <the left-out RINDEX lines>: give RINDEX as a table (coldim 2)`) | no volume inside the detector volume has a material Geant4 transports light in, so every photon would die where it starts. Give the medium (the water, the argon) a RINDEX table; a constant RINDEX (`coldim="1"`) is read by no Geant4 process, so the reader leaves it out: write it as a two-column matrix of energies and values |
 | `material <name> names no composition: give a density and its components (mass fractions or atom counts), or Z and a molar mass` | every material must say what it is made of: in GDML, `<D>` and `<fraction>` or `<composite>` elements, or Z and `<atom>` |
 | `material <name>: component <ref> is neither an element nor a material` | fix the reference |
 | `opticalsurface <name> has no '<attribute>' attribute. Geant4 would read a default and lumen cannot guess: add it in the GDML and convert again.` | write all four of `model`, `finish`, `type` and `value` |
