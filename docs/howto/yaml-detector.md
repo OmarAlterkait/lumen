@@ -99,7 +99,9 @@ materials:
 - **Properties** use Geant4's keys (`RINDEX`, `ABSLENGTH`, `RAYLEIGH`, `REFLECTIVITY`, `EFFICIENCY`, ...). A table
   is linear in photon energy, as Geant4 reads it, on at least two strictly ascending energies; a table on
   wavelengths is converted once with lumen.units.HC, h c in eV nm from the SI defining constants (recorded in the property's note). A constant is a bare
-  number: `RINDEX: 1.33`. A bare number is in the key's unit (lengths in m, times in ns, `GROUPVEL` in m / ns,
+  number (`EFFICIENCY: 0.25`), except for the keys of a medium's spectrum (`RINDEX`, `ABSLENGTH`, `RAYLEIGH`, `MIEHG`,
+  `WLSABSLENGTH`, `WLSCOMPONENT`), which `lumen.load` needs as tables: a constant index is
+  `RINDEX: {energy: [1.5, 5.0], value: [1.33, 1.33]}`. A bare number is in the key's unit (lengths in m, times in ns, `GROUPVEL` in m / ns,
   `ISOTHERMAL_COMPRESSIBILITY` in m3 / MeV), or write the unit: `"0.22*m/ns"`. Every key becomes a parameter,
   `materials/Water/ABSLENGTH`. A material without `RAYLEIGH` scatters as Geant4's G4OpRayleigh makes it: one named
   Water gets Geant4's table of water (at 283.15 K), one with `ISOTHERMAL_COMPRESSIBILITY` its own; give `RAYLEIGH` to

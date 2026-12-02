@@ -392,7 +392,8 @@ def _vertices(df: schema.DetectorFile, solid_order: list) -> tuple[list, dict]:
 
     A define is (name, (x, y, z) m); a tet's points are written in mm (lunit "mm": Geant4 scales them by it).
     """
-    defines, facets = [], {}
+    defines: list = []
+    facets: dict[str, str | np.ndarray] = {}  # "mm" (a tet) or a tessellated solid's vertex ids per facet
     for name in solid_order:
         s = df.solids[name]
         if s.type == "tet":

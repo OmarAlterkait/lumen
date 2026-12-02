@@ -1,5 +1,6 @@
 """lumen: a differentiable optical-photon simulation for neutrino detectors, written in JAX."""
 
+import logging
 from importlib.metadata import PackageNotFoundError, distribution
 
 from lumen import gdml, media, readout, sources
@@ -10,6 +11,20 @@ from lumen.params import Param, Params
 from lumen.readout import response
 from lumen.recipe import Recipe
 from lumen.sources import Photons, concat, source
+
+
+class _NoGpuPluginNoise(logging.Filter):
+    """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails): with ``lumen[cuda]`` on a machine
+    without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. A run that expects a GPU still raises
+    ``lumen.run.DeviceError``; every other jax message, a plugin that is missing or cannot load among them, is kept."""  # noqa: D205, D209
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not (record.getMessage().startswith("Jax plugin configuration error: Exception when calling")
+                    and "cuInit" in str(exc))  # fmt: skip
+
+
+logging.getLogger("jax._src.xla_bridge").addFilter(_NoGpuPluginNoise())  # before any jax backend starts
 
 LAZY_MODULES = (
     "compare",

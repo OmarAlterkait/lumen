@@ -80,3 +80,6 @@ class Trace:
     def read(self, cells):
         """Return the trace (n_traced, steps, len(TRACE_FIELDS)) from its output cells."""
         return np.asarray(cells, np.float32).reshape(self.n_traced, self.steps, len(TRACE_FIELDS))
+
+
+__all__ = ["TRACE_FIELDS", "Trace"]

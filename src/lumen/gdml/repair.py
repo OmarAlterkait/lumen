@@ -194,5 +194,7 @@ def main(argv):
     sys.stdout.write("\n".join(out or ["no edits"]) + "\n")
 
 
+__all__ = ["REPAIRS", "repair"]
+
 if __name__ == "__main__":
     main(sys.argv[1:])

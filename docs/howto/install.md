@@ -38,6 +38,11 @@ The last line should list a `CudaDevice`. If it lists only `CpuDevice`, JAX did 
 runs in that case, on the CPU. A job that expects a GPU and does not get one raises `DeviceError` instead
 ([errors](../reference/errors.md)).
 
+On a machine without a GPU, install without `[cuda]`. With `[cuda]` there, JAX's CUDA plugin fails (`cuInit`) at
+JAX's first use of a device and logs a "Jax plugin configuration error" traceback; it is harmless, and lumen drops it
+once imported (import lumen before your first `jax.devices()`). `JAX_LOGGING_LEVEL=CRITICAL` silences it in any
+case, with every other JAX message.
+
 To work on lumen itself, install a clone editable (see `docs/dev/README.md`):
 
 ```bash
@@ -58,7 +63,7 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 | Variable | What | Default |
 |---|---|---|
 | `LUMEN_CACHE` | lumen's cache root | `lumen-<user>` in the system's temporary directory (never under HOME) |
-| `TALLYMAP_CACHE` | tallymap's compiled kernels, CUDA and CPU | `$LUMEN_CACHE/tallymap` (lumen sets it; tallymap's own default is `~/.cache/tallymap`) |
+| `TALLYMAP_CACHE` | tallymap's compiled kernels, CUDA and CPU | `$LUMEN_CACHE/tallymap` (lumen sets it before it compiles a kernel; tallymap's own default is `~/.cache/tallymap`) |
 | `JAX_COMPILATION_CACHE_DIR` | JAX's persistent compilation cache (JAX's own setting; lumen sets nothing). Set it, with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0` (lumen's programs each compile in under JAX's 1 s threshold), to reuse compiled programs in new processes | none (JAX's: no persistent cache) |
 | `CUDA_CACHE_PATH` | the NVIDIA driver's own cache | `~/.nv/ComputeCache` (set it if HOME is small) |
 | `LUMEN_DETECTORS` | where calibrations are saved and found (a search path; a detector file is loaded by its path) | none |
@@ -67,7 +72,8 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 
 ## Compile time and photon counts
 
-The first run of a detector compiles its photon loop, which takes a few minutes. Later runs reuse the cache, in new
+The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 79 s with an empty cache
+and 40 s with a full one, on an A100-40GB. Later runs reuse the cache, in new
 processes too when JAX's persistent cache is set (`JAX_COMPILATION_CACHE_DIR`, above). Converting a detector with
 tens of thousands of sensors takes minutes, once. How many photons you need depends on the light per sensor; see [choosing the photon count](../tutorial/first-hour.md) in the tutorial, and check
 `Light.arrivals_error`.

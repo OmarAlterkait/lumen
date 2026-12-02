@@ -858,3 +858,6 @@ class GDMLDocument:
 def read(path) -> GDMLDocument:
     """Read a GDML file as Geant4 reads it (see the module docstring); what Geant4 refuses is a GDMLError."""
     return GDMLDocument(path).parse()
+
+
+__all__ = ["GDMLDocument", "GDMLError", "read"]

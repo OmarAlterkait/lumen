@@ -362,3 +362,7 @@ def detector_lv(df: DetectorFile) -> str:
         raise ValueError(f"the detector volume {df.detector_volume!r} is no volume, physvol or physvol path placed "
                          "under the world")  # fmt: skip
     return df.placements[chains[0][-1]].volume
+
+
+__all__ = ["Border", "Component", "Composition", "DetectorFile", "Element", "Isotope", "Material", "OpticsModel",
+           "Placement", "Property", "Skin", "Solid", "Surface", "Transform", "Volume"]  # fmt: skip

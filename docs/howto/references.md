@@ -48,7 +48,10 @@ apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference
 
 Any set of chunks is an unbiased sample of every source, with its photons launched counted, so a reference reduced
 from some of them is usable: its `MANIFEST.json` says `complete: false` and lists the chunks, and the checks run on the
-statistics it has. A later build adds the missing chunks; a complete reference is read-only.
+statistics it has. A later build adds the missing chunks; a complete reference is read-only. Until then the chunks
+stay in `references/<name>-<key>.chunks/` beside it (about the reference's size), which a complete build removes.
+The families' notebooks compare against a tenth of a reference's chunks (`--chunks 0-9` of 100); their cells print
+the command when the references are not built.
 
 ## Events recipes
 

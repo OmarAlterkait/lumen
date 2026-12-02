@@ -1,6 +1,7 @@
 """The environment reads and the atomic cache writes."""
 
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -69,6 +70,53 @@ def test_the_tallymap_cache_is_under_the_cache_root(monkeypatch, tmp_path):
     assert os.environ["TALLYMAP_CACHE"] == str(tmp_path / "c" / "tallymap")  # noqa: TID251 -- what tallymap reads
     monkeypatch.setenv("TALLYMAP_CACHE", str(tmp_path / "mine"))
     assert _env.tallymap_cache() == tmp_path / "mine"  # a directory named by the user is used as named
+
+
+def test_every_kernel_lumen_compiles_is_cached_under_its_cache_root_never_in_home(tmp_path):
+    """A kernel compiled outside the photon loop (``vmap_runner``: the placement check at conversion) lands under
+    ``LUMEN_CACHE``, not tallymap's default ``~/.cache/tallymap`` (NEW-8: lumen set TALLYMAP_CACHE in the loop only)."""
+    import subprocess
+    import sys
+
+    code = (
+        "import jax.numpy as jnp\n"
+        "from lumen import run\n"
+        "name = run.resolve_backend('cpu')[0]\n"
+        "f = run.vmap_runner(lambda tl, x: tl.add('z', 0, x), {'z': run.sum_output(1)}, name)\n"
+        "f(jnp.ones(4, jnp.float32))\n"
+    )
+    env = {k: v for k, v in os.environ.items() if not k.startswith("TALLYMAP_")}  # noqa: TID251 -- the child's env
+    env.update(HOME=str(tmp_path / "home"), LUMEN_CACHE=str(tmp_path / "cache"), JAX_PLATFORMS="cpu")
+    (tmp_path / "home").mkdir()
+    r = subprocess.run([sys.executable, "-c", code], env=env, capture_output=True, text=True, timeout=1200)
+    assert r.returncode == 0, r.stderr[-3000:]
+    assert not (tmp_path / "home" / ".cache").exists(), sorted(str(p) for p in (tmp_path / "home").rglob("*"))
+    assert any((tmp_path / "cache" / "tallymap" / "host").glob("k_*.so"))
+
+
+def test_jax_s_cuda_plugin_traceback_without_a_gpu_is_dropped_and_nothing_else():
+    """With ``lumen[cuda]`` on a machine without a GPU, jax 0.6.2 logs a traceback (its CUDA plugin's ``cuInit``
+    fails) at its first backend use; ``import lumen`` drops that record and keeps every other one of the logger's."""
+    import logging
+
+    import lumen  # noqa: F401 -- installs the filter
+
+    def record(msg, exc):
+        try:
+            raise exc
+        except RuntimeError:
+            info = sys.exc_info()
+        return logging.LogRecord("jax._src.xla_bridge", logging.ERROR, "xla_bridge.py", 444, msg,
+                                 ("jax_plugins.xla_cuda12",), info)  # fmt: skip
+
+    log = logging.getLogger("jax._src.xla_bridge")
+    calling = "Jax plugin configuration error: Exception when calling %s.initialize()"
+    no_gpu = RuntimeError("Unable to initialize backend 'cuda': INTERNAL: cuInit(0) failed: Unknown CUDA error 303")
+    assert not log.filter(record(calling, no_gpu))
+    assert log.filter(record(calling, RuntimeError("plugin version 0.6.0 does not match jaxlib 0.6.2")))
+    gone = "Jax plugin configuration error: Plugin module %s does not exist"
+    missing = logging.LogRecord("jax._src.xla_bridge", logging.WARNING, "xla_bridge.py", 434, gone, ("x",), None)
+    assert log.filter(missing)
 
 
 def test_importing_lumen_leaves_jax_s_compilation_cache_alone(tmp_path):

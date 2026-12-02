@@ -408,3 +408,6 @@ def rows(name, reference, light, res, names, tests, gated=True, **run) -> list: 
                                failing=[e for e, ok in zip(names, results, strict=True) if ok is False],
                                no_power=sum(ok is None for ok in results), **extra))  # fmt: skip
     return out
+
+
+__all__ = ["Event", "check", "compare", "compare_events", "extract", "read", "simulate"]

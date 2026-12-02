@@ -71,7 +71,10 @@ def _arc_segments(dphi, fixed=None, seg=SEGMENTS):
 def require():
     """Raise ImportError when the view extra is not installed."""
     if _mf is None:
-        raise ImportError("lumen.viewer needs manifold3d: install lumen's view extra (pip install -e '.[view]')")
+        raise ImportError(
+            "lumen.viewer needs manifold3d: install lumen's view extra "
+            '(pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git")'
+        )
 
 
 def segments_for(uses):

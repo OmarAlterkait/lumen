@@ -142,6 +142,38 @@ near the reference, so a run whose live values move far from a held reference ne
 
 A fit that moves such a value far should redraw at the new values (a reference per iteration, the default).
 
+A `@lumen.source` function with parameters draws its photons at their live values, never at a reference's, so its
+draw cannot be held fixed: `simulate(..., reference=)` with such a source is refused (`ValueError: source <name>: a
+function source draws its photons at its parameters' live values, so a reference= would not hold its draw fixed`).
+Run it without `reference=`. A function source without parameters, and every built-in source, takes a reference.
+
+## A step dump's derivative in a step's own deposit
+
+A step dump (`ScintillationSteps`, `CherenkovSteps`, an event's steps) chooses the step each photon comes from in
+proportion to the steps' light at the reference. A step of reference light 0 because its `edep`, charge or length is 0
+is never drawn, so the derivative of the light at it is 0. That is right for a derivative in a light yield, a Birks
+parameter or a charge (q^2 has slope 0 at q = 0), but a tangent on that step's own `edep` has a slope that is not 0,
+and lumen gives 0 for it. Steps dark only because they are below the Cherenkov threshold are covered (a share of the
+draws is kept for them). To differentiate in a step's deposit, give it a small positive `edep` at the reference.
+
+## A complex-index reflector's polarisation
+
+**What.** A complex-index reflector (dielectric_metal with REALRINDEX and IMAGINARYRINDEX and no REFLECTIVITY, a
+photocathode) reflects as much light as Geant4's (lumen's reflectance against Geant4's GetReflectivity: within 5.5e-7,
+in float32, over 300 random incidences, indices and states), but leaves the photon in another polarisation: lumen
+applies Fresnel's complex amplitudes r_s and r_p to the photon's state, Geant4's polished DielectricMetal the perfect
+mirror's. At n1 = 1.47 onto 2.9 + 1.6i at 50 deg the s share of the reflected light is 0.802 in lumen against 0.651
+in Geant4.
+
+**Why.** lumen's state is the one Fresnel's equations give for a metal, and Geant4 does not apply one rule itself (its
+unified non-polished branch projects the state onto TE or TM). This is a deliberate departure from Geant4
+([decision 31](../dev/decisions.md)).
+
+**How large.** Averaged over the orientation of the next surface the light is the same. At a next surface parallel
+to the reflector (a cathode behind a window) the next reflection is 23 to 29 % (relative) higher in lumen.
+
+**Who is affected.** None of the shipped detectors has a complex-index surface.
+
 ## Light lost where an opaque volume overlaps a transparent one
 
 **What.** Where a volume of a medium without RINDEX (steel, say) overlaps a transparent one, a photon leaving the

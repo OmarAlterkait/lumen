@@ -50,6 +50,24 @@ now, and what to do.
   compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and
   WCTE, two seeds, on an H200); water and liquid argon keep their grids.
 
+### Fixes
+
+- **No kernel lands in HOME.** The kernels compiled outside the photon loop (the placement check of a conversion, the
+  health sums) went to tallymap's default `~/.cache/tallymap` although `LUMEN_CACHE` was set: lumen set
+  `TALLYMAP_CACHE` only in the photon loop. It now sets it when it loads tallymap, so every kernel is under
+  `$LUMEN_CACHE/tallymap` (or your `TALLYMAP_CACHE`). The kernels already in `~/.cache/tallymap` can be deleted.
+- **No CUDA traceback on a machine without a GPU.** With `lumen[cuda]` installed there, JAX's CUDA plugin logged an
+  11-line "Jax plugin configuration error ... cuInit" traceback before every run. `import lumen` now drops that one
+  message (every other JAX message is kept; a run that expects a GPU still raises `DeviceError`).
+
+### Docs
+
+- Corrected where the guides disagreed with lumen: a YAML `RINDEX` (and the other spectrum keys) must be a table
+  (a constant converts, then `lumen.load` refuses it); GDML names are stored without Geant4's `0x...` suffix; a
+  source's `source/<field>` keys exist after `source.parameters(det.params())`; references.json holds recipes,
+  not sha256 (a reference's key and MANIFEST.json record its inputs); the tutorial's times as measured on an A100.
+  docs/dev/README.md installs the families with `--no-deps`, so pip keeps your editable lumen.
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change

@@ -85,10 +85,12 @@ minimal Geant4 application): lumen's charge is 1.076 times WCSim's there. lumen 
 manifest scaled the frame's reflectivity by 0.8182 to match that loss; no reference is scaled to agree now. A
 detector outside lumen's families, a private one included, uses the same commands and rule with its own manifest.
 
-Every reference product is listed with its sha256, its producer (binary, flags, seed, chunking) and any patch, in
-`src/lumen/compare/references.json`. The g4ref products in use carry a three-line patch
-(`tools/g4ref/velocity_after_relocation.patch`): after a reflection at a relocation into an overlapping sibling volume
-the photon speed is that of the volume it continues in. The patch changes no charge reference and moves only the
+Every reference is built from a recipe (its tool, inputs, flags and seed) in `src/lumen/compare/references.json`, or
+in its family's. The manifests record no sha256: a built reference names itself by its key (`lumen.compare.recipes`),
+the sha256 of the recipe, the seed, every input file, the tool's source and the tool chain lumen-sim records, and its
+`MANIFEST.json` lists them, so the same recipe and image rebuild the same key. g4ref (`src/lumen/compare/g4ref.cc`,
+in the key) holds the change in `tools/g4ref/velocity_after_relocation.patch`: after a reflection at a relocation into
+an overlapping sibling volume the photon speed is that of the volume it continues in. The patch changes no charge reference and moves only the
 arrival times of overlap toys (the table below, z of lumen against Geant4's mean arrival time).
 
 | overlap toy | z against stock g4ref | z against patched g4ref |

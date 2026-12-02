@@ -395,3 +395,6 @@ def pulls(cov, space):
         a.set(xlabel="(fit - truth) / sigma", title=f"{k}\ncovered {cov.covered[i]:.2f} (expect {SIGMA_1:.2f} ± "
               f"{err:.2f})")  # fmt: skip
     return fig
+
+
+__all__ = ["compare", "compare_events", "convergence", "display", "errors", "event", "profile", "pulls", "scan"]

@@ -37,7 +37,7 @@ repos:
         stages: [pre-commit]
       - id: mypy
         name: mypy (host-side code)
-        entry: mypy
+        entry: mypy --no-site-packages
         language: system
         pass_filenames: false
         files: ^src/lumen/
