@@ -276,6 +276,28 @@ def test_a_run_refuses_more_photons_than_its_ids_hold_and_clashing_diagnostic_na
         lumen.simulate(det, src, samples=64, seed=0, chunk=32, diagnostics=(Probe("a"),))
 
 
+def test_a_run_s_photon_counts_are_positive_whole_numbers(converted):
+    """samples, chunk and events are counts: 0, a negative or a fraction is refused with its name, never truncated
+    (samples=2.7 ran 2 photons) or run into an unrelated error; a whole float such as 1e3 is a count. A FromArrays of
+    no rows is refused."""
+    from lumen import sources
+
+    det = lumen.load(converted)
+    src = sources.Point(position=tuple(INSIDE), lam=400.0, n_photons=1e6)
+    for bad in (0, -3, 0.5, 2.7, True, float("nan"), float("inf"), "8"):
+        with pytest.raises(ValueError, match="samples is a positive whole number"):
+            lumen.simulate(det, src, samples=bad, seed=0)
+    for name in ("chunk", "events"):
+        for bad in (0, 1.5):
+            with pytest.raises(ValueError, match=f"{name} is a positive whole number"):
+                lumen.simulate(det, src, samples=64, seed=0, **{name: bad})
+    light = lumen.simulate(det, src, samples=64.0, seed=0, chunk=32.0)
+    assert dict(light.provenance)["samples"] == 64
+    empty = sources.FromArrays(np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0), np.zeros(0), np.zeros(0))
+    with pytest.raises(ValueError, match="has no rows"):
+        lumen.simulate(det, empty, seed=0)
+
+
 def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     """Before launch the device's free bytes pay the readout's float32 cells (and the derivative's tangents) until
     they are made, and must hold them twice (the histograms at the run's end); a launch's records and a readout

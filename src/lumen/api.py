@@ -995,8 +995,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     params, source, invalid = values.check(det, params, source, reference)
     controls = steps.Controls() if controls is None else controls
     samples = _samples(source, params, samples)
-    if chunk is not None and int(chunk) < 1:
-        raise ValueError(f"simulate: chunk is a number of photons >= 1, got {chunk}")
+    chunk = None if chunk is None else _count("chunk", chunk)
     # every launch has `size` rows, a power of two (at most the chunk): one compiled loop and one emission per size,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
@@ -1265,10 +1264,13 @@ def _samples(source, params, samples) -> int:
     if rows is None and samples is None:
         raise ValueError(f"simulate: samples is the number of Monte Carlo photons to draw from the "
                          f"{type(source).__name__} (a positive int), got {samples}")  # fmt: skip
-    if rows is not None and samples is not None and int(samples) != rows:
+    if rows == 0:
+        raise ValueError(f"simulate: the {type(source).__name__} has no rows: a run of no photons has nothing to trace")
+    samples = None if samples is None else _count("samples", samples)
+    if rows is not None and samples is not None and samples != rows:
         raise ValueError(f"simulate: a {type(source).__name__} of one photon per row emits its {rows} rows, each once; "
-                         f"samples={int(samples)} is not its row count (leave samples out)")  # fmt: skip
-    n = int(samples) if rows is None else rows
+                         f"samples={samples} is not its row count (leave samples out)")  # fmt: skip
+    n = samples if rows is None else rows
     if n > MAX_PHOTONS:  # a photon's id is an int32: past it ids and random keys repeat
         raise ValueError(f"simulate: {n} photons; a run traces at most {MAX_PHOTONS} (2^31 - 1, the range of the "
                          "photon ids): split the run into calls of at most that many photons, each with its own "
@@ -1276,13 +1278,17 @@ def _samples(source, params, samples) -> int:
     return n
 
 
+def _count(name: str, value) -> int:
+    """Return ``value`` as an int when it is a whole number >= 1 (``2**20`` or ``1e6``), else refuse it."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)) \
+            or not float(value).is_integer() or value < 1:  # fmt: skip
+        raise ValueError(f"simulate: {name} is a positive whole number, got {value!r}")
+    return int(value)
+
+
 def _events(events) -> int:
     """Return the event axis's length (0: none)."""
-    if events is None:
-        return 0
-    if int(events) < 1:
-        raise ValueError(f"simulate: events is a positive number of events, got {events}")
-    return int(events)
+    return 0 if events is None else _count("events", events)
 
 
 def _event_photons(source, params, n_ev: int, samples: int):
