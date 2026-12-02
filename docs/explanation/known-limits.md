@@ -256,6 +256,22 @@ against -59 (SK).
 f stays smooth in m and its tail has no round-off floor and no clamp. Raising a set's `charge_max_pe` tabulates more
 windows (cost: two products of that many N x N matrices per readout).
 
+## The comparisons' test at a loose level with fewer seeds than outputs
+
+**What.** `stats.mean_test` refers the largest |score| over its outputs to the largest |N(0, R)|, R the outputs'
+correlation estimated from the seeds. With K seeds R has rank at most K - 1: when the outputs are more than that and
+nearly independent, the simulated null is the largest of fewer effective normals than the outputs hold, so the test
+rejects slightly more often than its level.
+
+**Measured** (paired; size over the level, 6000 runs at 0.05, 40000 at 0.00135): independent outputs, 16 seeds x 42
+outputs: 1.16 (+-0.06) at 0.05, 0.72 (+-0.14) at 0.00135; 64 x 42: 1.07 and 0.76. The unit test's layout (20 groups' Q
+and Tw, nearly the same light, and the totals), 16 x 42: 1.04 and 0.96; 64 x 42: 0.96 and 0.67.
+
+**The limit.** Only at loose levels: at the gates' levels (ALPHA / tests, at most 0.00135) the measured size is at
+most the level. Sidak's bound, valid for any correlation, needs no estimate of R but
+counts a group's Q and Tw twice (0.33 to 0.50 of the level on that layout); refusing seeds <= outputs would refuse the
+gradient check's value test (16 seeds x 42 outputs) and the MC gate (16 x 21). Neither is taken.
+
 ## Overlapping or protruding placements: a point has one owner
 
 **What.** Geant4 takes sibling volumes as disjoint and daughters as inside their mothers; where a detector's geometry
