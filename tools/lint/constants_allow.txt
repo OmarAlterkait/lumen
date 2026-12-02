@@ -338,3 +338,8 @@ viewer/server.py | <module> | 16 | 1 | choice | stated in place: the token's ran
 geometry/walls.py | <module> | 20261130 | 1 | structural | the census's seed: any fixed value (an identity, not a quantity)
 geometry/walls.py | _torus | 4 | 3 | structural | exact math (the torus quartic's coefficients, its four roots)
 geometry/walls.py | chords | 3 | 1 | structural | three axes (directions in 3-D)
+_env.py | host_note | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+_env.py | host_note | 1024.0 | 2 | derivable | bytes per KiB (/proc/meminfo's and /proc/self/status's kB unit)
+_memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+run.py | room_note | 1000000000.0 | 3 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+run.py | room_note | 1000000.0 | 1 | derivable | bytes per MB in an error message (a unit: 1e6 B)

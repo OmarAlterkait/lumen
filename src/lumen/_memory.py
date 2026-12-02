@@ -43,6 +43,22 @@ def free(backend) -> float:
     return _env.host_available()
 
 
+def free_note(backend) -> str:
+    """Return what ``free`` read, for an error message: a GPU's limit and bytes in use, else the host's numbers
+    (``lumen._env.host_note``)."""  # noqa: D205, D209
+    import jax
+
+    from lumen import _env
+    from lumen.run import _jax_on_cpu
+
+    if backend != "cpu" and not _jax_on_cpu():
+        stats = jax.devices()[0].memory_stats() or {}
+        if "bytes_limit" in stats:
+            return (f"device limit {stats['bytes_limit'] / 1e9:.2f} GB, "
+                    f"{stats.get('bytes_in_use', 0) / 1e9:.2f} GB in use")  # fmt: skip
+    return _env.host_note()
+
+
 def share(free_bytes: float, kept: float = 0.0) -> float:
     """Return the bytes one launch may take: 1/``SHARE`` of ``free_bytes`` less the ``kept`` bytes (0 at least)."""
     return max(free_bytes - kept, 0.0) / SHARE

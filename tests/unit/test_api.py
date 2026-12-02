@@ -320,6 +320,9 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     assert runner.capacity(room, records=3) == 4  # given: the power of two at or above it
     with pytest.raises(runner.RecordsUnknown, match="not one deposit record"):
         runner.capacity(0)
+    stated = r"free 0\.001 GB \(.*MemAvailable.*\); kept .* fixed \+ .* per record"  # the numbers it decided on
+    with pytest.raises(runner.RecordsUnknown, match=stated):
+        runner.capacity(0, why=lambda: runner.room_note(1e6, 0.0, fields, False, "cpu"))
     with pytest.raises(MemoryError, match="records="):
         runner.capacity(room, records=2 * room + 1)
     held = {"sensor": jnp.zeros(1000, jnp.int32), "q": jnp.zeros(1000, jnp.float32)}
@@ -835,6 +838,31 @@ def test_the_class_table_is_the_navigator_s_volumes_by_name(converted):
     swapped = SimpleNamespace(n=len(names), n_mesh=0, names=list(names)[::-1])
     with pytest.raises(tracked.GeometryError, match="would attach to other volumes"):
         tracked.classes(swapped, det.parts.nav_scene, det.parts.optics)
+
+
+@pytest.mark.parametrize("backend", ["cpu", "xla"])
+def test_a_run_fits_a_ci_runner_s_memory(converted, monkeypatch, tmp_path, backend):
+    """On a machine like GitHub's runner, a small run is planned and runs, on tallymap's kernel backend ("cpu") and
+    its xla backend: 1.5 GB available (MemAvailable; the other test workers hold the rest of its 16 GB) and no cgroup
+    memory limit, the memory a CI runner reported when tallymap 0.9.1's statement of an xla Records launch (876 MB
+    fixed for lumen's record on the CPU) left not one slot in the launch's share (RecordsUnknown, lumen CI runs
+    46753667070 and 46755846461). Deterministic: the host's reading is pinned (lumen._env's /proc and cgroup files),
+    not the machine's."""
+    from test_env import _host
+
+    from lumen import _memory, sources
+    from lumen.run import _jax_on_cpu
+
+    if not _jax_on_cpu():
+        pytest.skip("the xla backend reads the host's memory when JAX runs on the CPU (the unit tier's setting)")
+
+    env = _host(monkeypatch, tmp_path / "host", "0::/system.slice/runner.service\n",
+                {"system.slice/runner.service/memory.max": "max\n",
+                 "system.slice/runner.service/memory.current": f"{int(15.5e9)}\n"}, 1.5)  # fmt: skip
+    assert env.host_available() == pytest.approx(1.5e9, rel=1e-6) and _memory.free(backend) == env.host_available()
+    det = lumen.load(converted)
+    light = lumen.simulate(det, sources.Point(INSIDE, n_photons=1e3, lam=400.0), samples=256, seed=1, backend=backend)
+    assert np.isfinite(np.asarray(light.arrivals)).all() and float(np.asarray(light.arrivals).sum()) > 0
 
 
 def test_a_run_s_first_launch_starts_at_the_slots_an_earlier_launch_needed(converted):

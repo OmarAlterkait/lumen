@@ -1086,10 +1086,11 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             rows = first_rows if first_rows is not None else emit_rows(first, count)
             free = free_for(rows)
             room = _record_room(free, fields, derivative, r, backend)
+            why = _room_why(free, fields, derivative, r, backend)
             shape = (local, truth is not None, on, size, det.precision)
             # the first guess: records=, else the most slots a launch of this shape ran with in an earlier run
             start = cap if cap is not None else runner.pow2(records) if records is not None else seen.get(shape)
-            slots = runner.capacity(room, rows=size, counted=start)
+            slots = runner.capacity(room, rows=size, counted=start, why=why)
             t, labels, ev_bad = launch(first, count, rows, slots)
             appended = int(t.count)
             over, need = runner.overflow(appended, t.dropped, slots)
@@ -1102,7 +1103,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                 if chunk is not None or probes or size == 1:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
-                                      "smaller chunk") from None  # fmt: skip
+                                      f"smaller chunk ({why()})") from None  # fmt: skip
                 size = max(1, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
                 first_rows, cap = None, None
                 continue  # the same photons again, in launches of the size that fits
@@ -1122,8 +1123,9 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                                  "jax.jit and jax.vmap")  # fmt: skip
             spans = ro.photon_chunks(int(samples), size)
             free = free_for(first_rows)
-            room = _record_room(free, fields, derivative, r, backend, runner.batch_size((ops, key, first_rows)))
-            slots = runner.capacity(room, records=records)
+            batch = runner.batch_size((ops, key, first_rows))
+            room = _record_room(free, fields, derivative, r, backend, batch)
+            slots = runner.capacity(room, records=records, why=_room_why(free, fields, derivative, r, backend, batch))
 
             def body(c, fc):  # one chunk: its launch, refused when it overflows (``guard``), added into the cells
                 acc, nonfinite, bad = c
@@ -1221,13 +1223,28 @@ def _record_room(free, fields, derivative, layouts, backend, batch: int = 1) -> 
     (``lumen._memory.share``) of what ``free`` leaves beside the readout's smallest block (the arrivals and its
     largest sensor's exact cells, ``lumen.readout.fill.plan``)."""  # noqa: D205, D209
     from lumen import run as runner
+
+    block = _block_bytes(layouts, derivative, backend, batch)
+    return runner.records_room(_memory.share(free, block), fields, derivative, backend, batch)
+
+
+def _block_bytes(layouts, derivative, backend, batch: int = 1) -> float:
+    """Return the bytes of the readout's smallest block a launch's records are kept beside (``_record_room``)."""
+    from lumen import run as runner
     from lumen.readout import fill
 
     rs = tuple(layouts)
     n_all = rs[0].n_sensors if rs[0].index is None else len(rs[0].index)
     cells = len(fill.ARRIVALS) * max(rs[0].events, 1) * n_all + max(fill.sensor_cells(x) for x in rs)
-    block = runner.readout_bytes(cells, derivative, backend) * batch
-    return runner.records_room(_memory.share(free, block), fields, derivative, backend, batch)
+    return runner.readout_bytes(cells, derivative, backend) * batch
+
+
+def _room_why(free, fields, derivative, layouts, backend, batch: int = 1):
+    """Return a callable stating the numbers ``_record_room`` decided from (``lumen.run.room_note``)."""
+    from lumen import run as runner
+
+    return lambda: runner.room_note(free, _block_bytes(layouts, derivative, backend, batch), fields, derivative,
+                                    backend, batch)  # fmt: skip
 
 
 def _recorded_int(v):

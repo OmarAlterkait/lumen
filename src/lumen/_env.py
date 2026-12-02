@@ -172,6 +172,26 @@ def host_available() -> float:
     return max(out, 0.0)
 
 
+def host_note() -> str:
+    """Return the numbers ``host_available`` decides from, for an error message: the machine's ``MemAvailable``, the
+    nearest cgroup memory limit and the bytes it holds that cannot be reclaimed (or that none has a limit), and this
+    process's resident memory (``VmRSS``)."""  # noqa: D205, D209
+    gb = lambda b: f"{b / 1e9:.2f} GB"  # noqa: E731
+    try:
+        info = dict(ln.split(":", 1) for ln in MEMINFO.read_text().splitlines() if ":" in ln)
+        avail = gb(float(info["MemAvailable"].split()[0]) * 1024.0)
+    except (OSError, KeyError, ValueError):
+        avail = "unknown"
+    try:
+        st = dict(ln.split(":", 1) for ln in Path("/proc/self/status").read_text().splitlines() if ":" in ln)
+        rss = gb(float(st["VmRSS"].split()[0]) * 1024.0)
+    except (OSError, KeyError, ValueError):
+        rss = "unknown"
+    lim = _limited_cgroup()
+    cg = "no cgroup memory limit" if lim is None else f"cgroup limit {gb(lim[0])}, {gb(lim[1])} of it held"
+    return f"host MemAvailable {avail} of {gb(host_ram())} RAM, {cg}, this process {rss} resident"
+
+
 def tallymap_cache() -> Path:
     """Return tallymap's kernel cache (CUDA and CPU): ``TALLYMAP_CACHE``, else ``<cache root>/tallymap``, set for it."""
     value = os.environ.get(TALLYMAP_CACHE)
