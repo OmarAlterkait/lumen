@@ -5,8 +5,9 @@ every material and every optical surface. Use it before you write a recipe, to s
 after, to check that the detector volume and the sensors are the ones you meant; and to look up a table (an
 absorption length, a reflectivity) against wavelength without writing a script.
 
-It needs the `view` extra (`pip install -e ".[view]"`, which adds `manifold3d` for the solids' booleans) and a browser
-with WebGL; the page loads nothing from the network. Nothing it shows changes how a detector is converted or simulated.
+It needs the `view` extra (`pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git"`, which adds
+`manifold3d` for the solids' booleans) and a browser with WebGL; the page loads nothing from the network. Nothing it
+shows changes how a detector is converted or simulated.
 
 ## Open a detector
 

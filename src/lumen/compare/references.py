@@ -223,3 +223,7 @@ def inside_store(path, extra=()) -> bool:
     roots = {Path(m["store"]) for m in manifests(extra) if m.get("store")} | {store()}
     p = Path(path).resolve()
     return any(p == r.resolve() or r.resolve() in p.parents for r in roots)
+
+
+__all__ = ["ReferenceStoreError", "ReferenceUnavailableError", "inside_store", "manifests", "names", "product",
+           "spec", "store"]  # fmt: skip

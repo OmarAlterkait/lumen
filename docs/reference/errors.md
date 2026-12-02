@@ -10,26 +10,27 @@ In the messages below, `<...>` stands for a value filled in at run time (a volum
 
 Most lumen errors are subclasses of Python's own, so `except ValueError` still catches them:
 
-| Error | Base | Raised when |
-|---|---|---|
-| `GDMLError` | `ValueError` | the GDML cannot be read as Geant4 reads it |
-| `ImportRefused` | `ValueError` | the GDML is readable but lumen cannot convert it faithfully |
-| `OpticsRefused` | `DescriptionError` | a material or surface uses optics lumen does not implement, or is inconsistent |
-| `LibraryError` | `ValueError` | a recipe's sensor groups or optics choices do not fit the detector |
-| `FormatError` | `ValueError` | a detector file is damaged, from a newer lumen, or would be overwritten |
-| `SensorValuesError` | `ValueError` | a sensor value set is malformed or cannot be found |
-| `UnknownParamKey` | `KeyError` | a parameter key that the detector does not have |
-| `GradientNotAvailable` | `ValueError` | a derivative lumen cannot give in this version |
-| `LawError` | `ValueError` | a material table has bad values at its knots |
-| `ExportError` | `ValueError` | a detector file cannot be written as GDML that Geant4 reads the same way |
-| `DeviceError` | `RuntimeError` | a GPU was expected but JAX is not using it |
-| `ClosedOverValues` | `ValueError` | a plug-in's code captured a parameter value instead of taking it as an input |
-| `ReferenceStoreError` | `LookupError` | a validation check cannot find its reference data |
-| `SourceError` | `ValueError` | a source function's output breaks its declaration (docs/howto/extending.md) |
-| `ModelError` | `ValueError` | a registered optics model's output breaks the rules of model code (docs/howto/extending.md) |
-| `InertKeysWarning` | `UserWarning` | the GDML's materials carry keys no Geant4 optical process reads (a collaboration's own constants, for example); they are kept inert, unread, as Geant4 ignores them. `Recipe(material_keys=frozenset({...}))` chooses the keys to read instead |
-| `CalibrationMismatch` | `ValueError` | a calibration was made for another detector file (its digest differs) |
-| `BoundaryError`, `TreeError`, `GeometryError`, `DescriptionError`, `OpticsError` | `ValueError` | internal consistency checks of the geometry and surface build; see [the last section](#internal-consistency-checks) |
+| Error | Import from | Base | Raised when |
+|---|---|---|---|
+| `GDMLError` | `lumen.gdml.reader.GDMLError` | `ValueError` | the GDML cannot be read as Geant4 reads it |
+| `ImportRefused` | `lumen.gdml.importer.ImportRefused` | `ValueError` | the GDML is readable but lumen cannot convert it faithfully |
+| `OpticsRefused` | `lumen.rules.optics.OpticsRefused` | `DescriptionError` | a material or surface uses optics lumen does not implement, or is inconsistent |
+| `LibraryError` | `lumen.build.library.LibraryError` | `ValueError` | a recipe's sensor groups or optics choices do not fit the detector |
+| `FormatError` | `lumen.format.io.FormatError` | `ValueError` | a detector file is damaged, from a newer lumen, or would be overwritten |
+| `YAMLError` | `lumen.format.yaml.YAMLError` | `ValueError` | a detector written in YAML cannot be read: its syntax, an unknown or missing field, a bad value, a broken rule |
+| `SensorValuesError` | `lumen.sensors.SensorValuesError` | `ValueError` | a sensor value set is malformed or cannot be found |
+| `UnknownParamKey` | `lumen.params.UnknownParamKey` | `KeyError` | a parameter key that the detector does not have |
+| `GradientNotAvailable` | `lumen.sources.GradientNotAvailable` | `ValueError` | a derivative lumen cannot give in this version |
+| `LawError` | `lumen.media.laws.LawError` | `ValueError` | a material table has bad values at its knots |
+| `ExportError` | `lumen.gdml.ExportError` | `ValueError` | a detector file cannot be written as GDML that Geant4 reads the same way |
+| `DeviceError` | `lumen.run.DeviceError` | `RuntimeError` | a GPU was expected but JAX is not using it |
+| `ClosedOverValues` | `lumen.run.ClosedOverValues` | `ValueError` | a plug-in's code captured a parameter value instead of taking it as an input |
+| `ReferenceStoreError` | `lumen.compare.references.ReferenceStoreError` | `LookupError` | a validation check cannot find its reference data |
+| `SourceError` | `lumen.sources.SourceError` | `ValueError` | a source function's output breaks its declaration (docs/howto/extending.md) |
+| `ModelError` | `lumen.models.ModelError` | `ValueError` | a registered optics model's output breaks the rules of model code (docs/howto/extending.md) |
+| `InertKeysWarning` | `lumen.gdml.importer.InertKeysWarning` | `UserWarning` | the GDML's materials carry keys no Geant4 optical process reads (a collaboration's own constants, for example); they are kept inert, unread, as Geant4 ignores them. `Recipe(material_keys=frozenset({...}))` chooses the keys to read instead |
+| `CalibrationMismatch` | `lumen.format.calibrations.CalibrationMismatch` | `ValueError` | a calibration was made for another detector file (its digest differs) |
+| `BoundaryError`, `TreeError`, `GeometryError`, `DescriptionError`, `OpticsError` | `lumen.rules.boundary.BoundaryError`, `lumen.build.tree.TreeError`, `lumen.build.tracked.GeometryError`, `lumen.rules.entries.DescriptionError`, `lumen.build.lookup.OpticsError` | `ValueError` | internal consistency checks of the geometry and surface build; see [the last section](#internal-consistency-checks) |
 
 Python's own `ValueError`, `KeyError`, `MemoryError`, `FileNotFoundError`, `FileExistsError`, `PermissionError`,
 `TypeError` and `RuntimeError` are also raised, with lumen messages, where no lumen type is needed.
@@ -887,7 +888,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |
 | `<value>: <src> is not a unit of <what> (one of <join>)` | `ValueError` | `lumen.units` |
-| `lumen.viewer needs manifold3d: install lumen's view extra (pip install -e '.[view]')` | `ImportError` | `lumen.viewer.mesh` |
+| `lumen.viewer needs manifold3d: install lumen's view extra (pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git")` | `ImportError` | `lumen.viewer.mesh` |
 | `no display mesh for a <type> solid` | `NotImplementedError` | `lumen.viewer.mesh` |
 | `recipe <spec>: <path> is not a Python file` | `ValueError` | `lumen.viewer.scene` |
 | `recipe <spec>: give FILE.py:NAME` | `ValueError` | `lumen.viewer.scene` |
