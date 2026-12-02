@@ -7,9 +7,10 @@
 #
 # Geant4, ROOT and WCSim are compiled in their own image, lumen-sim-toolchain, tagged in-<16 hex digits of a hash of
 # its inputs> (tools/images/lumen-sim-toolchain/, tools/images/wcsim/, tools/images/apt-install.sh): built only when
-# no image has that tag, i.e. when an input changed. lumen-sim is this run's lumen image (by digest) plus the
-# toolchain's /opt directories (by digest). Layers are cached in the registry (lumen-buildcache:<image>), shared by
-# every branch and tag. Actions are pinned to full commit shas.
+# no image has that tag, i.e. when an input changed. lumen-sim is this run's lumen image plus the toolchain's /opt
+# directories (by digest), built with docker buildx bake on lumen's cached build steps (tools/images/docker-bake.hcl),
+# and checked to start with exactly the pushed lumen's layers. Layers are cached in the registry
+# (lumen-buildcache:<image>), shared by every branch and tag. Actions are pinned to full commit shas.
 name: images
 
 on:
@@ -182,23 +183,33 @@ jobs:
             [ "$rev" = "$GITHUB_SHA" ] || { echo "::error::$IMAGE exists, built from $rev, not $GITHUB_SHA"; exit 1; }
             echo "digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+      # bake builds lumen-sim on lumen's build steps (tools/images/docker-bake.hcl), all cached by the lumen job, so that
+      # an unchanged lumen-sim step is cached too; the next step checks that the base is the pushed lumen
+      - name: build and push (docker buildx bake)
         id: build
         if: steps.published.outputs.digest == ''
-        with:
-          context: .
-          file: tools/images/lumen-sim/Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          build-args: |
-            LUMEN=${{ env.REGISTRY }}/lumen@${{ env.LUMEN_DIGEST }}
-            TOOLCHAIN=${{ env.REGISTRY }}/lumen-sim-toolchain@${{ env.TOOLCHAIN_DIGEST }}
-            IMAGE_VERSION=${{ env.TAG }}
-            IMAGE_REVISION=${{ github.sha }}
-          tags: ${{ env.REGISTRY }}/lumen-sim:${{ env.TAG }}
-          cache-from: type=registry,ref=${{ env.CACHE }}:lumen-sim
-          cache-to: type=registry,ref=${{ env.CACHE }}:lumen-sim,mode=max,image-manifest=true,oci-mediatypes=true
+        env:
+          TOOLCHAIN: ${{ env.REGISTRY }}/lumen-sim-toolchain@${{ env.TOOLCHAIN_DIGEST }}
+          IMAGE_VERSION: ${{ env.TAG }}
+          IMAGE_REVISION: ${{ github.sha }}
+        run: |
+          docker buildx bake -f tools/images/docker-bake.hcl lumen-sim --push --provenance=false \
+            --metadata-file "$RUNNER_TEMP/bake.json" \
+            --set "lumen-sim.tags=$REGISTRY/lumen-sim:$TAG" \
+            --set "lumen.cache-from=type=registry,ref=$CACHE:lumen" \
+            --set "lumen-sim.cache-from=type=registry,ref=$CACHE:lumen-sim" \
+            --set "lumen-sim.cache-to=type=registry,ref=$CACHE:lumen-sim,mode=max,image-manifest=true,oci-mediatypes=true"
+          echo "digest=$(jq -r '."lumen-sim"."containerimage.digest"' "$RUNNER_TEMP/bake.json")" >> "$GITHUB_OUTPUT"
+      - name: lumen-sim starts with the pushed lumen's layers
+        if: steps.published.outputs.digest == ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          layers() { docker buildx imagetools inspect --raw "$1" | jq -r '.layers[].digest'; }
+          layers "$REGISTRY/lumen@$LUMEN_DIGEST" > lumen.txt
+          layers "$REGISTRY/lumen-sim@$DIGEST" | head -n "$(wc -l < lumen.txt)" > base.txt
+          diff lumen.txt base.txt || { echo "::error::lumen-sim's base layers are not lumen@$LUMEN_DIGEST's"; exit 1; }
+          echo "lumen-sim's first $(wc -l < lumen.txt) layers are lumen@$LUMEN_DIGEST's"
       - name: digest
         id: digest
         env:

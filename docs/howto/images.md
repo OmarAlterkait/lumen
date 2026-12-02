@@ -84,14 +84,17 @@ the images to build on: the published ones by digest (`--build-arg LUMEN=ghcr.io
 contents as the release's.
 
 The workflow `.github/workflows/images.yml` runs on every push (and by hand): it builds `lumen` and pushes it as
-`sha-<commit>` (a `vX.Y.Z` tag: as `X.Y.Z`), builds `lumen-sim` from that `lumen` and the tool chain, by digest, and
+`sha-<commit>` (a `vX.Y.Z` tag: as `X.Y.Z`), builds `lumen-sim` from that `lumen` and the tool chain (by digest) and
 pushes it likewise, and lists both digests in the run's summary. The tool chain is built only when its inputs change
 (`tools/images/lumen-sim-toolchain/`, `tools/images/wcsim/`, `tools/images/apt-install.sh`): its image is tagged `in-<16
-hex digits of their hash>`, and a run whose inputs already have an image uses it. Layers are cached in the registry
-(`ghcr.io/omaralterkait/lumen-buildcache`), for every branch and tag. A release tag's run does not wait for the branch
-run of its commit. The tag is passed to the build as `IMAGE_VERSION` and the commit as `IMAGE_REVISION`, for the labels;
-a local build without them is labelled `unversioned`. A tag already published for the same commit is not rebuilt; one
-published for another commit is refused.
+hex digits of their hash>`, and a run whose inputs already have an image uses it. `lumen-sim` is built with `docker
+buildx bake` (`tools/images/docker-bake.hcl`) on lumen's build steps rather than on the pushed `lumen` image, whose
+digest changes with every commit's labels: lumen's steps come from the cache, so `lumen-sim`'s own steps are cached too,
+and the workflow checks that the `lumen-sim` it pushes starts with exactly the pushed `lumen`'s layers. Layers are
+cached in the registry (`ghcr.io/omaralterkait/lumen-buildcache`), for every branch and tag. A release tag's run does
+not wait for the branch run of its commit. The tag is passed to the build as `IMAGE_VERSION` and the commit as
+`IMAGE_REVISION`, for the labels; a local build without them is labelled `unversioned`. A tag already published for the
+same commit is not rebuilt; one published for another commit is refused.
 
 ## Sizes and build times
 
