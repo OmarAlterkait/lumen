@@ -1,6 +1,8 @@
 """Units in GDML: CLHEP's table (Geant4's internal units mm, ns, MeV, rad) and the exact conversion to lumen's units.
 
-``UNITS`` maps every unit name GDML may use to its value in Geant4's internal units, as CLHEP defines it.
+``UNITS`` maps every unit name a GDML expression may use to its value in Geant4's internal units, as CLHEP defines
+it. ``UNIT_TABLE`` is Geant4's units table, the names a ``unit``, ``lunit`` or ``aunit`` attribute may hold (an exact
+name, not an expression), each with its category.
 ``LENGTH_M`` and ``ENERGY_EV`` (``lumen.units``, shared with the YAML reader) give the units that are exact decimal
 multiples of a metre and an electronvolt: a plain literal in one of them converts by exact decimal arithmetic
 (``exact("12.5", LENGTH_M["mm"])`` is exactly 0.0125, rounded once), and anything else is evaluated with CLHEP's unit
@@ -63,6 +65,71 @@ UNITS = {
     "universe_mean_density": 1.0e-25 * _G / (_CM**3),
     "inch": 25.4, "in": 25.4, "ft": 304.8, "foot": 304.8,
 }  # fmt: skip
+
+# Geant4 10.7.4's units table (G4UnitsTable.cc, G4UnitDefinition::BuildUnitsTable): (name, symbol, category, value),
+# values from CLHEP's SystemOfUnits.h. A unit attribute is a name or symbol of it, looked up exactly
+# (G4UnitDefinition::GetValueOf: any other is a FatalException, InvalidUnit)
+_VOLT, _TESLA, _BECQUEREL = 1.0e-6, 1.0e-6 * _S / (_M * _M), 1.0 / _S
+_G4_UNITS = (
+    ("parsec", "pc", "Length", _PARSEC), ("kilometer", "km", "Length", 1.0e6), ("meter", "m", "Length", _M),
+    ("centimeter", "cm", "Length", _CM), ("millimeter", "mm", "Length", 1.0), ("micrometer", "um", "Length", 1.0e-3),
+    ("nanometer", "nm", "Length", 1.0e-6), ("angstrom", "Ang", "Length", 1.0e-7), ("fermi", "fm", "Length", 1.0e-12),
+    ("kilometer2", "km2", "Surface", 1.0e12), ("meter2", "m2", "Surface", 1.0e6),
+    ("centimeter2", "cm2", "Surface", 100.0), ("millimeter2", "mm2", "Surface", 1.0),
+    ("barn", "barn", "Surface", 1.0e-22), ("millibarn", "mbarn", "Surface", 1.0e-25),
+    ("microbarn", "mubarn", "Surface", 1.0e-28), ("nanobarn", "nbarn", "Surface", 1.0e-31),
+    ("picobarn", "pbarn", "Surface", 1.0e-34),
+    ("kilometer3", "km3", "Volume", 1.0e18), ("meter3", "m3", "Volume", 1.0e9),
+    ("centimeter3", "cm3", "Volume", 1000.0), ("millimeter3", "mm3", "Volume", 1.0),
+    ("liter", "L", "Volume", 1.0e6), ("dL", "dL", "Volume", 1.0e5), ("cL", "cL", "Volume", 1.0e4),
+    ("mL", "mL", "Volume", 1.0e3),
+    ("radian", "rad", "Angle", 1.0), ("milliradian", "mrad", "Angle", 1.0e-3),
+    ("degree", "deg", "Angle", math.pi / 180.0),
+    ("steradian", "sr", "Solid angle", 1.0), ("millisteradian", "msr", "Solid angle", 1.0e-3),
+    ("second", "s", "Time", _S), ("millisecond", "ms", "Time", 1.0e6), ("microsecond", "us", "Time", 1.0e3),
+    ("nanosecond", "ns", "Time", 1.0), ("picosecond", "ps", "Time", 1.0e-3),
+    ("hertz", "Hz", "Frequency", 1.0 / _S), ("kilohertz", "kHz", "Frequency", 1.0e3 / _S),
+    ("megahertz", "MHz", "Frequency", 1.0e6 / _S),
+    ("eplus", "e+", "Electric charge", 1.0), ("coulomb", "C", "Electric charge", 1.0 / E_CHARGE_C),
+    ("electronvolt", "eV", "Energy", _EV), ("kiloelectronvolt", "keV", "Energy", 1.0e-3),
+    ("megaelectronvolt", "MeV", "Energy", 1.0), ("gigaelectronvolt", "GeV", "Energy", 1.0e3),
+    ("teraelectronvolt", "TeV", "Energy", 1.0e6), ("petaelectronvolt", "PeV", "Energy", 1.0e9),
+    ("joule", "J", "Energy", _JOULE),
+    ("GeV/cm", "GeV/cm", "Energy/Length", 1.0e3 / _CM), ("MeV/cm", "MeV/cm", "Energy/Length", 1.0 / _CM),
+    ("keV/cm", "keV/cm", "Energy/Length", 1.0e-3 / _CM), ("eV/cm", "eV/cm", "Energy/Length", _EV / _CM),
+    ("milligram", "mg", "Mass", 1.0e-3 * _G), ("gram", "g", "Mass", _G), ("kilogram", "kg", "Mass", _KG),
+    ("g/cm3", "g/cm3", "Volumic Mass", _G / _CM**3), ("mg/cm3", "mg/cm3", "Volumic Mass", 1.0e-3 * _G / _CM**3),
+    ("kg/m3", "kg/m3", "Volumic Mass", _KG / _M**3),
+    ("g/cm2", "g/cm2", "Mass/Surface", _G / _CM**2), ("mg/cm2", "mg/cm2", "Mass/Surface", 1.0e-3 * _G / _CM**2),
+    ("kg/cm2", "kg/cm2", "Mass/Surface", _KG / _CM**2),
+    ("cm2/g", "cm2/g", "Surface/Mass", _CM**2 / _G),
+    ("eV*cm2/g", " eV*cm2/g", "Energy*Surface/Mass", _EV * _CM**2 / _G),  # (Geant4's symbol has the space)
+    ("keV*cm2/g", "keV*cm2/g", "Energy*Surface/Mass", 1.0e-3 * _CM**2 / _G),
+    ("MeV*cm2/g", "MeV*cm2/g", "Energy*Surface/Mass", _CM**2 / _G),
+    ("GeV*cm2/g", "GeV*cm2/g", "Energy*Surface/Mass", 1.0e3 * _CM**2 / _G),
+    ("watt", "W", "Power", _JOULE / _S), ("newton", "N", "Force", _JOULE / _M),
+    ("pascal", "Pa", "Pressure", _PASCAL), ("bar", "bar", "Pressure", 1.0e5 * _PASCAL),
+    ("atmosphere", "atm", "Pressure", 101325.0 * _PASCAL),
+    ("ampere", "A", "Electric current", 1.0 / E_CHARGE_C / _S),
+    ("milliampere", "mA", "Electric current", 1.0e-3 / E_CHARGE_C / _S),
+    ("microampere", "muA", "Electric current", 1.0e-6 / E_CHARGE_C / _S),
+    ("nanoampere", "nA", "Electric current", 1.0e-9 / E_CHARGE_C / _S),
+    ("volt", "V", "Electric potential", _VOLT), ("kilovolt", "kV", "Electric potential", 1.0e-3),
+    ("megavolt", "MV", "Electric potential", 1.0),
+    ("volt/m", "V/m", "Electric field", _VOLT / _M), ("kilovolt/m", "kV/m", "Electric field", 1.0e-3 / _M),
+    ("megavolt/m", "MV/m", "Electric field", 1.0 / _M),
+    ("weber", "Wb", "Magnetic flux", _VOLT * _S),
+    ("tesla", "T", "Magnetic flux density", _TESLA), ("kilogauss", "kG", "Magnetic flux density", 1.0e-1 * _TESLA),
+    ("gauss", "G", "Magnetic flux density", 1.0e-4 * _TESLA),
+    ("kelvin", "K", "Temperature", 1.0), ("mole", "mol", "Amount of substance", 1.0),
+    ("g/mole", "g/mol", "Molar mass", _G),
+    ("becquerel", "Bq", "Activity", _BECQUEREL), ("curie", "Ci", "Activity", 3.7e10 * _BECQUEREL),
+    ("gray", "Gy", "Dose", _JOULE / _KG),
+)  # fmt: skip
+UNIT_TABLE: dict = {}
+for _name, _symbol, _category, _value in _G4_UNITS:  # the first entry of a name wins, as in GetValueOf's search
+    for _key in (_name, _symbol):
+        UNIT_TABLE.setdefault(_key, (_category, _value))
 
 LITERAL = re.compile(rf"^\s*{NUMBER}\s*$")  # lumen.units.NUMBER, the YAML reader's too
 PRODUCT = re.compile(rf"^\s*({NUMBER})\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*$")

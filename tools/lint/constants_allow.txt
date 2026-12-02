@@ -100,7 +100,7 @@ gdml/importer.py | _stored | 10.0 | 2 | structural | a decimal shift's base
 gdml/lexical.py | <module> | 300 | 1 | choice | no stated reason in place
 gdml/reader.py | GDMLDocument._facets | 5 | 1 | structural | GDML facet vertex count (triangular 3, quadrangular 4)
 gdml/reader.py | GDMLDocument._facets | 4 | 1 | structural | GDML facet vertex count (triangular 3, quadrangular 4)
-gdml/units.py | <module> | * | 60 | published | CLHEP SystemOfUnits.h values (cited in the module docstring)
+gdml/units.py | <module> | * | 111 | published | CLHEP SystemOfUnits.h values and Geant4 10.7.4 G4UnitsTable (cited in the module docstring)
 geometry/bvh.py | <module> | 16 | 1 | choice | stated in place: SAH bins per axis
 geometry/bvh.py | <module> | 8 | 1 | choice | stated in place: a rotation shared by at least this many daughters (or by all) may be a frame group
 geometry/bvh.py | <module> | 4.0 | 1 | choice | stated in place: ... when its daughters' world boxes are at least this times their own (summed surface areas)

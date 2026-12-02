@@ -38,7 +38,7 @@ def test_evaluator_units_constants_matrices_functions():
     ev = reader.Evaluator()
     ev.define("b", "2*a")  # defined before a: resolved lazily
     ev.define("a", "3")
-    ev.define("q", "1.5", "cm")
+    ev.define("q", "1.5", 10.0)  # a quantity of 1.5 cm: the unit as its value (the reader looks the name up)
     ev.matrices["m"] = (2, [1.0, 2.0, 3.0, 4.0])
     assert ev.eval("b + 1") == 7.0
     assert ev.eval("q") == 15.0  # mm
@@ -68,6 +68,44 @@ def test_reads_a_small_file(tmp_path):
     pl = G.volumes["World"].placements[0]
     assert pl.name == "pv" and pl.transform.position == (0.1, 0.0, 0.0) and pl.child == "V"
     assert G.report == []
+
+
+def test_a_unit_attribute_is_a_name_of_geant4_s_units_table_of_the_element_s_category(tmp_path):
+    """Geant4 looks a unit attribute up by exact name (G4UnitDefinition::GetValueOf) and checks its category on solids'
+    lunit/aunit, <define> positions and rotations, and a material's atom, D, P, T and MEE. lumen evaluated it as an
+    expression: lunit="cm2" read 1 as 1 cm2 = 100 mm2 -> 0.1 m, lunit="deg" 1.7e-5 m, D unit="g" 999.99 g/cm3."""
+
+    def box(lunit, aunit="rad", extra=""):
+        return _gdml(tmp_path, define=extra, solids=f'<box name="b" x="1" y="1" z="1" lunit="{lunit}"/>'
+                     f'<tube name="t" rmax="1" z="1" deltaphi="1" aunit="{aunit}" lunit="m"/>')  # fmt: skip
+
+    for bad, why in (
+        ("cm2", "a unit of surface, not of length"),
+        ("deg", "a unit of angle, not of length"),
+        ("2*mm", "not a name in Geant4's units table"),
+        ("inch", "not a name"),
+        (" mm", "not a name"),
+    ):
+        with pytest.raises(reader.GDMLError, match=why):
+            reader.read(box(bad))
+    assert reader.read(box("Ang")).solids["b"].params["x"] == pytest.approx(1e-10, rel=1e-15)
+    assert reader.read(box("fm")).solids["b"].params["x"] == pytest.approx(1e-15, rel=1e-15)
+    with pytest.raises(reader.GDMLError, match="a unit of length, not of angle"):
+        reader.read(box("m", aunit="mm"))
+    with pytest.raises(reader.GDMLError, match="not of length"):
+        reader.read(box("m", extra='<position name="p" x="1" unit="deg"/>'))
+    with pytest.raises(reader.GDMLError, match="not a name"):
+        reader.read(box("m", extra='<quantity name="q" value="1" unit="2*cm"/>'))
+    reader.read(box("m", extra='<quantity name="q" value="1" unit="W"/>'))  # a quantity's unit: any category
+
+    def material(d_unit):
+        mats = (f'</define>\n <materials><material name="M"><D value="1000" unit="{d_unit}"/><fraction n="1" '
+                'ref="O"/></material></materials>\n <define>')  # fmt: skip
+        return reader.read(_gdml(tmp_path, define=mats, solids='<box name="b" x="1" y="1" z="1"/>'))
+
+    with pytest.raises(reader.GDMLError, match="a unit of mass, not of volumic mass"):
+        material("g")
+    assert material("kg/m3").materials["M"].density_g_cm3 == pytest.approx(1.0, rel=1e-15)
 
 
 def test_lengths_convert_exactly_to_metres(tmp_path):
