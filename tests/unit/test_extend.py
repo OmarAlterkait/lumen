@@ -436,6 +436,36 @@ def test_check_source_compares_the_draws_with_a_density():
     assert not bad.passes, bad
 
 
+def test_check_source_finds_a_hole_in_the_draws():
+    """An isotropic source dark in one cell (1/256 of the sphere, ~256 expected draws) against the isotropic density:
+    each cell's variance was its observed sum of w^2 (Neyman), so the empty cell left the chi^2 and the hole passed;
+    with the expected variance it fails. Without the hole it passes."""
+    import math
+
+    import jax
+    import jax.numpy as jnp
+
+    from lumen.tools.extend import check_source
+
+    def iso(hole):
+        @lumen.source(name=f"iso{int(hole)}")
+        def draw(v, key, n):
+            u = jax.random.uniform(key, (n, 2))
+            mu, phi = 2.0 * u[:, 0] - 1.0, 2.0 * math.pi * u[:, 1]
+            r = jnp.sqrt(jnp.clip(1.0 - mu * mu, 0.0, 1.0))
+            d = jnp.stack([r * jnp.cos(phi), r * jnp.sin(phi), mu], -1)
+            dark = hole & (mu < -1.0 + 2.0 / 16) & (phi < 2.0 * math.pi / 16)  # the first cell emits nothing
+            return lumen.Photons(x=jnp.zeros((n, 3)), d=d, t=jnp.zeros(n), lam=jnp.full(n, 420.0),
+                                 w=jnp.where(dark, 0.0, 1.0 / n))  # fmt: skip
+
+        return draw
+
+    flat = lambda d: jnp.float32(0.0)  # noqa: E731
+    assert check_source(iso(False), logpdf=flat).passes
+    holed = check_source(iso(True), logpdf=flat)
+    assert not holed.passes and holed.ndf == 255, holed
+
+
 def test_every_module_the_guide_names_resolves_after_a_bare_import():
     """``lumen.X`` as the guide writes it (lumen.tools.check_gradient, lumen.tools.extend, ...), in a new process."""
     import re
