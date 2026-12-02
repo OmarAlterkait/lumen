@@ -114,6 +114,17 @@ def precision(name) -> Precision:
     return PRECISIONS[name]
 
 
+def check_x64(what: str, name: str, asked: str = "") -> None:
+    """Refuse a float64 navigator while JAX's 64-bit mode is off: its arrays would be truncated to float32 with
+    float64 tolerances. ``asked`` names where the precision came from when the caller did not pass it."""  # noqa: D205, D209
+    import jax
+
+    if name == "float64" and not jax.config.jax_enable_x64:
+        raise ValueError(f'{what}: precision="float64"{asked} needs JAX\'s 64-bit mode, which is off: set '
+                         'JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) '
+                         "before any JAX array is made")  # fmt: skip
+
+
 def band(scale, prec=FLOAT32):
     """Return the band (m) of precision ``prec`` at a coordinate scale (m): for a crossing at ``t`` on a ray whose
     largest start coordinate is ``xa``, ``band(xa + |t|)``. Endpoints closer than this are one crossing; the photon's

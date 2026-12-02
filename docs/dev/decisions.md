@@ -77,7 +77,8 @@ within ~1e-14 m and is index-matched to LAr; d/L ~2.5e-7 in the visible; WLSTIME
 volume by at most 0.2 ps of flight, ~50 um x tan(theta) laterally and ~1e-4 of side-face entries, and the slab is
 1.7 contact tolerances thick at a 4 m scale (tested: `tests/unit/test_navigator.py`). It removes the film lowering
 from six modules, the layered kernel branch and the photon's layer state.
-**Where.** `build/import_rules.py`, `rules.navigation.band`; lumen-tpc's SBND recipe.
+**Where.** `build/import_rules.py` (`thin_layers`), `api.load`, `geometry/navigate.py` (`rules.navigation.check_x64`),
+`rules.navigation.band`; lumen-tpc's SBND recipe.
 
 ## 10. The hit angle at the crossing point, in the sensor's own frame
 
@@ -341,7 +342,8 @@ own distance (4e7cff6). float32 stays the default: float64 changed no validated 
 (0.2 sigma in total charge at most, 2^22 photons) and costs 1.96 to 4.1 times their time on an A100.
 A recipe states the precision its detector needs (`Recipe(..., precision="float64")`), which is stored in the detector
 file and is what `load` uses when the caller passes none, so a detector that needs float64 is not loaded wrong by
-default; an explicit `precision=` wins over it, and float32 on such a detector warns once (`PrecisionWarning`).
+default; float32 asked for on such a detector is refused (0.2.3; it warned once, `PrecisionWarning`, and ran the
+layers untracked), and so is a float64 navigator without JAX's 64-bit mode (decision 9).
 **Why.** float32's band at a decision is that of the photon's ray, its start's largest coordinate plus the distance
 travelled (`geometry/navigate.py`, `geometry/csg.py`), so a coating a few bands thick where it sits is tracked or not
 depending on where each photon came from. Measured on a coating under a gas volume against exact float64 geometry,

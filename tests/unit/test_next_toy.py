@@ -29,6 +29,8 @@ import numpy as np
 import pytest
 from jax.experimental import enable_x64
 
+from lumen.format import io
+
 DATA = Path(__file__).resolve().parents[1] / "data" / "next_toy"
 GEANT4 = json.loads((DATA / "geant4.json").read_text()) if (DATA / "geant4.json").exists() else {}
 SOURCES = ((0.0, 0.0, 0.0), (0.0, 0.0, -0.55))  # m: in the active gas, and close to the SiPM board
@@ -48,7 +50,20 @@ def _detector(tmp, case, precision="float32"):
     out = tmp / f"next_toy_{case}_{precision}.lumen"
     path = lumen.convert(DATA / f"next_toy_{case}.gdml", out, recipe=Recipe(f"next_toy_{case}", "GAS", groups=groups),
                          overwrite=True)  # fmt: skip
+    if precision == "float32" and io.read(path).precision == "float64":  # (load refuses it in float32)
+        path = _float32_copy(path, tmp / f"next_toy_{case}_as_float32.lumen")
     return lumen.load(path, precision=precision)
+
+
+def _float32_copy(path, out):
+    """Return a copy of a float64 detector file written as float32: the float32 limit, measured on it."""
+    import dataclasses
+    import shutil
+
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(path, out)  # (its sensor set)
+    io.write_into(dataclasses.replace(io.read(path), precision="float32"), out)
+    return out
 
 
 PV_OF = {"pmt": "pmt_cath", "sipm": "sipm_sense"}  # the group's sensors: the physvol in their placed-volume path

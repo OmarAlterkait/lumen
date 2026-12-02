@@ -19,7 +19,6 @@ import dataclasses
 import functools
 import json
 import math
-import warnings
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
@@ -305,24 +304,11 @@ def _is_yaml(source) -> bool:
     return all(p.suffix in (".yaml", ".yml") or p.is_dir() for p in paths)
 
 
-def _check_x64(what: str, precision: str, asked: str = ""):
-    """Refuse a float64 navigator while JAX's 64-bit mode is off: its arrays would be truncated to float32 with float64
-    tolerances. ``asked`` names where the precision came from when the caller did not pass it."""  # noqa: D205, D209
-    if precision == "float64" and not jax.config.jax_enable_x64:
-        raise ValueError(f'{what}: precision="float64"{asked} needs JAX\'s 64-bit mode, which is off: set '
-                         'JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) '
-                         "before any JAX array is made")  # fmt: skip
-
-
-class PrecisionWarning(UserWarning):
-    """A detector is loaded at another precision than its detector file asks for (``load``)."""
-
-
-def _warn_precision(name: str, want: str, got: str) -> None:
-    warnings.warn(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
-                  f"thinner than float32 resolves: its report says which) and it is loaded as {got!r}: the layers it "
-                  f"needs {want} for are not tracked (docs/explanation/known-limits.md)",
-                  PrecisionWarning, stacklevel=3)  # fmt: skip
+def _refuse_precision(name: str, want: str, got: str) -> None:
+    raise ValueError(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
+                     f"thinner than float32 resolves: its report says which); loaded as {got!r} the layers it "
+                     f"needs {want} for would not be tracked: load it in {want} "
+                     "(docs/explanation/known-limits.md)")  # fmt: skip
 
 
 def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, responses=(),
@@ -348,9 +334,9 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     needs JAX's 64-bit mode, on before any array is made
     (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
     precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
-    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the
-    file's, and loading such a detector in float32 warns (``PrecisionWarning``): that is the detector lumen gets
-    wrong in float32.
+    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". A float32 detector may
+    be loaded in float64; a float64 one is refused in float32 (ValueError): that is the detector lumen gets wrong in
+    float32.
     """
     from lumen.build import build
     from lumen.build import values as value_checks
@@ -362,9 +348,12 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     models = _part_models(parts or {})
     df = _with_models(io.read(path), models)
     prec = navigation.precision(df.precision if precision is None else precision)
-    if precision is not None and df.precision == "float64" and prec.name != "float64":
-        _warn_precision(df.name, df.precision, prec.name)
-    _check_x64("load", prec.name, "" if precision is not None else f" ({df.name}'s recipe asks for it)")
+    if df.precision == "float64" and prec.name != "float64":
+        _refuse_precision(df.name, df.precision, prec.name)
+    asked = "" if precision is not None else (f" ({df.name}'s detector file asks for it: its recipe, or a WLS or "
+                                              "sensor volume thinner than float32 resolves; its report says "
+                                              "which)")  # fmt: skip
+    navigation.check_x64("load", prec.name, asked)
     values = [m for m in models.values() if isinstance(m, MediumModel)]
     sset = sensorsets.read(path)
     columns = json.loads((path / sensorsets.IDS).read_text())
@@ -684,9 +673,10 @@ def _model(det, local: tuple = (), analog=False, jump: bool = False):
     the rows of the detector's edge rule (``_edge_rows``)."""  # noqa: D205, D209
     from lumen.build import tracked
     from lumen.geometry import reach
+    from lumen.rules import navigation
     from lumen.transport import step as steps
 
-    _check_x64("simulate", det.precision)
+    navigation.check_x64("simulate", det.precision)
     models = _MODELS.setdefault(det.parts, {})
     k = (local, analog, jump, det.precision)
     if k not in models:

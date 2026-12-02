@@ -26,8 +26,9 @@ def convert(tmp_path, text):
 
 def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp_path):
     """A 20 nm WLS box (its wall below float32's contact tolerance where it is placed) is converted in float64, the
-    report naming it, and loading it in float32 warns; the 25.4 um slab (SBND's split TPB) stays float32, tracked as a
-    volume, its material Geant4's (bulk WLS), the foil keeping its skin."""
+    report naming it, and loading it in float32 is refused (it warned, and ran the layer untracked); the 25.4 um slab
+    (SBND's split TPB) stays float32, tracked as a volume, its material Geant4's (bulk WLS), the foil keeping its
+    skin."""
     from lumen.format import io
 
     src = _write(tmp_path, "thin", film_gdml(HOLDERS[:2], film=2e-5))
@@ -35,7 +36,7 @@ def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp
     df = io.read(path)
     assert df.precision == "float64"
     assert any("precision float64" in r and "FilmLV" in r for r in df.report), df.report
-    with pytest.warns(lumen.api.PrecisionWarning):
+    with pytest.raises(ValueError, match="asks for precision 'float64'.*would not be tracked"):
         lumen.load(path, precision="float32")
     det = convert(tmp_path, film_gdml(HOLDERS))
     assert det.file.precision == "float32" and det.precision == "float32"
