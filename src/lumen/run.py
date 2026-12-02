@@ -652,11 +652,15 @@ def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:
     """Return (whether a launch with values overflowed its ``slots``, the slots its records need: None when no count
     the slots can hold reports it). tallymap's ``appended`` is exact up to 2^31 - 1 and saturates there (int64 under
     x64), and ``records_dropped`` counts what the slots missed: a drop and a count past the slots are each an
-    overflow, and a need past ``MAX_SLOTS`` is none a launch can have."""  # noqa: D205, D209
+    overflow, and a need past ``MAX_SLOTS`` is none a launch can have. A drop within a count the slots hold is
+    tallymap contradicting itself: refused (RuntimeError), never guessed at."""  # noqa: D205, D209
     a, d = int(appended), int(dropped)
-    if a <= slots and a >= 0 and d == 0:
+    if 0 <= a <= slots:
+        if d:
+            raise RuntimeError(f"tallymap reports {d} deposit records dropped by a launch that appended {a}, within "
+                               f"its {slots} slots: the counts disagree (a tallymap bug; report it)")  # fmt: skip
         return False, slots
-    if a < 0 or a <= slots or a > MAX_SLOTS:  # (a drop the count does not show): no size holds it
+    if a < 0 or a > MAX_SLOTS:  # a wrapped count, or more than any launch holds: no size is known
         return True, None
     return True, pow2(a)
 

@@ -429,7 +429,8 @@ def test_record_counts_and_readout_cells_never_wrap_int32():
     assert runner.overflow(100, 0, 128) == (False, 128)
     assert runner.overflow(200, 5, 128) == (True, 256)
     assert runner.overflow(-5, 7, 128) == (True, None)  # wrapped past 2^31 - 1
-    assert runner.overflow(100, 3, 128) == (True, None)  # a drop the count does not show
+    with pytest.raises(RuntimeError, match="counts disagree"):  # a drop the count does not show: tallymap's error
+        runner.overflow(100, 3, 128)
     assert runner.overflow(runner.MAX_SLOTS + 1, 1, 128) == (True, None)
     lay = fill.HistogramLayout(100, ro.Grid(t0=0.0, dt=1.0, nt=1 << 26))  # 2^26 time cells per sensor
     blocks = fill.plan((lay,), 1e30, False, "auto")  # memory without bound: only the indices limit a launch

@@ -1098,7 +1098,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                 if need is not None and need <= room:
                     cap = need
                     continue
-                appended = max(appended, 2 * slots) if need is None else appended  # a wrapped count: at least so many
+                # (a wrapped count, need None, is a lower bound of 2 * slots: it keeps the halving's divisor positive)
+                appended = max(appended, 2 * slots) if need is None else appended
                 if chunk is not None or probes or size == 1:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
