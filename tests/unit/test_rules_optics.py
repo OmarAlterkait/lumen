@@ -258,6 +258,19 @@ def test_surfaces_supported_and_refused(df):
     assert rules.surface(s["eff"]).surface_type.name.endswith("{eff=0}")
 
 
+def test_a_complex_index_on_a_dielectric_dielectric_surface_is_refused(df):
+    """Geant4 takes a dielectric_dielectric surface's cut R from its complex index (CalculateReflectivity, before the
+    type's branch); lumen read R at its default 1, silently. With REFLECTIVITY given, that is R (it takes
+    precedence)."""
+    cplx = dataclasses.replace(df.surfaces["cplx"], type="dielectric_dielectric")
+    for finish in ("polished", "ground", "polishedfrontpainted"):
+        with pytest.raises(rules.OpticsRefused, match="complex index .* dielectric_dielectric"):
+            rules.surface(dataclasses.replace(cplx, finish=finish))
+    with_r = dataclasses.replace(cplx, properties={**cplx.properties, "REFLECTIVITY": df.surfaces["pdieR"].properties[
+        "REFLECTIVITY"]})  # fmt: skip
+    assert rules.surface(with_r).surface_type == types.no_detection(types.DIELECTRIC_RT)
+
+
 def test_painted_and_unified_kernels_are_geant4s_cuts():
     """PAINTED_T: rand > R + T absorbed, rand > R transmitted, else reflected (constants summing past 1 included)."""
     N = 1_000_000

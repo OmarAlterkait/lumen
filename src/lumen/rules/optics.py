@@ -444,8 +444,8 @@ def medium(material: schema.Material, name: str | None = None):
 
 # ------------------------------------------------------------------------------------------------------- surfaces
 def complex_index(s: schema.Surface) -> bool:
-    """Return whether a dielectric_metal surface's reflectance is its complex index's (REALRINDEX + i
-    IMAGINARYRINDEX without REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity)."""  # noqa: D205, D209
+    """Return whether a surface's reflectance is its complex index's (REALRINDEX + i IMAGINARYRINDEX without
+    REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity, on any surface type)."""  # noqa: D205, D209
     pr = s.properties
     return "REFLECTIVITY" not in pr and "REALRINDEX" in pr and "IMAGINARYRINDEX" in pr
 
@@ -506,6 +506,10 @@ def _ordinary(stype, params: dict, far_side=None, **kw) -> SurfaceEntry:
 def _dielectric(s: schema.Surface, finish: str, what: str, refl, eff):
     """Return (type, params, far side, between-same-material skip) of a dielectric_dielectric surface, the absorbed
     share (Geant4's DoAbsorption) detected with ``eff`` (Geant4's default 0, ``DEFAULT_EFFICIENCY``)."""  # noqa: D205, D209
+    if complex_index(s):  # Geant4's cut R would be the complex index's Fresnel reflectance: no type of lumen's has it
+        raise OpticsRefused(f"{what}: a complex index (REALRINDEX, IMAGINARYRINDEX) without REFLECTIVITY on a "
+                            "dielectric_dielectric surface (Geant4 takes its R from it, CalculateReflectivity) is not "
+                            "supported: give REFLECTIVITY")  # fmt: skip
     # Geant4 reads T at its default 0 when the surface gives none (G4OpBoundaryProcess.cc:310, 463): a parameter
     t = fraction(s.properties, "TRANSMITTANCE", 0.0)
     if finish in ("polishedfrontpainted", "groundfrontpainted"):
