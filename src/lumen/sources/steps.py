@@ -9,8 +9,11 @@ A step's light counts over ``step_length`` when given (Geant4's G4Step::GetStepL
 photon number and the Birks dE/dx use it), else over the chord; its photons are emitted along the chord. A photon
 draws step i with probability p_i proportional to a fixed reference light e_i (Cherenkov L q^2 (1 - 1 / (beta
 n_max)^2)_+, scintillation the visible energy) and is one photon of that step as the segment sources emit it, weighted
-by 1 / (samples p_i); Cherenkov keeps a defensive share for the moving steps dark at the reference. A ``label`` per
-step (int, (n,)) is the label of the photons drawn from it (one label: all of them).
+by 1 / (samples p_i); Cherenkov keeps a defensive share for the moving steps dark at the reference (below
+threshold). A step of reference light 0 for another reason (an ``edep``, a charge or a length of 0) is never drawn,
+so its derivative there is 0: right for a light yield or Birks parameter and for a charge (q^2 has slope 0 at 0), not
+for a tangent on that step's own ``edep`` (its light's slope is not 0). A ``label`` per step (int,
+(n,)) is the label of the photons drawn from it (one label: all of them).
 
 Cherenkov: a step's speed is the mean of its ends (G4Cerenkov's). Its photons are placed as G4Cerenkov 10.7.4 places
 them (PostStepDoIt): at a fraction f of the step drawn from the density linear between the photon numbers at the pre-

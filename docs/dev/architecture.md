@@ -423,7 +423,9 @@ draw at the reference fail to cover the live density (role "zero": a share that 
 (`Interaction.defensive`; uniform over the outcomes of reference probability 0), GLISUR's facet (the shell,
 `facets.covered`), Mie's lobe choice (`Lobe.defensive`, `Lobe.cover`), a scintillation component and a spectrum's
 knot intervals without mass (`spectra.covered`). When such a parameter is keyed (the detector's structure:
-`api._edge_rows`, never a tangent, a value or a user option; a source's shares and spectra always) the part is drawn
+`api._edge_rows`, never a tangent, a value or a user option; a source's component and spectrum shares always; a step
+dump's step choice only for Cherenkov steps dark below threshold: a step of zero deposit, charge or length is never
+drawn) the part is drawn
 from (1 - e) p_ref + e c, e = `DEFENSIVE_SHARE`, and from p_ref where nothing is covered. The live weight is p/q (0
 in value at a covered draw, dp/q in derivative: a value at the domain's edge gets its one-sided derivative); the
 reference weight carries q / q, so the roulette keeps the photons that carry the derivative. A photon of weight 0
