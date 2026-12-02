@@ -12,13 +12,13 @@ Its four cases switch on one kind of surface each, and every one of them is a fe
 - ``wls``: ``all`` with the coatings shifting the light (as NEXT's TPB does) and 1 um thick, and sensors blind to the
   unshifted light: only a navigator that resolves the coating sees anything, so this is the float32 limit end to end.
 
-Each case's detected fractions per group, and on ``wls`` the arrival times per group (the charge check's two time
-tests: the mean, and the distribution by Kolmogorov-Smirnov; TPB's 2 ns delay under the delta profile on both sides),
-are compared with g4ref's on the same GDML (``tests/data/next_toy``
-``geant4.json``, Geant4 11.3.0; the toy reads no property whose Geant4 10.7.4 path differs, so one release stands for
+Each case's detected fractions per group, and on ``wls`` the arrival times per group (the charge check's two time tests:
+the mean, and the distribution by Kolmogorov-Smirnov; TPB's 2 ns delay under the delta profile on both sides), are
+compared with g4ref's on the same GDML (``tests/data/next_toy`` ``geant4.json``: Geant4 11.3.0, and 10.7.4 for ``wls``,
+run again with g4ref's 0.2.3 speed rule; the toy reads no property whose two paths differ, so either release stands for
 both). Every case is checked in float64, the two that do not touch the coatings in float32 as well, the end-to-end
-counts of ``all`` at both precisions (its 3 um coating is 1.9 float32 bands where it sits, so float32 still tracks
-it), and the float32 deficit of ``wls`` (47 % of the PMT light and 46 % of the SiPMs').
+counts of ``all`` at both precisions (its 3 um coating is 1.9 float32 bands where it sits, so float32 still tracks it),
+and the float32 deficit of ``wls`` (47 % of the PMT light and 46 % of the SiPMs').
 """
 
 import json
