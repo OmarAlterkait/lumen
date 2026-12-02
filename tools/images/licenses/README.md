@@ -3,7 +3,7 @@
 | folder | project | license |
 |---|---|---|
 | `lumen/` | lumen (its source is not in the image; this is the image definitions' license) | Apache-2.0 |
-| `tallymap/` | tallymap v0.9.1, installed in `/opt/lumen` | Apache-2.0 |
+| `tallymap/` | tallymap v0.9.2, installed in `/opt/lumen` | Apache-2.0 |
 | `geant4/` (lumen-sim) | Geant4 10.7.4, built into `/opt/geant4` with its datasets | the Geant4 Software License |
 | `root/` (lumen-sim) | ROOT 6.26/16, built into `/opt/root` | LGPL 2.1 or later (`LICENSE`, `LGPL2_1.txt`) |
 | `wcsim/` (lumen-sim) | WCSim e2dc7a48 with lumen's patches, built into `/opt/wcsim` | MIT |

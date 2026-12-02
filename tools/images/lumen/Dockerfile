@@ -1,5 +1,5 @@
 # The lumen image: Ubuntu 22.04, Python 3.10, JAX 0.6.2 with its CUDA 12 plugin (CUDA, cuDNN and NVRTC come as pip
-# wheels), tallymap v0.9.1, g++ (tallymap compiles its shims and CPU kernels), and the packages lumen's tests, notebooks
+# wheels), tallymap v0.9.2, g++ (tallymap compiles its shims and CPU kernels), and the packages lumen's tests, notebooks
 # and docs use. lumen itself is not inside: put a checkout's src/ on PYTHONPATH, so one image serves every lumen commit.
 # Every input is pinned: the base image by digest, Ubuntu's packages by the archive snapshot, every Python package by
 # version (requirements.txt), tallymap by commit. Build from the repository's root (docs/howto/images.md):
@@ -35,9 +35,9 @@ ENV PATH=/opt/lumen/bin:$PATH
 ARG IMAGE_VERSION=unversioned
 ARG IMAGE_REVISION=unknown
 LABEL org.opencontainers.image.title=lumen \
-      org.opencontainers.image.description="lumen's runtime: JAX 0.6.2 (CUDA 12), tallymap v0.9.1, g++" \
+      org.opencontainers.image.description="lumen's runtime: JAX 0.6.2 (CUDA 12), tallymap v0.9.2, g++" \
       org.opencontainers.image.version=${IMAGE_VERSION} \
       org.opencontainers.image.revision=${IMAGE_REVISION} \
       org.opencontainers.image.source=https://github.com/OmarAlterkait/lumen \
       org.opencontainers.image.licenses=Apache-2.0 \
-      org.lumen.image=lumen org.lumen.jax=0.6.2 org.lumen.tallymap=v0.9.1
+      org.lumen.image=lumen org.lumen.jax=0.6.2 org.lumen.tallymap=v0.9.2

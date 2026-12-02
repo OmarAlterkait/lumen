@@ -455,9 +455,6 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
-- On the CPU (tallymap's xla backend), tallymap 0.9.1 overstates a Records launch's fixed memory: about 230 MB stated
-  against about 1 MB measured at a capacity of 256. The one memory plan sizes the deposit records from that statement,
-  so a machine with only 1 to 2 GB free is refused. To be fixed in tallymap 0.9.2.
 - In the NEXT toy's `wls` case the Geant4 reference is late by about 0.05 to 0.08 ns (PMT mean +0.055 ns, median
   +0.084 ns): g4ref's post-reflection speed rule gives some photons that end in the gas TPB's speed after a glisur
   refract-then-reflect at the coating. lumen agrees with the corrected reference within errors. The fix comes in
@@ -536,8 +533,10 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Pinned
 
-- tallymap v0.9.1 (0.2.1 pinned v0.8.1). 0.9.1's `tm.max_cells(batch=)` states the records' memory under
-  `jax.vmap` (the one memory plan, above), so lumen needs it.
+- tallymap v0.9.2 (0.2.1 pinned v0.8.1). 0.9.1's `tm.max_cells(batch=)` states the records' memory under
+  `jax.vmap` (the one memory plan, above), so lumen needs it; 0.9.2 no longer overstates a Records launch's fixed
+  memory on the CPU (xla backend: lumen's deposit record 876 MB stated, now 18 MB), which refused a run on a machine
+  with 1 to 2 GB free.
 
 ## 0.2.1 (2026-11-23)
 

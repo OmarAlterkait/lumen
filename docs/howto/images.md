@@ -5,7 +5,7 @@ Container Registry:
 
 | image | holds | for |
 |---|---|---|
-| `ghcr.io/omaralterkait/lumen` (`tools/images/lumen/Dockerfile`) | Ubuntu 22.04, Python 3.10, JAX 0.6.2 with its CUDA 12 plugin, tallymap v0.9.1, g++ (tallymap compiles its kernels' shims), the test, notebook and lint packages | running lumen, its unit tests, the MC gate, the docs' notebooks |
+| `ghcr.io/omaralterkait/lumen` (`tools/images/lumen/Dockerfile`) | Ubuntu 22.04, Python 3.10, JAX 0.6.2 with its CUDA 12 plugin, tallymap v0.9.2, g++ (tallymap compiles its kernels' shims), the test, notebook and lint packages | running lumen, its unit tests, the MC gate, the docs' notebooks |
 | `ghcr.io/omaralterkait/lumen-sim` (`tools/images/lumen-sim/Dockerfile`, on `lumen`) | Geant4 10.7.4 (sequential, GDML, every dataset), ROOT 6.26/16, WCSim e2dc7a48 with lumen's four patches (`tools/images/wcsim/`), the compilers | building the Geant4 and WCSim references the checks compare against ([references.md](references.md)); lumen and g4ref in one container, as the geometry check runs g4ref beside lumen |
 
 lumen itself is not inside either image: put a checkout's `src` on `PYTHONPATH` (or `pip install -e .` into a
