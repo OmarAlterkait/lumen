@@ -186,9 +186,9 @@ PARAMS = {
     "SPECULARLOBECONSTANT": FRACTION, "SPECULARSPIKECONSTANT": FRACTION, "BACKSCATTERCONSTANT": FRACTION,
     "MIEHG_FORWARD": MIE_G, "MIEHG_BACKWARD": MIE_G, "MIEHG_FORWARD_RATIO": FRACTION,
     "WLSCOMPONENT": POSITIVE, "WLSTIMECONSTANT": POSITIVE, "WLSMEANNUMBERPHOTONS": POSITIVE,
-    "GROUPVEL": Param("", (0.0, C_VACUUM)), "RS_SCALE_FACTOR": POSITIVE,
+    "GROUPVEL": Param("", (domains.Open(0.0), C_VACUUM)), "RS_SCALE_FACTOR": POSITIVE,  # a speed: 0 is none
     "ISOTHERMAL_COMPRESSIBILITY": POSITIVE, "SCINTILLATIONYIELD": POSITIVE,
-    **dict.fromkeys(SCINTILLATION_KEYS["rises"], POSITIVE),
+    **dict.fromkeys([k for c in ("spectra", "times", "shares", "rises") for k in SCINTILLATION_KEYS[c]], POSITIVE),
     # a complex index (lumen.rules.optics.complex_index): its real part > 0 (a metal's below 1), its imaginary part
     # an extinction (k >= 0)
     "REALRINDEX": Param("", domains.REAL_INDEX), "IMAGINARYRINDEX": POSITIVE,

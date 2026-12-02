@@ -20,8 +20,11 @@ is (speed); it is h_m = 2 R_0 lambda_m / sqrt(3) with lambda_m the medium's shor
 lookup at the nearest node loses at most h sqrt(3) / 2 = R_0 lambda_m. A grid above GRID_BYTES is built at the
 coarser spacing that fits (any spacing is a proven bound). A volume whose box half-width is below R_0 lambda_m is
 left out (its balls hold few scatterings); the largest half-width over m's volumes caps the bound (exactly: no point
-of m is farther from a surface). R_0 and GRID_BYTES are speed constants: any ball inside the proven clearance is
-exact.
+of m is farther from a surface). A medium whose light is absorbed before it scatters as often as in the smallest ball
+gets no grid either: the smallest ball holds R_0^2 scatterings (its diffusion time), and a photon makes
+L_abs / lambda scatterings before it is absorbed, so a medium with L_abs < R_0^2 lambda_m (L_abs its longest
+nominal absorption length) is left out (the WC detectors' Air, absorbed within 1e-11 m, holds no walk to skip). R_0
+and GRID_BYTES are speed constants: any ball inside the proven clearance is exact.
 """
 
 from __future__ import annotations
@@ -71,6 +74,14 @@ def _shortest_rayleigh(optics, library, m):
     or constant, a GDML's RAYLEIGH or the one derived from RINDEX (G4OpRayleigh's), alike."""  # noqa: D205, D209
     p = library.media[optics.media_names[m]].params[optics.media[m].channels[0].name]["length"]
     return float(np.min(np.asarray(p["value"], np.float64)))
+
+
+def _longest_absorption(optics, library, m):
+    """Return the longest absorption length (m) of medium ``m`` as built (inf without absorption; a length of 0 is an
+    infinite rate)."""  # noqa: D205, D209
+    if optics.media[m].absorption is None:
+        return float("inf")
+    return float(np.max(np.asarray(library.media[optics.media_names[m]].params["absorption"]["value"], np.float64)))
 
 
 def _grid_key(nav, m, lo, h, n, cap):
@@ -130,10 +141,15 @@ def prepare(geometry, optics, library):
         if lam <= 0 or not len(vols):
             info.append(dict(medium=optics.media_names[m], built=False, why="no volume"))
             continue
+        absl = _longest_absorption(optics, library, m)
+        if absl < R_0 * R_0 * lam:
+            info.append(dict(medium=optics.media_names[m], shortest_rayleigh=lam, longest_absorption=absl, built=False,
+                             why="absorbed before the smallest jump's scatterings"))  # fmt: skip
+            continue
         fire = vols[half[vols] >= R_0 * lam]
         h0 = 2.0 * R_0 * lam / SQRT3
-        rec = dict(medium=optics.media_names[m], shortest_rayleigh=lam, h_derived=h0, volumes=len(vols),
-                   can_jump=len(fire))  # fmt: skip
+        rec = dict(medium=optics.media_names[m], shortest_rayleigh=lam, longest_absorption=absl, h_derived=h0,
+                   volumes=len(vols), can_jump=len(fire))  # fmt: skip
         if not len(fire):
             info.append(dict(rec, built=False, why="no volume holds the smallest jump"))
             continue

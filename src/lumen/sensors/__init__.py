@@ -33,8 +33,9 @@ def group_models(sensor_set) -> dict:
 
 def normal_detection(sensor_set, parts, params) -> dict:
     """Return {sensor entry name: (lam -> D, wavelength knots or band edges (nm))} of the groups whose sensor model
-    applies its QE after tracking on a cathode read for it (``types.per_normal``): D the model's detection at normal
-    incidence at the values ``params`` (possibly traced), the largest over the group's sensors (the run's check of
+    applies its QE after tracking on a cathode read for it (``types.per_normal``): D the model's largest detection at a
+    wavelength, over every other axis (``peak_detection``: a CE rising off axis counts) and the group's sensors, at the
+    values ``params`` (possibly traced) (the run's check of
     D <= A_n, ``lumen.build.values``, ``lumen.build.lookup.detection_margins``)."""  # noqa: D205, D209
     import jax
     import jax.numpy as jnp
@@ -63,8 +64,8 @@ def normal_detection(sensor_set, parts, params) -> dict:
                                         axis=0, return_index=True)[1])  # fmt: skip
 
         def detect(lam, model=model, v=v, sensors=sensors):
-            rows = model.normal_rows(np.broadcast_to(np.asarray(lam)[None, :], (len(sensors), np.size(lam))))
-            return jnp.max(jnp.asarray(model.detection(v, sensors[:, None], rows)), axis=0)
+            lam = np.broadcast_to(np.asarray(lam)[None, :], (len(sensors), np.size(lam)))
+            return jnp.max(jnp.asarray(model.peak_detection(v, sensors[:, None], lam)), axis=0)
 
         for name, e in parts.library.sensors.items():  # the group's sensors: the borders into its volumes, and out
             if e.group == g.name or name in {optics.sensor_entries[t] for t in tags}:

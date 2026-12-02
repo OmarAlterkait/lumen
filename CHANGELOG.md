@@ -3,6 +3,53 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Results that change
+
+- **`hits_nll`'s hit time term is the time spread's density.** It was the light in a 1 ns box about each hit
+  (`t_window`, default 1 ns), which narrows any fitted time spread by the box: fitted to hits drawn from the shipped
+  value sets' own spreads (infinite-data limit), the TTS width came back -12.4 % (Hyper-K mPMT and OD tubes, sigma
+  0.6 ns), -11.0 % (WCTE), -6.1 % (IWCD), -5.0 % (Hyper-K 20" emg), -1.0 % (ANNIE R7081), -0.5 % (SK), and SBND
+  X-ARAPUCA's table spread 0.063 ns late; now -0.11 % on each (the finite quantile sample), -0.012 ns. Every hits
+  likelihood value moves: by a constant log(1 ns) and by the bias. `hits_nll` loses its `t_window` argument (a
+  script passing it fails: drop it); the three time-spread forms have a `pdf`.
+- **The comparisons' test counts the seeds that carry an output, not Kish's count over their values.**
+  `lumen.tools.stats.mean_test` (the gradient gates' value and production tests, `check_gradient` and `python -m
+  lumen.compare mc agree`) took an output's seeds as Kish's effective count of its per-seed values, which for a
+  derivative scattering about 0 is about 2/pi of the seeds and less for heavy tails: the t degrees of freedom and the
+  power cut were the values' spread's, and the gates rejected at 0.08x to 0.32x their stated level on zero-mean
+  outputs. `stats.seed_count` is now the number of seeds where the output is not 0; Kish stays for photon-level
+  `counts`. An output can gain power, and a test can now reject where it did not; the samples (seeds, photons) and
+  the run time are unchanged.
+
+### Refused
+
+- **A readout of an event-split light.** `pe`, `expected_hits`, `expected_waveform`, `pe_density` and `sample` on a
+  light of `simulate(..., events=E)` failed in an einsum; they now say to read one event's, `light.event(e)`.
+  `pe_error` reads every event, as before.
+- **A waveform readout with no noise.** `frontend/noise` of a waveform readout is now > 0 (at load and at
+  `Params.set`): at 0 the variance where no light arrives was 0 or the FFT's round-off below it, and `waveform_nll`
+  NaN; the pulse folds are now held at 0 (a fold of non-negative density and kernel; below 0 only by round-off).
+- **A QE above the cathode's absorptance off axis.** The run's check D <= A_n read the detection at normal incidence
+  only; it now reads the largest over every axis but the wavelength (a CE rising off axis counts). No shipped set
+  changes (each is largest on axis).
+- **A group velocity of 0 and a negative scintillation time, share or spectrum.** GROUPVEL's range is now (0, c]
+  (`lumen._core.domains.Open`: an end not admitted), one domain for the detector file and `Params.set`: a calibration
+  reaching 0 was accepted and timed its photons NaN. `SCINTILLATIONTIMECONSTANTi`, `SCINTILLATIONYIELDi` and
+  `SCINTILLATIONCOMPONENTi` are declared non-negative (times in ns), refused at load and at `Params.set`: a negative
+  decay time loaded and emitted before the deposit. Geant4 accepts both; no shipped detector has either.
+
+### Faster
+
+- **A first run of a water Cherenkov detector**: the diffusion jump built its clearance grid for every medium whose
+  only channel is Rayleigh scattering, whatever its absorption, so SK, WCTE, Hyper-K and IWCD each built a 16.7M-node
+  grid for Air (WCSim's Air: Rayleigh 1 mm, absorption 1e-11 m), where light is absorbed on entry and never scatters.
+  A medium whose longest absorption length is shorter than the smallest jump's R_0^2 = 16 Rayleigh lengths now gets
+  no grid (``fastpath.prepare`` records why). SK's cold model build takes 5.2 s (was 163.3 s); WCTE, HK and IWCD
+  compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and
+  WCTE, two seeds, on an H200); water and liquid argon keep their grids.
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change

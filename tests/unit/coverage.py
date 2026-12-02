@@ -92,9 +92,9 @@ def gaps(part: Part) -> list[Gap]:
 # ------------------------------------------------------------------------------------------------- the ranges
 def grid(lo, hi, inner=(0.3,)):
     """Return a grid over [lo, hi]: both edges (a finite stand-in for an infinite one) and interior points. An open
-    edge (``domains.Above``: a complex index's real part, n > 0) is no value of the range and is left out."""
+    edge (``domains.Open``: a complex index's real part, n > 0) is no value of the range and is left out."""
     hi_ = 1e3 if math.isinf(hi) else hi
-    edges = () if isinstance(lo, domains.Above) else (float(lo),)
+    edges = () if isinstance(lo, domains.Open) else (float(lo),)
     return tuple(sorted({*edges, float(hi_), *(lo + f * (hi_ - lo) for f in inner)}))
 
 

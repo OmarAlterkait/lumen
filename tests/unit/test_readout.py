@@ -403,3 +403,72 @@ def test_pe_of_a_light_is_every_sensor_s_and_the_public_names():
     np.testing.assert_allclose(np.asarray(rd.pe(light, p)), want, rtol=1e-6)
     assert "surfaces" not in lumen.__all__ and "Speed" not in lumen.__all__ and not hasattr(lumen, "Speed")
     assert {"Controls", "compare", "diagnostics", "sensors", "tools"} <= set(dir(lumen))
+
+
+@pytest.mark.parametrize("form", ["gaussian", "emg", "table"])
+def test_a_fitted_time_spread_recovers_the_true_one(form):
+    """hits_nll's time term is the spread's density: fitted to hits drawn from the true spread (one hit per sensor at
+    the spread's quantiles: the infinite-data limit), the width (a table's location) is the likelihood's minimum.
+
+    It was the mass of a 1 ns box about the hit, whose fit narrows the spread by the box: a 0.6 ns Gaussian or emg
+    width came back 0.525 (sqrt(0.6^2 - 1/12)), and this table's location 0.08 ns late.
+    """
+    t0, off, n = 20.0, 5.0, 400
+    u = (np.arange(n) + 0.5) / n
+    fe = dict(toys.toy_set()["frontend"], window_ns=0.0)  # one photoelectron per window: only the time term moves
+    if form == "table":
+        edges, pdf = [-0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2], [0.05, 0.4, 0.25, 0.12, 0.08, 0.05, 0.03, 0.02]
+        tts, key, true, step = dict(form="table", edges_ns=edges, pdf=pdf), "t_offset", off, 0.02
+        lag = np.interp(u, np.r_[0.0, np.cumsum(pdf)] / sum(pdf), edges)
+    else:
+        tts = dict(form="gaussian", sigma_ns=0.6) if form == "gaussian" else dict(form="emg", sigma_ns=0.6, tau_ns=2.0,
+                                                                                  shift_ns=0.0)  # fmt: skip
+        key, true, step = "tts/sigma", 0.6, 0.025
+        lag = stats.norm.ppf(u, scale=0.6) if form == "gaussian" else stats.exponnorm.ppf(u, 2.0 / 0.6, scale=0.6)
+    m = toys.model(tts=tts, frontend=fe, time_walk=None)
+    ph = dict(sensor=np.arange(n), lam=np.full(n, 400.0), pos=np.repeat(toys.AXIS, n, 0), time=np.full(n, t0))
+    h = tg.from_photons(m, (0.0, 60.0), n, ph, group="pmt")
+    p = toys.params(m, n)
+    p["sensors/pmt/dark_rate"] = np.zeros(n, np.float32)  # a dark floor would pull the width in
+    data = rd.Hits.from_list(np.arange(n), t0 + off + lag, np.ones(n), n)
+
+    def nll(x):
+        q = dict(p)
+        q[f"sensors/pmt/{key}"] = np.full_like(p[f"sensors/pmt/{key}"], x)
+        return float(rd.hits_nll(rd.expected_hits(h, q), data))
+
+    at = nll(true)
+    assert at < nll(true - step) and at < nll(true + step)
+
+
+def test_every_readout_refuses_an_event_split_light_and_names_light_event():
+    """A light of simulate(..., events=E) holds a charge histogram per event: each readout refuses it with the remedy
+    (light.event(e)) instead of failing in an einsum; one event's light reads out."""
+    import types
+
+    m = toys.model()
+    h = toys.hist(m, n=200)
+    p = toys.params(m)
+    two = dataclasses.replace(h, charge=jnp.stack([h.charge, h.charge]))
+    light = types.SimpleNamespace(arrivals=np.zeros((2, 3), np.float32), groups={"pmt": two})
+    readouts = [lambda x: rd.pe(x, p), lambda x: rd.expected_hits(x, p), lambda x: rd.expected_waveform(x, p),
+                lambda x: rd.pe_density(x, p), lambda x: rd.sample(x, p, seed=0)]  # fmt: skip
+    for f in [*readouts, lambda x: rd.pe(light, p)]:
+        with pytest.raises(ValueError, match=r"light\.event\(e\)"):
+            f(two)
+    for f in readouts:
+        f(h)
+
+
+def test_the_waveform_variance_is_above_the_noise_where_no_light_arrives():
+    """The pulse folds of the density are non-negative (their FFT round-off is not): the variance is at least the
+    noise's, so waveform_nll is finite at a small noise; a waveform readout needs a noise > 0 (refused at load)."""
+    fe = dict(toys.toy_set()["frontend"], noise=1e-3)
+    m = toys.model(frontend=fe)
+    h = toys.hist(m, n=4000, t0=30.0, spread=2.0)
+    w = rd.expected_waveform(h, toys.params(m))
+    assert float(jnp.min(w.variance)) >= 0.999e-6
+    assert np.isfinite(float(rd.waveform_nll(w, w.mean)))
+    with pytest.raises(value_sets.SensorValuesError, match="frontend/noise > 0"):
+        toys.model(frontend=dict(fe, noise=0.0))
+    assert toys.model(readout="hits", frontend=dict(fe, noise=0.0)).readout == "hits"  # no waveform: no noise needed
