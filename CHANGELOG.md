@@ -3,6 +3,18 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Fixes
+
+- **No kernel lands in HOME.** The kernels compiled outside the photon loop (the placement check of a conversion, the
+  health sums) went to tallymap's default `~/.cache/tallymap` although `LUMEN_CACHE` was set: lumen set
+  `TALLYMAP_CACHE` only in the photon loop. It now sets it when it loads tallymap, so every kernel is under
+  `$LUMEN_CACHE/tallymap` (or your `TALLYMAP_CACHE`). The kernels already in `~/.cache/tallymap` can be deleted.
+- **No CUDA traceback on a machine without a GPU.** With `lumen[cuda]` installed there, JAX's CUDA plugin logged an
+  11-line "Jax plugin configuration error ... cuInit" traceback before every run. `import lumen` now drops that one
+  message (every other JAX message is kept; a run that expects a GPU still raises `DeviceError`).
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
