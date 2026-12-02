@@ -57,6 +57,24 @@ def test_a_gdml_constant_is_stored_as_one_value_and_handed_on_as_a_scalar(tmp_pa
     pack.checked(det, p.set("materials/Water/SCINTILLATIONYIELD", 50.0))
 
 
+def test_a_detector_volume_where_no_material_has_rindex_is_refused_at_convert(tmp_path):
+    """RINDEX given as a constant (coldim 1) is left out: Geant4 stores it as a constant property, which no process
+    reads, and kills every photon (NoRINDEX). convert returned the file and simulate crashed on the empty surface
+    table (IndexError); convert now refuses, naming the RINDEX left out. The empty table itself reads as no rows."""
+    from types import SimpleNamespace
+
+    from lumen.format.check import StructureError
+    from lumen.transport import surface_event
+
+    table = '<matrix name="RIX0x1" coldim="2" values="2.0*eV 1.33 3.0*eV 1.34 4.5e-06 1.35"/>'
+    text = _toy().replace(table, '<matrix name="RIX0x1" coldim="1" values="1.336"/>')
+    with pytest.raises(StructureError, match=r"NoRINDEX.*'Water'\.RINDEX: left out.*give RINDEX as a table"):
+        lumen.convert(write(tmp_path, text), tmp_path / "dark.lumen", recipe=RECIPE)
+    empty = SimpleNamespace(params=set(), consts={"R": np.zeros((0,), np.float32), "A": np.zeros((0, 8), np.float32)})
+    get = surface_event._reader(empty, {}, 0, 400.0)
+    assert float(get("R")) == 0.0 and np.shape(get("A")) == (8,)
+
+
 def test_convert_and_load(converted):
     det = lumen.load(converted)
     assert det.file.detector_volume == "TankLV"

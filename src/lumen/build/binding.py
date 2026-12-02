@@ -95,6 +95,24 @@ def transporting(df, lv) -> bool:
     return m is not None and "RINDEX" in df.materials[m].properties
 
 
+def refuse_dark(df, error=ValueError) -> None:
+    """Refuse (raising ``error``) a detector volume in which Geant4 transports no optical photon: no material in it has
+    RINDEX (``transporting``), so every photon is killed where it is born (NoRINDEX). A RINDEX the reader left out
+    (given as a constant, which no process reads) is named."""  # noqa: D205, D209
+    lvs, stack = set(), [schema.detector_lv(df)]
+    while stack:
+        lv = stack.pop()
+        if lv not in lvs:
+            lvs.add(lv)
+            stack += [df.placements[i].volume for i in df.volumes[lv].daughters]
+    if any(transporting(df, lv) for lv in lvs):
+        return
+    left = [r for r in df.report if ".RINDEX: left out" in r]
+    why = f": {'; '.join(left)}: give RINDEX as a table (coldim 2)" if left else ""
+    raise error(f"no material in the detector volume {df.detector_volume!r} has RINDEX: Geant4 kills every optical "
+                f"photon there (NoRINDEX){why}")  # fmt: skip
+
+
 ABSORBED_AT_ENTRY = BAND_FLOOR  # m: an ABSLENGTH below the smallest band absorbs a photon on its first step in
 
 
