@@ -303,7 +303,6 @@ both, and the lost light comes from an overlap of an opaque volume and a transpa
 | `volume <name>: material <material> is not defined (and is no G4_ NIST name)` | the detector file references a missing material |
 | `non-finite value <text>: Geant4 reads no inf or nan` · `denormal value <text>: Geant4's reader refuses it (strtod sets ERANGE)` · `value <text> is <literal> in Geant4's units: not a normal double` · `value <text>: the literal <literal> does not read back exactly` | a value that cannot be written so that Geant4 reads the same double |
 | `solid <name>: type <type> has no GDML spelling in the exporter (supported: <types>)` · `solid <name> (<type>): attributes <names> are not <type> attributes` | a solid the exporter cannot write |
-| `the placements are not in an order a GDML file can hold (...)` | (a verbatim message) a detector file built in an order GDML cannot express |
 | `a matrix and a position share a name` · `matrix <name>: Geant4 would define the constant <c> twice` | a name clash in the written file; report it |
 | `on_lossy=<value>: one of ('error', 'omit')` (`ValueError`) | an export option spelt wrongly |
 
@@ -357,8 +356,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `(a message built at run time)` | `GradientNotAvailable` | `lumen._core.errors` |
 | `lumen: a jitted function traced with an object that no longer exists` | `ReferenceError` | `lumen._core.static` |
 | `(a message built at run time)` | `_closure_error` | `lumen.api` |
+| `<name>: its detector file asks for precision <want> (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <got> the layers it needs <want> for would not be tracked: load it in <want> (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
 | `<out> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.api` |
-| `<what>: precision="float64"<asked> needs JAX's 64-bit mode, which is off: set JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) before any JAX array is made` | `ValueError` | `lumen.api` |
 | `Light.event: event <e> of <events>` | `IndexError` | `lumen.api` |
 | `Light.event: this light has no event axis (simulate(..., events=E))` | `ValueError` | `lumen.api` |
 | `Light: no histograms of sensor group <name>; the modelled groups are <groups>` | `KeyError` | `lumen.api` |
@@ -377,23 +376,24 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `save_calibration: give a directory (LUMEN_DETECTORS is not set)` | `ValueError` | `lumen.api` |
 | `simulate: <bad> photon(s) have a label outside the events [0, <n_ev>)` | `ValueError` | `lumen.api` |
 | `simulate: <n> photons; a run traces at most <MAX_PHOTONS> (2^31 - 1, the range of the photon ids): split the run into calls of at most that many photons, each with its own seed` | `ValueError` | `lumen.api` |
+| `simulate: <name> is a positive whole number, got <value>` | `ValueError` | `lumen.api` |
 | `simulate: a <__name__> of one photon per row emits its <rows> rows, each once; samples=<samples> is not its row count (leave samples out)` | `ValueError` | `lumen.api` |
 | `simulate: a diagnostic reads <reads>; its reads are deposit fields of <FIELDS>` | `TypeError` | `lumen.api` |
 | `simulate: a launch of <size> photons appends <appended> deposit records, over the <room> that fit the device beside the readout's cells: give a smaller chunk (<why>)` | `MemoryError` | `lumen.api` |
 | `simulate: a probe diagnostic runs in one chunk (its cells are indexed by the photon); samples <samples> > chunk <chunk>: pass chunk >= samples` | `ValueError` | `lumen.api` |
 | `simulate: a source row stands for <top> photons; a truth row is one photon: run samples >= the photons emitted (or split the rows)` | `ValueError` | `lumen.api` |
-| `simulate: chunk is a number of photons >= 1, got <chunk>` | `ValueError` | `lumen.api` |
 | `simulate: diagnostic outputs <clash> are names of the run's own outputs or of another diagnostic's: rename the diagnostic's outputs` | `ValueError` | `lumen.api` |
-| `simulate: events is a positive number of events, got <events>` | `ValueError` | `lumen.api` |
 | `simulate: events=E reads each photon's event from its source's label: give the source a label (an int per photon row, or per Geant4 step of CherenkovSteps and ScintillationSteps)` | `ValueError` | `lumen.api` |
 | `simulate: samples is the number of Monte Carlo photons to draw from the <__name__> (a positive int), got <samples>` | `ValueError` | `lumen.api` |
 | `simulate: sensor group <name> has a timed sensor model and no readout gate: pass gate=(start, end) in ns after emission, or set the group's readout={"gate": (start, end)} in its recipe` | `ValueError` | `lumen.api` |
+| `simulate: the <__name__> has no rows: a run of no photons has nothing to trace` | `ValueError` | `lumen.api` |
 | `simulate: the source is a <__name__>, not a lumen.sources.Source: give photons you have as FromArrays, a source of your own as a @lumen.source function` | `TypeError` | `lumen.api` |
 | `simulate: truth is a lumen.readout.Truth with keep one of <KEEPS>, got <truth>` | `ValueError` | `lumen.api` |
 | `simulate: truth rows are built on the host from each chunk: run them outside jax.jit and jax.vmap` | `ValueError` | `lumen.api` |
 | `simulate: truth rows decide each photon's fate at the run's own values; a reference= other than params is refused (leave it out)` | `ValueError` | `lumen.api` |
 | `simulate: with truth rows the roulette must be a number <= 1 (got <r>)` | `ValueError` | `lumen.api` |
 | `the readout's cells need <cells> GB (float32), twice at the run's end, over the <free> GB free: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen.api` |
+| `no material in the detector volume <detector_volume> has RINDEX: Geant4 kills every optical photon there (NoRINDEX)<why>` | `error` | `lumen.build.binding` |
 | `<free> sensors are in no sensor group, e.g. <free> (id-map columns <cols>): the groups that select a volume select each of its sensors, in exactly one group` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> declares <taken>, keys the detector has already (rename them)` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> reads group <group>; the groups are <groups>` | `ValueError` | `lumen.build.build` |
@@ -651,7 +651,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `surface <name>: <what> <v> is not one Geant4 knows (one of <names>)` | `ExportError` | `lumen.gdml.exporter` |
 | `surface <name>: a coated surface; GDML has no coated type (it reads as x_ray)` | `ExportError` | `lumen.gdml.exporter` |
 | `surface <name>: optics model <model> has no Geant4 form; pass on_lossy='omit' to write the GDML without it (marked lossy, not a Geant4 reference)` | `ExportError` | `lumen.gdml.exporter` |
-| `the placements are not in an order a GDML file can hold (each volume's daughters one contiguous run, in the order of their volumes): re-import cannot reproduce them` | `ExportError` | `lumen.gdml.exporter` |
 | `value <text> is <lit> in Geant4's units: not a normal double` | `ExportError` | `lumen.gdml.exporter` |
 | `value <text>: the literal <lit> does not read back exactly` | `ExportError` | `lumen.gdml.exporter` |
 | `volume <name>: material <material> is not defined (and is no G4_ NIST name)` | `ExportError` | `lumen.gdml.exporter` |
@@ -674,6 +673,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `coldim <cd>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: <<tag>> <get> is not supported` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: <what>: attribute <a> is not one Geant4 reads for <tg> (names are case-sensitive; <tg> has <dims>): Geant4 ignores it` | `GDMLError` | `lumen.gdml.reader` |
+| `gdml <path>: <what>: unit <name> is a unit of <lower>, not of <lower>: Geant4 refuses it ("Invalid unit")` | `GDMLError` | `lumen.gdml.reader` |
+| `gdml <path>: <what>: unit <name> is not a name in Geant4's units table (an attribute holds a unit's name, not an expression): Geant4 refuses it (InvalidUnit)` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: <where>: <refused>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: XML error (external entity includes are not supported): <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: conflicting re-definition of <tag> <nm>` | `GDMLError` | `lumen.gdml.reader` |
@@ -710,6 +711,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a solid with no part: every section is thinner than the z tolerance (Z_TOL)` | `ValueError` | `lumen.geometry.solids` |
 | `arb8 with a twisted (non-planar) face` | `NotImplementedError` | `lumen.geometry.solids` |
 | `phi range <dphi> <= 0: Geant4's constructor aborts (Invalid dphi); give the range` | `ValueError` | `lumen.geometry.solids` |
+| `polytope_from_faces: <planes> of its faces are not collapsed: no solid` | `ValueError` | `lumen.geometry.solids` |
 | `polytope_from_faces: the vertices are not convex in position (a concave arb8/trap base or a twisted face)` | `ValueError` | `lumen.geometry.solids` |
 | `xtru polygon: ear clipping failed (self-touching or duplicate vertices)` | `ValueError` | `lumen.geometry.solids` |
 | `(a message built at run time)` | `InputError` | `lumen.inputs` |
@@ -780,6 +782,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `recipe <name> needs the inputs <missing>` | `ValueError` | `lumen.recipe` |
 | `recipe input <name>: <p> is not a file (an input is one file, recorded by its sha256)` | `ValueError` | `lumen.recipe` |
 | `<pre> -> <post>: type <name> (<reason>) would put the photon into the opaque medium <medium>` | `BoundaryError` | `lumen.rules.boundary` |
+| `<what>: precision="float64"<asked> needs JAX's 64-bit mode, which is off: set JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) before any JAX array is made` | `ValueError` | `lumen.rules.navigation` |
 | `precision <name> is not one of <PRECISIONS>` | `ValueError` | `lumen.rules.navigation` |
 | `<key>: an extinction index is >= 0 (an absorbing medium), got <min>` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: <given> without the optics setting scint_finite_rise_time: Geant4 reads a rise time only under its finite-rise-time switch; set it as the Geant4 run does, or drop the key` | `OpticsRefused` | `lumen.rules.optics` |
@@ -795,6 +798,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: MIEHG_FORWARD_RATIO <r> outside [0, 1]` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: MIEHG_FORWARD_RATIO <r> without <key>: G4OpMieHG aborts (mat202) at the first <lobe_name> Mie event; add <key>` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: WLSABSLENGTH without WLSCOMPONENT (G4OpWLS absorbs and emits nothing)` | `OpticsRefused` | `lumen.rules.optics` |
+| `<what>: a complex index (REALRINDEX, IMAGINARYRINDEX) without REFLECTIVITY on a dielectric_dielectric surface (Geant4 takes its R from it, CalculateReflectivity) is not supported: give REFLECTIVITY` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: a complex index on a ground finish (the facet's Fresnel) is not supported` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: finish <finish> is not supported` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: model <model> is not supported` | `OpticsRefused` | `lumen.rules.optics` |
@@ -812,6 +816,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen.run` |
 | `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen.run` |
 | `run: give the rows' analog weights (analog=) exactly when the model carries the analog photon` | `ValueError` | `lumen.run` |
+| `tallymap reports <d> deposit records dropped by a launch that appended <a>, within its <slots> slots: the counts disagree (a tallymap bug; report it)` | `RuntimeError` | `lumen.run` |
 | `the photon loop closes over <floats> float array(s) <floats>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | `lumen.run` |
 | `the photon loop expects the GPU (<why>) but JAX runs on <default_backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | `lumen.run` |
 | `feature <getattr>: declare the deposit fields it reads as fn.reads, a tuple of <FIELDS> (() for none)` | `TypeError` | `lumen.sensors.features` |
@@ -854,6 +859,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `source <name>: <prefix> is declared without a default and not set: set it with <name>.parameters(params).set(<prefix>, value)` | `KeyError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> has shape <shape> <dtype>, expected <shape> <k> (n = <n>)` | `SourceError` | `lumen.sources.function` |
 | `source <name>: Photons.<k> is not finite at the defaults` | `SourceError` | `lumen.sources.function` |
+| `source <name>: a function source draws its photons at its parameters' live values, so a reference= would not hold its draw fixed: run it without reference=` | `ValueError` | `lumen.sources.function` |
 | `source <name>: directions are not unit vectors (\|d\| up to <max>)` | `SourceError` | `lumen.sources.function` |
 | `source <name>: host callbacks <bad> (a source is plain JAX)` | `SourceError` | `lumen.sources.function` |
 | `source <name>: its function closes over a traced value it is not given: declare it as a parameter (lumen.Param) and give it in params` | `GradientNotAvailable` | `lumen.sources.function` |
