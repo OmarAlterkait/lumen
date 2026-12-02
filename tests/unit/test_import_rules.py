@@ -108,25 +108,27 @@ def _mesh_toy(df, absorption):
     return dataclasses.replace(df, materials=mats, solids=solids, meshes={**df.meshes, "b": tris})
 
 
-@pytest.mark.parametrize(("absorption", "opaque"), [(1e-11, True), (1e-6, False)])
-def test_a_mesh_material_absorbing_within_the_band_where_it_is_is_bound_opaque(tmp_path_factory, absorption, opaque):
-    df = import_rules.absorbed_at_entry(_mesh_toy(read_toy(tmp_path_factory), absorption))
-    o = df.materials["Steel"].optics
-    assert (o.name == "lumen:opaque" and o.origin == "import") is opaque
-    assert df.materials["Liq"].optics.name == "geant4"  # a box: tracked
+@pytest.mark.parametrize("absorption", [1e-11, 1e-6])
+def test_a_mesh_material_absorbing_within_the_band_is_tracked_as_geant4_tracks_it(tmp_path_factory, absorption):
+    """No import rule binds a mesh's material opaque: it dropped the Fresnel reflection at the mesh's face (a CSG box
+    of the same material kept it), and every other volume of that material turned opaque too (ANNIE's tank wall)."""
+    df = import_rules.apply(_mesh_toy(read_toy(tmp_path_factory), absorption))
+    assert df.materials["Steel"].optics.name == "geant4" and df.materials["Liq"].optics.name == "geant4"
+    assert not any("bound opaque" in r for r in df.report)
 
 
-@pytest.mark.parametrize(("absorption", "opaque"), [(1e-11, True), (1e-6, False)])
-def test_an_opaque_material_offers_no_light_to_sources(tmp_path_factory, absorption, opaque):
-    """A mesh holds no point: light born in an opaque mesh started outside it and reflected off its face (ANNIE's
-    steel frame). Its RINDEX is no parameter, so a Cherenkov source in it is refused and an event's steps in it are
-    left out."""
+@pytest.mark.parametrize("opaque", [True, False])
+def test_an_opaque_material_offers_no_light_to_sources(tmp_path_factory, opaque):
+    """A material bound opaque (``lumen:opaque``) has no RINDEX parameter, so a Cherenkov source in it is refused and
+    an event's steps in it are left out."""
     from lumen.build import spec
 
-    toy = _mesh_toy(read_toy(tmp_path_factory), absorption)
+    toy = _mesh_toy(read_toy(tmp_path_factory), 1e-11)
     n = schema.Property("RINDEX", np.array([1.33, 1.34]), energy=np.array([1.0, 20.0]))
     steel = dataclasses.replace(toy.materials["Steel"], properties={**toy.materials["Steel"].properties, "RINDEX": n})
-    df = import_rules.absorbed_at_entry(dataclasses.replace(toy, materials={**toy.materials, "Steel": steel}))
+    if opaque:
+        steel = dataclasses.replace(steel, optics=schema.OpticsModel("lumen:opaque", settings={}, origin="recipe"))
+    df = dataclasses.replace(toy, materials={**toy.materials, "Steel": steel})
     assert ("materials/Steel/RINDEX" not in spec.detector_values(df, {})[0]) is opaque
 
 

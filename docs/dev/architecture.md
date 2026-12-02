@@ -374,10 +374,8 @@ with T a calibration key.
 - **Geant4-10 scintillation keys are translated** to Geant4 11's, checked against Geant4 10.7.4's reading of the
   original (recorded in the report and `provenance["translations"]`); keys with no single reading are refused.
 - `split_unions` by a leaf-count rule (16 leaves).
-- **Absorbed at entry, on meshes only** (recorded with origin "import"). A mesh volume's material whose ABSLENGTH is below the band floor
-  (`BAND_FLOOR`, 1e-9 m) at every knot is bound opaque: Geant4 refracts the photon in and absorbs it within a length
-  the navigator cannot resolve, and the navigator does not track inside a mesh. Elsewhere such a medium is tracked as
-  Geant4 tracks it (decision 8).
+- No rule binds a material opaque: a medium absorbing within the band, on a mesh as on any solid, is tracked as
+  Geant4 tracks it (decision 8, replaced in 0.2.3).
 - **A thin WLS or sensor volume makes the detector float64.** A WLS or sensor volume, any solid, whose wall (a float64
   chord census of its solid, `geometry/walls.py`) is below float32's contact tolerance where it is placed (`K_ON`
   bands at its largest coordinate) writes the detector file in float64 (`build/import_rules.thin_layers`; decision 29).

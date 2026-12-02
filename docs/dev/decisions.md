@@ -57,19 +57,27 @@ on the CPU (navigator face misses); on 0.6.2 it is, on the CPU and the GPU. tall
 `docs/dev/validation.md`.
 **Revisit.** When tallymap supports a newer jax and the cache check passes on it.
 
-## 8. Absorbed at entry, on meshes only
+## 8. Absorbed at entry, on meshes only (replaced, 0.2.3: a mesh is tracked as Geant4 tracks it)
 
-**Decision.** A mesh volume's material whose ABSLENGTH is below the band floor at every knot is bound opaque.
-Elsewhere such a medium is tracked as Geant4 tracks it.
-**Why.** Geant4 refracts the photon in and absorbs it within a length the navigator cannot resolve, and the navigator
-does not track inside a mesh. Applied to every volume, the rule bound the PMT interiors' Air in SK and ANNIE, whose
-builds then failed (measured).
-**Where.** `build/import_rules.py`.
+**Decision (0.2.3).** No import rule binds a material opaque. A medium whose ABSLENGTH is below the band, on a mesh as
+on any solid, is tracked as Geant4 tracks it: the photon reflects at its face (Fresnel) or refracts in and is absorbed
+on its first step. Until 0.2.2 a mesh volume's material absorbing within the band where its meshes are was bound
+opaque (`lumen:opaque`, origin "import").
+**Why.** The rule dropped the Fresnel share at the mesh's face (0.0387 at normal incidence, 0.054 at 45 deg, against a
+CSG box of the same material and Geant4), bound every other volume of the material opaque too (ANNIE's tank wall `WC`),
+and depended on whether the mesh was inside the recipe's detector volume before it was closed. Without it a mesh gives
+the CSG box's numbers exactly, and ANNIE, the one detector the rule fired on, gives bit-identical arrivals and
+derivatives (the MC gate's photons and keys, 16 seeds x 65,536 photons, 0.2.2 against 0.2.3 on one GPU). The 0.1 failure that led to it was the all-volumes version (the PMT interiors' Air).
+**Where.** `build/import_rules.py` (no rule); `build/binding.absorbed_at_entry` stays (it closes the detector volume).
 
-## 9. A WLS film is a volume the navigator resolves; a thinner one is refused
+## 9. A WLS film is a volume the navigator resolves (its refusal: replaced by 29's rule)
 
-**Decision (0.2, user 2026-11-19).** A box of a WLS material thinner than the float32 band where it is placed is
-refused at conversion; lumen lowers no film onto a surface (no layered surface, no `lumen:wls_film`). A recipe makes
+**Decision (0.2, user 2026-11-19; the refusal replaced in 0.2.2, the rule made to hold in 0.2.3).** A WLS or sensor
+volume thinner than float32 resolves where it is placed makes its detector float64 (decision 29's rule; until 0.2.2 a
+thin WLS box was refused at conversion), and nothing runs it in float32: `lumen.load(precision="float32")` on such a
+detector is refused (it warned, then ran the layer untracked), and a float64 navigator without JAX's 64-bit mode is
+refused where it is made (`geometry.navigate.Navigator`; its arrays would have become float32 on the device, silently).
+lumen lowers no film onto a surface (no layered surface, no `lumen:wls_film`). A recipe makes
 such a film a volume: SBND's 23 nm TPB on its CPA foil becomes the front half of the foil (25.4 um of TPB, bulk WLS
 with TPB's tables) on a 25.4 um vm2000 half that keeps the Surface_vm2000 skin (lumen-tpc, origin "recipe").
 **Why.** Below the band two crossings are one. The split slab is G4OpWLS's own law on the film (TPB absorbs the VUV
