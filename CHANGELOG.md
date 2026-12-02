@@ -5,6 +5,14 @@ now, and what to do.
 
 ## Unreleased
 
+### Refused
+
+- **A group velocity of 0 and a negative scintillation time, share or spectrum.** GROUPVEL's range is now (0, c]
+  (`lumen._core.domains.Open`: an end not admitted), one domain for the detector file and `Params.set`: a calibration
+  reaching 0 was accepted and timed its photons NaN. `SCINTILLATIONTIMECONSTANTi`, `SCINTILLATIONYIELDi` and
+  `SCINTILLATIONCOMPONENTi` are declared non-negative (times in ns), refused at load and at `Params.set`: a negative
+  decay time loaded and emitted before the deposit. Geant4 accepts both; no shipped detector has either.
+
 ### Faster
 
 - **A first run of a water Cherenkov detector**: the diffusion jump built its clearance grid for every medium whose

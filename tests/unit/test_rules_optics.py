@@ -403,3 +403,27 @@ def test_a_scintillation_rise_time_is_read_only_under_geant4s_switch(df):
     want = sum(float(fi) * (float(ti) + float(ti) * float(ri) / (float(ti) + float(ri)))
                for fi, ti, ri in zip(f, taus, rises, strict=True))  # fmt: skip
     assert abs(t.mean() - want) < 5 * t.std() / np.sqrt(t.size), (t.mean(), want)
+
+
+def test_a_zero_group_velocity_or_a_negative_decay_time_is_refused_at_load_and_at_set(df):
+    """GROUPVEL is a speed: 0 is none (its times were NaN); scintillation decay times, shares and spectra are >= 0
+    (a negative decay time emitted at negative times). One range each, for the file and for Params.set."""
+    from lumen.params import _checked
+    from lumen.rules.keys import PARAMS
+
+    liq = df.materials["Liq"]
+    e = np.array([2.0, 3.0, 4.0])
+    with pytest.raises(rules.OpticsRefused, match="GROUPVEL"):
+        rules.medium(_with(liq, GROUPVEL=schema.Property("GROUPVEL", np.array([0.2, 0.0, 0.2]), energy=e)))
+    old = Table(e, np.full(3, 0.2))
+    _checked("materials/Liq/GROUPVEL", PARAMS["GROUPVEL"], old, Table(e, np.array([0.2, 1e-6, 0.2])))
+    with pytest.raises(ValueError, match="GROUPVEL has a value outside"):
+        _checked("materials/Liq/GROUPVEL", PARAMS["GROUPVEL"], old, Table(e, np.array([0.2, 0.0, 0.2])))
+    for key in ("SCINTILLATIONTIMECONSTANT1", "SCINTILLATIONYIELD1"):
+        assert PARAMS[key].range == (0.0, np.inf)
+        with pytest.raises(ValueError, match=f"{key} has a value outside"):
+            _checked(f"materials/Liq/{key}", PARAMS[key], 6.0, -5.0)
+    assert PARAMS["SCINTILLATIONTIMECONSTANT1"].unit == "ns"
+    with pytest.raises(rules.OpticsRefused, match="SCINTILLATIONTIMECONSTANT1"):
+        rules.medium(_with(liq, SCINTILLATIONTIMECONSTANT1=schema.Property("SCINTILLATIONTIMECONSTANT1",
+                                                                            np.asarray(-5.0))))  # fmt: skip

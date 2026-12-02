@@ -788,6 +788,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: <k> must be a constant (G4OpMieHG reads a constant property)` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: <k> must be a constant >= 0` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: <k> must be a table` | `OpticsRefused` | `lumen.rules.optics` |
+| `<what>: <k> must lie in [<lo>, <hi>] <unit>, got <min> to <max>` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: <key> <g> outside [-<MIE_G_MAX>, <MIE_G_MAX>] (a narrower lobe than float32 directions resolve)` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: GROUPVEL must hold speeds in (0, c] in m / ns (c = <C_VACUUM> m / ns), got <min> to <max>: in mm / ns it is 1000 times too fast` | `OpticsRefused` | `lumen.rules.optics` |
 | `<what>: Geant4-10 scintillation keys <old> in a detector file: lumen translates them when a detector is converted (lumen.build.import_rules), so this file was written by an older lumen; convert it again from source` | `OpticsRefused` | `lumen.rules.optics` |

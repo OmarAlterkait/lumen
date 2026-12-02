@@ -84,6 +84,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from lumen._core.domains import admits
 from lumen._core.safe import traced
 from lumen.format import schema
 from lumen.format.apply import ValueRules
@@ -91,7 +92,14 @@ from lumen.media import bulk, emission, laws, phase, spectra
 from lumen.rules.boundary import FAR_ABSORB, FAR_KILL
 from lumen.rules.choices import GLISUR_R_MIN, MIE_G_MAX, SIGMA_MAX, SIGMA_MIN
 from lumen.rules.entries import DescriptionError, MediumEntry, SensorEntry, SurfaceEntry
-from lumen.rules.keys import G4_10_KEYS, GEANT4_KEYS, SCINTILLATION_KEYS, SURFACE_KEYS, components  # declared once
+from lumen.rules.keys import (  # declared once
+    G4_10_KEYS,
+    GEANT4_KEYS,
+    PARAMS,
+    SCINTILLATION_KEYS,
+    SURFACE_KEYS,
+    components,
+)
 from lumen.surfaces import types
 from lumen.units import C_VACUUM, HC_EV_M, TWO_PI
 
@@ -264,7 +272,19 @@ def _check_medium(props: dict, what: str, settings=None):
         if k in props:
             raise OpticsRefused(f"{what}: {k} ({why}) is not supported")
     _check_group_velocity(props, what)
+    _check_scintillation(props, what)
     _check_rise_times(props, what, bool((settings or {}).get("scint_finite_rise_time", False)))
+
+
+def _check_scintillation(props: dict, what: str):
+    """Refuse a scintillation spectrum, share, decay or rise time outside its declared range (``keys.PARAMS``, the
+    range ``Params.set`` checks a calibration against): a negative time would emit before the deposit."""  # noqa: D205, D209
+    for k in (k for c in SCINTILLATION_KEYS.values() for k in c if k in props):
+        v = props[k].value
+        if not traced(v) and not np.all(admits(np, np.asarray(v, np.float64), *PARAMS[k].range)):
+            lo, hi = PARAMS[k].range
+            raise OpticsRefused(f"{what}: {k} must lie in [{lo:g}, {hi:g}] {PARAMS[k].unit}, got "
+                                f"{np.min(v):g} to {np.max(v):g}")  # fmt: skip
 
 
 def _check_rise_times(props: dict, what: str, finite: bool):
@@ -298,7 +318,7 @@ def _check_group_velocity(props: dict, what: str):
     by c / n)."""  # noqa: D205, D209
     if "GROUPVEL" in props and not traced(props["GROUPVEL"].value):  # a traced value is checked where concrete
         v = np.asarray(props["GROUPVEL"].value, np.float64)
-        if not (np.all(v > 0.0) and np.all(v <= C_VACUUM)):
+        if not np.all(admits(np, v, *PARAMS["GROUPVEL"].range)):  # the one domain: Params.set checks the same
             raise OpticsRefused(f"{what}: GROUPVEL must hold speeds in (0, c] in m / ns (c = {C_VACUUM} m / ns), "
                                 f"got {v.min():g} to {v.max():g}: in mm / ns it is 1000 times too fast")  # fmt: skip
 
