@@ -63,7 +63,8 @@ rules and why they were chosen are in [the developer notes on validation](../dev
 
 ## References
 
-lumen follows stock Geant4 10.7.4, run by g4ref. One rule holds for every detector: the g4ref reference that gates
+lumen follows Geant4 10.7.4, run by g4ref with the corrections listed in
+[the references how-to](../howto/references.md#what-g4ref-changes-from-geant4-1074). One rule holds for every detector: the g4ref reference that gates
 runs on the detector's overlap-free GDML, which `python -m lumen.compare export DETECTOR.lumen OUT.gdml` writes
 from the detector file. lumen resolves overlapping volumes statically (a volume proved inside a sibling owns the region
 they share, else the one placed first) and the export writes that resolution in Geant4's terms, so Geant4 navigates
@@ -86,12 +87,13 @@ manifest scaled the frame's reflectivity by 0.8182 to match that loss; no refere
 detector outside lumen's families, a private one included, uses the same commands and rule with its own manifest.
 
 Every reference product is listed with its sha256, its producer (binary, flags, seed, chunking) and any patch, in
-`src/lumen/compare/references.json`. The g4ref products in use carry a three-line patch
-(`tools/g4ref/velocity_after_relocation.patch`): after a reflection at a relocation into an overlapping sibling volume
-the photon speed is that of the volume it continues in. The patch changes no charge reference and moves only the
-arrival times of overlap toys (the table below, z of lumen against Geant4's mean arrival time).
+`src/lumen/compare/references.json`. One of g4ref's corrections sets the photon's speed after a reflection: after a
+relocation into an overlapping sibling volume it is the speed of the volume the photon continues in. This rule came
+first as a patch, `tools/g4ref/velocity_after_relocation.patch`, which is kept as a historical record and is now part
+of g4ref.cc. It changed no charge reference and moved only the arrival times of overlap toys (the table below: z of
+lumen against Geant4's mean arrival time, measured when the rule came in).
 
-| overlap toy | z against stock g4ref | z against patched g4ref |
+| overlap toy | z without the rule | z with it |
 |---|---|---|
 | partT_AB | −5.31 | −0.82 |
 | partTm_AB | −4.63 | −1.08 |
@@ -102,4 +104,4 @@ arrival times of overlap toys (the table below, z of lumen against Geant4's mean
 | xl_AS | +2.29 | +0.58 |
 | xl_SA | +0.29 | +0.00 |
 
-The other toys' times are unchanged by the patch.
+The other toys' times are unchanged by the rule.
