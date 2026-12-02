@@ -20,7 +20,7 @@ and comparisons live in their own packages, which depend on lumen: [lumen-wc](ht
 (the WCSim detectors) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc) (the LArSoft ones). There, lumen's results are checked against Geant4, WCSim and LArSoft, each package with its own
 validation report; lumen's own checks are in [its report](docs/validation/report.md).
 
-**Status: 0.2.2.** The interfaces can still change. lumen is not on PyPI: `pip install lumen` installs an unrelated
+**Status: 0.2.3.** The interfaces can still change. lumen is not on PyPI: `pip install lumen` installs an unrelated
 package; install from GitHub as below. `simulate` differentiates optical
 values (absorption and scattering lengths, reflectivities, surface roughness) and, through the readout, the PMT
 values; refractive indices and the source position are calibrated by value only. What changed between releases is in the

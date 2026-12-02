@@ -3,7 +3,7 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
-## Unreleased
+## 0.2.3 - 2026-12-02
 
 ### Results that change
 

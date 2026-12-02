@@ -25,7 +25,7 @@ python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
 ```
 
 That is the latest release: the repository's `main` moves only at releases. For a fixed version, name its tag:
-`pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.2"`. The `plot` extra
+`pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.3"`. The `plot` extra
 (matplotlib) adds `lumen.tools.plot` and the tutorial's figures. lumen is not on PyPI: `pip install lumen` installs an
 unrelated package.
 

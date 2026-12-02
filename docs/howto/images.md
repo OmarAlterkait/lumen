@@ -11,15 +11,15 @@ Container Registry:
 lumen itself is not inside either image: put a checkout's `src` on `PYTHONPATH` (or `pip install -e .` into a
 writable environment), so one image serves every lumen commit, and the detector packages likewise. Every commit
 pushed to lumen's repository is published as `sha-<12 hex digits of the commit>`, a release as its version
-(`0.2.2`, built from the release tag: its own digest); a published tag is never moved, and there is no `latest`. The
+(`0.2.3`, built from the release tag: its own digest); a published tag is never moved, and there is no `latest`. The
 image's labels say which: `org.opencontainers.image.version` is that tag, `.revision` the commit, `.source` lumen's
 repository and `.licenses` the licenses of what it carries (`apptainer inspect`, `docker inspect`).
 
 ## Pull them
 
 ```bash
-docker pull ghcr.io/omaralterkait/lumen-sim:0.2.2
-apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.2         # writes lumen-sim_0.2.2.sif
+docker pull ghcr.io/omaralterkait/lumen-sim:0.2.3
+apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.3         # writes lumen-sim_0.2.3.sif
 ```
 
 A tag names what was pushed under it; a digest names the bits. To be sure of the bits, refer to the image by its
@@ -32,10 +32,10 @@ apptainer pull lumen-sim.sif docker://ghcr.io/omaralterkait/lumen-sim@sha256:<di
 ## Use them
 
 ```bash
-apptainer exec --nv lumen_0.2.2.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
-apptainer exec lumen-sim_0.2.2.sif env PYTHONPATH=$PWD/src:../lumen-wc/src \
+apptainer exec --nv lumen_0.2.3.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
+apptainer exec lumen-sim_0.2.3.sif env PYTHONPATH=$PWD/src:../lumen-wc/src \
     python -m lumen.compare reference build sk-g4ref-export --package lumen_wc --jobs 16      # CPUs
-docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralterkait/lumen:0.2.2 \
+docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralterkait/lumen:0.2.3 \
     python -m pytest tests/physics
 ```
 
