@@ -943,7 +943,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         ``params`` moves, the light at a seed is a smooth function of ``params`` (a finite difference of it is the
         derivative at the reference); its expectation is the light at ``params``. At
         ``reference=params`` the light is the default run's, exactly. Its derivative is never taken. A source's
-        spectrum must lie inside the reference's support (``lumen.build.values``).
+        spectrum must lie inside the reference's support (``lumen.build.values``). A ``@lumen.source`` function with
+        parameters draws at their live values, so a reference with one is refused.
     records : int, optional
         An optional override: the most deposit records a launch appends, whose power of two is each launch's slots
         (to shrink the memory a traced run takes). Without it a run with values takes its slots from its launches'

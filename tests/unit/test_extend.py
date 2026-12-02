@@ -136,6 +136,20 @@ def test_a_source_function_is_called_once_per_run(monkeypatch):
     np.testing.assert_array_equal(np.concatenate([np.asarray(c.x) for c in chunks]), np.asarray(whole.x))
 
 
+def test_a_source_function_with_parameters_refuses_a_reference():
+    """It draws at its parameters' live values, so a reference= held nothing (photons bitwise those of any other
+    reference) and a finite difference at a seed was not the derivative: refused, at emit and through simulate."""
+    import jax
+
+    led = _led()
+    p = led.parameters()
+    with pytest.raises(ValueError, match="would not hold its draw fixed"):
+        led.emit(p, jax.random.PRNGKey(1), 64, reference=p.set("source/led/m", 5.0))
+    with pytest.raises(ValueError, match="would not hold its draw fixed"):
+        led.emitter(p, jax.random.PRNGKey(1), 64, reference=p)
+    led.emitter(p, jax.random.PRNGKey(1), 64)  # no reference: the draw at the live values, as before
+
+
 def test_a_source_function_refuses_what_it_cannot_differentiate():
     import jax
     import jax.numpy as jnp
