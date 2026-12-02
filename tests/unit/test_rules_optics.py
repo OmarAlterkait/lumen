@@ -344,11 +344,11 @@ def _cut(*borders):
     pl = [Ns(name=n, volume=v, mother=m) for n, v, m in (("tank", "T", "Wld"), ("det", "D", "T"), ("sib", "S", "T"),
                                                           ("d1", "X", "D"))]  # fmt: skip
     vols = {
-        "Wld": Ns(daughters=[0], solid=None),
-        "T": Ns(daughters=[1, 2], solid=None),
-        "D": Ns(daughters=[3], solid=None),
-        "S": Ns(daughters=[], solid=None),
-        "X": Ns(daughters=[], solid=None),
+        "Wld": Ns(daughters=[0], solid=None, assembly=False),
+        "T": Ns(daughters=[1, 2], solid=None, assembly=False),
+        "D": Ns(daughters=[3], solid=None, assembly=False),
+        "S": Ns(daughters=[], solid=None, assembly=False),
+        "X": Ns(daughters=[], solid=None, assembly=False),
     }
     bs = tuple(Ns(name=f"b{i}", surface=f"s{i}", pv1=a, pv2=b) for i, (a, b) in enumerate(borders))
     t = tree(("<outside>", "<outside>", "Air"), ("det/D", "D", "Liq", "<outside>"), ("det/d1/X", "X", "Liq", "det/D"))

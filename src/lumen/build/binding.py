@@ -68,18 +68,11 @@ def outside_volume(df) -> str | None:
 
     Leaving the detector placement D, Geant4 (G4OpBoundaryProcess::PostStepDoIt) looks up the border (D, X), then the
     skin of D, then the skin of X, where X is the volume the photon enters: a sibling of D whose solid holds D in a
-    hole (``_encloses``: every face of D touches it), otherwise D's mother. None when the detector volume is the world
-    (the detector volume selects one placement: ``lumen.build.lowering.find_detector``).
+    hole (``_encloses``: every face of D touches it), otherwise D's mother, the first that is not an assembly
+    (``_outside_chain``). None when the detector volume is the world (the detector volume selects one placement:
+    ``lumen.build.lowering.find_detector``).
     """
-    if df.detector_volume == df.world:
-        return None
-    chains = schema.placements_of(df, df.detector_volume)
-    assert len(chains) == 1, (df.detector_volume, len(chains))  # find_detector refuses any other count
-    i = chains[0][-1]
-    d = df.placements[i]
-    sibs = [df.placements[j] for j in df.volumes[d.mother].daughters if j != i]
-    enclosing = [q for q in sibs if _encloses(df, q, d)]
-    return enclosing[0].volume if len(enclosing) == 1 else d.mother
+    return None if df.detector_volume == df.world else _outside_chain(df)[1]
 
 
 def _outside_chain(df) -> tuple[tuple[int, ...], str]:

@@ -361,6 +361,21 @@ def test_the_outside_carries_the_skin_of_the_volume_geant4_enters(tmp_path, x_mm
     assert (binding.outside_volume(df), binding.outside_skin(df)) == want
 
 
+def test_leaving_a_detector_volume_placed_in_an_assembly_enters_the_assembly_s_mother(tmp_path):
+    """An assembly is no volume to Geant4: the photon leaving the detector volume enters the Hall, whose skin is the
+    outside's. outside_volume returned the assembly, so the Hall's skin was dropped silently."""
+    from optics_toy import read_toy as read
+
+    det = '<physvol name="det"> <volumeref ref="DetLV"/> <position name="p" x="100" y="0" z="0" unit="mm"/> </physvol>'
+    asm = '<physvol name="asm"> <volumeref ref="Asm"/> </physvol>'
+    hall = '  <volume name="HallLV">'
+    text = (OUTSIDE_GDML.replace(f"    {det}\n", "").replace("MEMBRANE", asm)
+            .replace(hall, f'  <assembly name="Asm"> {det} </assembly>\n{hall}'))  # fmt: skip
+    df = dataclasses.replace(read(_Factory(tmp_path), text), detector_volume="DetLV")
+    assert df.volumes["Asm"].assembly
+    assert (binding.outside_volume(df), binding.outside_skin(df)) == ("HallLV", "HallSkin")
+
+
 CLOSED = [(100, "DetLV", 0), (130, "WorldLV", 2), (None, "WorldLV", 2)]
 
 
