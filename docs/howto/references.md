@@ -79,10 +79,11 @@ extracts it (`lumen.compare.event.extract`). Its reference holds the table, `<ro
 
 ## How long
 
-Measured on AMD EPYC 7713 cores, 32 per reference: all 42 references (lumen's 18 overlap toys, lumen-wc's 16,
-lumen-tpc's 8) took 49.1 CPU-hours, each one 15 seconds to 16 minutes of wall time. The largest: WCSim's Hyper-K OD (7.5
-CPU-hours), Hyper-K ID (6.3) and Hyper-K (5.8), DUNE FD1 1x2x6 (4.4), ANNIE's export (4.0); most g4ref references
-take under 2 CPU-hours. A chunk takes 2 to 140 seconds. The whole store (references and their inputs) is 1.7 GB.
+Measured on AMD EPYC 7713 cores, 32 per reference, for 0.2.3: all 45 references (lumen's 18 overlap toys, lumen-wc's
+16, lumen-tpc's 11) took 110 CPU-hours. SBND's events reference alone is 51.5 CPU-hours (1.9 hours of wall time); every
+other reference takes 1 to 16 minutes of wall time. The next largest: WCSim's Hyper-K OD (7.7 CPU-hours), Hyper-K ID
+(6.9), DUNE FD1 1x2x6 (5.8), ICARUS (5.5), Hyper-K (5.3) and ANNIE's export (4.8); the 18 toys take 0.05 CPU-hours
+together. The whole store (references and their inputs) is 2.5 GB.
 
 ## Determinism
 

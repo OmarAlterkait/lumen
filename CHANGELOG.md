@@ -3,6 +3,43 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Results that change
+
+- **g4ref: a photon that a glisur reflection leaves beyond the surface crosses the medium it is in at that medium's
+  speed.** g4ref's speed reset gave a reflected photon whose post-step point lies on the post-step volume's own surface
+  the pre-step medium's GROUPVEL. Geant4's ground (glisur) dielectric_dielectric facet loop can refract, swap the media
+  and then reflect, ending beyond the surface with a reflection status; such a photon crossed the next medium at the
+  other one's speed (the NEXT toy's `wls` case: 4.3 % of the PMT hits late by a median 1.28 ns, TPB's c/1.67 across the
+  gas). The medium is now the side the photon's final direction leaves to. It changes g4ref.cc's sha256, so every
+  g4ref reference has a new key: rebuilt in lumen-sim 0.2.2, every one has the same hits as before, bit for bit (the
+  SBND and MicroBooNE ones too, at their old energy), except the NEXT toy's `wls` reference. Its Geant4 PMT mean time
+  goes from 9.996 to 9.939 ns (SiPMs 9.428 to 9.331 ns), counts within errors, and lumen against it is at z -0.36,
+  -0.77, -1.33 (seeds 11, 101, 202; was -2.8 to -3.8). This was 0.2.2's known limit.
+- **lumen-tpc: SBND's and MicroBooNE's sources at 9.686 eV.** `sbnd.cfg` and `microboone.cfg` ran 128 nm at 9.69 eV,
+  0.0037 eV past LArSoft's table knot (9.68626 eV); every config now runs h c / 128 nm, 9.686 eV. Their four g4ref
+  references (`sbnd-` and `microboone-g4ref-original`/`-export`) have new keys: counts within errors (-0.10 % to
+  +0.04 %), mean arrival times 0.05 to 0.07 ns earlier. The charge check runs
+  lumen at the reference's own energy, so it moves with them. The optional LArSoft cross-check
+  (`larsoft-sbnd-v10_26_00`) runs `sbnd-g4ref-original`'s sources: a product made before 0.2.3 must be made again.
+- **lumen-wc: WCSim's Hyper-K ID reference runs the tuning its GDML was exported with.** `hkid.mac` named the Hyper-K
+  FD tuning (OD Tyvek 0.95 and 0.87) while `hk_id.gdml` holds the IWCD tuning's (0.90); it names the IWCD tuning now.
+  `wcsim-hk-id` has a new key; rebuilt, its hits are the same bit for bit (no ID source's light reaches the OD).
+
+### Changed
+
+- **g4ref: `--iscalc` takes every setting explicitly.** It took SBND's ScintPreScale, proton quenching and temperature
+  when none was given, and always SBND's recombination model. It now needs `--iscalc-prescale`, `--iscalc-qproton`,
+  `--iscalc-temperature` and `--iscalc-recombination ellipsmodbox_larql`, and exits 2 without them. No recipe uses it.
+- **g4ref: no `--split-ev`.** It split only `<out>_totals.csv`, which no check reads; that file's columns are now
+  `src,sensor,n,n_wls`. A script passing `--split-ev` gets "unknown option": drop it. The charge check splits bands at
+  its manifest's `split_ev`, as before.
+- **lumen-tpc: `recipe_defaults` is the seed only.** Each g4ref recipe names its `sensors` and `flags`; the keys did not
+  change (each recipe as merged is the same bytes).
+- **docs/howto/references.md lists what g4ref changes from Geant4 10.7.4**: its five defaults and the flags that
+  restore Geant4's own. g4ref.cc names no internal labels.
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
@@ -340,7 +377,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   `tools/g4ref/next_toy.py reduce`, counts unchanged bit for bit) records each sensor group's mean time and time
   histogram; the test gates both with the charge check's two time tests (`stats.mean_time_test`, `stats.times`).
   `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). The case
-  is float64 by the rule above (its 1 um coating), and is gated so. Its reference's times are late (Known limits).
+  is float64 by the rule above (its 1 um coating), and is gated so. Its reference's times were late
+  (g4ref's speed rule, fixed in 0.2.3).
 
 - **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
   A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
@@ -455,10 +493,6 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
-- In the NEXT toy's `wls` case the Geant4 reference is late by about 0.05 to 0.08 ns (PMT mean +0.055 ns, median
-  +0.084 ns): g4ref's post-reflection speed rule gives some photons that end in the gas TPB's speed after a glisur
-  refract-then-reflect at the coating. lumen agrees with the corrected reference within errors. The fix comes in
-  0.2.3, with the references regenerated.
 
 ### Faster
 
