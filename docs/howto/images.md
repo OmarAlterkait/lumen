@@ -103,3 +103,7 @@ compressed):
 | SIF file | 3.58 GB | 4.87 GB |
 | build | 2 min 53 s | 14 min 36 s (Geant4 171 s, ROOT 523 s, WCSim 29 s) |
 | installed on top of `lumen` | | Geant4 1.4 GB (with its datasets), ROOT 314 MB, WCSim 35 MB |
+
+On GitHub's 4-core runners (`images` workflow), a push that changes the tool chain's inputs takes 1 h 14 min, the
+tool chain's compilation 60 min of it (Geant4, ROOT, WCSim); a push that does not builds `lumen-sim` in minutes: it
+copies the tool chain's directories onto `lumen` (4.5 min).
