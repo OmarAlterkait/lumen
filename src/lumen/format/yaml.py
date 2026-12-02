@@ -12,9 +12,9 @@ is a mapping of its fields by their names; a record kept by name (a solid, a mat
 field at its default may be left out. An array may be given in a ``.npy`` file beside the YAML (``{npy: <path>}``).
 
 **Files combine.** A detector may be split across files (``geometry.yaml``, ``materials.yaml``, ...), and a file need
-not hold everything: named records merge by name (one name defined twice is refused), lists (placements, skins,
-borders) join in file order, and ``name``, ``world`` and ``detector_volume`` may be given once (or repeated with one
-value).
+not hold everything: named records merge by name (one name defined twice is refused, and so is any key a mapping
+gives twice), lists (placements, skins, borders) join in file order, and ``name``, ``world`` and ``detector_volume``
+may be given once (or repeated with one value).
 
 **What may be left out** (read as):
 
@@ -70,11 +70,30 @@ HEAD = tuple(k for k, h in _TYPES.items() if h is str)  # given once
 NAMED = tuple(k for k, h in _TYPES.items() if h is dict or typing.get_origin(h) is dict)  # merged by name
 LISTS = (*(k for k, h in _TYPES.items() if typing.get_origin(h) is tuple), "sensors")  # joined in file order
 SECTIONS = ("schema", *HEAD, *NAMED, *LISTS)
-_LOADER = getattr(pyyaml, "CSafeLoader", pyyaml.SafeLoader)
 
 
 class YAMLError(ValueError):
     """A YAML detector that cannot be read: its syntax, an unknown or missing field, a bad value, a broken rule."""
+
+
+class _Loader(getattr(pyyaml, "CSafeLoader", pyyaml.SafeLoader)):  # type: ignore[misc]  # (libyaml's when present)
+    """PyYAML's safe loader, refusing a mapping that gives one key twice (PyYAML keeps the last one silently)."""
+
+    file_name = ""  # for the error
+
+    def construct_mapping(self, node, deep=False):
+        """Return the mapping of ``node``, refusing a key it gives twice (a ``<<`` merge's keys may be overridden)."""
+        seen = set()
+        for k, _ in node.value:
+            if k.tag == "tag:yaml.org,2002:merge":
+                continue
+            key = self.construct_object(k, deep=True)
+            if isinstance(key, typing.Hashable):
+                if key in seen:
+                    line = k.start_mark.line + 1
+                    raise YAMLError(f"{self.file_name}, line {line}: the key {key!r} is given twice in one mapping")
+                seen.add(key)
+        return super().construct_mapping(node, deep)
 
 
 # ====================================================================================================== reading
@@ -109,7 +128,12 @@ def _arrays(v, base: Path, where: str):
 
 def _load(f: Path) -> dict:
     try:
-        doc = pyyaml.load(f.read_text(), Loader=_LOADER)
+        loader = _Loader(f.read_text())
+        loader.file_name = f.name
+        try:
+            doc = loader.get_single_data()
+        finally:
+            loader.dispose()
     except pyyaml.YAMLError as err:
         raise YAMLError(f"{f.name}: not valid YAML: {err}") from None
     doc = {} if doc is None else doc

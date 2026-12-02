@@ -5,7 +5,8 @@
 
 The reference (WCSim or Geant4 through g4ref, reduced into the store) launched isotropic monochromatic photons at
 t = 0 from each source of its config and recorded a hit per photon its sensors absorbed. lumen runs the same sources
-through ``lumen.simulate`` at its default controls, with ``photons_factor`` times the reference's photons, and
+through ``lumen.simulate`` at its default controls, with ``photons_factor`` times the reference's photons (as many by
+default, for every entry; less only to be quick, as the notebooks do, its noise then in the errors), and
 histograms per sensor and wavelength band the detected weight with its per-photon second moment (lumen's Monte Carlo
 variance, ``photons.Detected``), and the arrival times pooled over sensors on the reference's time nodes. Sensors are
 matched by placement centre (``tol_mm``); placements at one centre count as one sensor.
@@ -18,8 +19,11 @@ comparisons' one test: each sensor's difference over the two samples' mean as Po
 sensors with too few hits for any difference to show at the level left out, the largest score against the sensors'
 count, at ALPHA over the check's per-sensor tests; the Pearson chi2 / ndf kept as information); the worst group of
 sensors (type x distance
-quantile); the arrival times (mean, width, KS). Over the whole check: the total ratio and its z, no truncated weight,
-and the lost and abandoned weight within the total's Monte Carlo error (gated on every entry). Pass rules:
+quantile); the arrival times, two tests each at the ratio's level (``stats.mean_time_test``: lumen's mean time over
+every arrival, its error from its photons' moments, against the reference hits' mean, as the ratio; ``stats.times``:
+the distributions on the check's time nodes, Kolmogorov-Smirnov with lumen's effective photons). Over the whole check:
+the total ratio and its z, no truncated weight, and the lost and abandoned weight within the total's Monte Carlo error
+(gated on every entry). Pass rules:
 ``lumen.tools.stats``.
 
 An entry's rows gate by one rule (``references.gated``): Geant4 through g4ref on the overlap-free export of the
@@ -51,7 +55,7 @@ from lumen.sensors import group_model
 from lumen.tools import stats
 from lumen.units import HC
 
-DEFAULTS = dict(per_call=1 << 20, photons_factor=2.0, seed=20261107, tol_mm=5.0, distance_groups=6,
+DEFAULTS = dict(per_call=1 << 20, photons_factor=1.0, seed=20261107, tol_mm=5.0, distance_groups=6,
                 dt=1.0, nt=700)  # fmt: skip
 COINCIDENT_MM = 1e-3  # sensors whose centres are closer than this are one placement duplicated
 
@@ -129,9 +133,13 @@ def compare_band(r, b, n, p, ctx):
         if worst is None or abs(zg) > abs(worst["z"]):
             worst = dict(type=str(ty), distance_m=[dist[g].min() / 1e3, dist[g].max() / 1e3], z=zg,
                          ratio=mu[g].sum() / max(n[g].sum(), 1.0), n_ref=int(n[g].sum()))  # fmt: skip
+    level = stats.ALPHA / ctx["tests"]  # the times' two tests, each as the ratio's
     hl = (r["H"][:, b] * ctx["p_group"][:, None]).sum(0) / r["photons"] * nn
     hr, late_r, _ = stats.node_split(ctx["t_ref"], ctx["dt"], hl.shape[-1])
-    tm = stats.times(hl, hr, ctx["dt"], r["H"][:, b].sum())
+    n_eff = float(stats.effective_count(r["total"][b], r["total_Q2"][b]))  # lumen's photons carrying its times
+    tm = stats.times(hl, hr, ctx["dt"], n_eff, level)
+    mt = stats.mean_time_test(r["total"][b], r["Tw_total"][b], r["total_var"][b], r["Tw_total_var"][b],
+                              r["cov_total"][b], ctx["t_ref"], level)  # fmt: skip
     return dict(n_ref=n.sum(), mu=mu.sum(), ratio=total["ratio"], err=total["err"], z=total["z"],
                 ratio_passed=total["passed"], mc_var=mc_var, chi2=float((pull[m] ** 2).sum()), ndf=int(m.sum()),
                 null=1.0, null_var=2.0,
@@ -139,7 +147,7 @@ def compare_band(r, b, n, p, ctx):
                 agree=dict(stat=agree["stat"], p=agree["p"], level=agree["level"], n=agree["n"],
                            passed=agree["passed"]),
                 worst_sensors=[(int(i), float(pull[i]), float(n[i]), float(mu[i])) for i in np.argsort(-abs(pull))[:3]],
-                **tm)  # fmt: skip
+                times=dict(tm, n_lumen=n_eff, level=level), mean_time=mt)  # fmt: skip
 
 
 PEARSON_MIN = 5.0  # Geant4 against Geant4: the per-sensor chi2 (information only) takes sensors with this many hits
@@ -274,15 +282,20 @@ def _rows(name, spec, out, health, run, orig_id=None):
         tag = f"source {r['src']}" + (f" band {r['band']}" if any(x["band"] for x in out) else "")
         rows.append(records.row("charge", name, f"ratio {tag}", r["ratio"], r["err"], z=r["z"],
                                 passed=gate(r["ratio_passed"]), reference=ref, **{k: v for k, v in r.items()
-                                if k not in ("ratio", "err", "z", "ratio_passed")}))  # fmt: skip
+                                if k not in ("ratio", "err", "z", "ratio_passed", "times", "mean_time")}))  # fmt: skip
         a = r["agree"]
         rows.append(records.row("charge", name, f"sensors agree {tag}", a["stat"],
                                 passed=None if a["passed"] is None else gate(a["passed"]), reference=ref,
                                 **{k: v for k, v in a.items() if k != "passed"},
                                 chi2_ndf=r["chi2"] / max(r["ndf"], 1), ndf=r["ndf"], null=r["null"],
                                 null_var=r["null_var"]))  # fmt: skip
-        rows.append(records.row("charge", name, f"mean time lumen - reference {tag} (ns)", r["dt"], r["dt_err"],
-                                reference=ref, ks_p=r["ks_p"]))  # fmt: skip
+        mt, tm = r["mean_time"], r["times"]
+        rows.append(records.row("charge", name, f"mean time lumen - reference {tag} (ns)", mt["dt"], mt["dt_err"],
+                                z=mt["z"], passed=None if mt["passed"] is None else gate(mt["passed"]), reference=ref,
+                                t_lumen=mt["t_lumen"], t_ref=mt["t_ref"]))  # fmt: skip
+        rows.append(records.row("charge", name, f"arrival times agree {tag}", tm["ks_d"],
+                                passed=None if tm["ks_passed"] is None else gate(tm["ks_passed"]), reference=ref,
+                                **{k: v for k, v in tm.items() if k not in ("ks_d", "ks_passed")}))  # fmt: skip
     nr, mu = sum(r["n_ref"] for r in out), sum(r["mu"] for r in out)
     mc = sum(r["mc_var"] for r in out)
     t = stats.ratio_test(mu, mc, nr)

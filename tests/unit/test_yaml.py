@@ -157,6 +157,12 @@ def _toy_copy(tmp_path, edit=None, extra=None):
         ),
         (None, ("more.yaml", "- just a list\n"), "a detector file is a mapping of sections"),
         (None, ("more.yaml", "solids: {Bad: {type: box, params: {x: [1}}\n"), "not valid YAML"),
+        (
+            None,
+            ("more.yaml", "solids:\n  T: {type: box, params: {x: 1, y: 1, z: 1}}\n  T: {type: orb, params: {r: 1}}\n"),
+            "more.yaml, line 4: the key 'T' is given twice in one mapping",
+        ),  # PyYAML kept the orb silently
+        (None, ("more.yaml", "solids: {T: {type: box, type: orb}}\n"), "line 2: the key 'type' is given twice"),
     ],
 )
 def test_bad_hand_input_is_refused_with_a_clear_error(tmp_path, edit, extra, match):

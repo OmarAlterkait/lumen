@@ -6,8 +6,7 @@ lined with a black sheet, with 12 disc PMTs. The file was written with two delib
 exporters produce, so that you can see how lumen reports them.
 
 Every code block comes from `examples/your_own_detector.py` and `examples/compare_with_geant4.py`, which run as they
-stand. The outputs shown in sections 3 and 4 are from lumen 0.2 on an NVIDIA RTX 2080 Ti; the others from lumen 0.1.1
-on an NVIDIA A100.
+stand. The outputs shown are from lumen 0.2.2 on an NVIDIA A100.
 
 ```bash
 export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations && mkdir -p $LUMEN_DETECTORS
@@ -52,11 +51,11 @@ How to fill it in for your detector:
   placement order. The names are as your GDML writes them, including any `0x...` suffix an exporter added. Sensors of
   one volume that differ by type are split into groups by a column of the id map (`where={"type": "coated"}`, with
   the recipe's `sensor_columns` giving that column): such groups count by one rule and each has a sensor model.
-- **The precision.** A detector whose layers are thinner than float32's band where they sit (a TPB coating of a few
-  um metres from the origin) needs the float64 navigator: say `precision="float64"` in the recipe. The detector file
-  carries it, so `lumen.load` uses it with no argument of yours (float64 needs JAX's 64-bit mode:
-  `JAX_ENABLE_X64=1`), and loading that detector in float32 warns. Leave it out for everything else
-  (docs/explanation/known-limits.md, "Thin layers").
+- **The precision.** A detector whose WLS or sensor volumes are thinner than float32 resolves where they sit (a TPB
+  coating of a few um metres from the origin) needs the float64 navigator: the conversion finds it and writes the
+  detector file in float64, its report naming the volumes, so `lumen.load` uses it with no argument of yours (float64
+  needs JAX's 64-bit mode: `JAX_ENABLE_X64=1`), and loading that detector in float32 warns. A recipe may say
+  `precision="float64"` for any other reason (docs/explanation/known-limits.md, "Thin layers").
 - **The counting rule.** `border_into` (PMTs with a photocathode surface): a photon counts when it crosses the GDML
   border surface into the sensor volume and that surface detects it (with a value set, `values=`, every absorption
   there counts and the QE is applied after tracking). `any_entry` (sensitive volumes without a detecting surface): every entry counts,
@@ -153,6 +152,7 @@ demo_barrel  (from demo_barrel_fixed.gdml)
   detector volume  BarrelLV; 4 volumes, 4 materials, 2 optical surfaces
   sensors          12 in 1 group(s): pmt
   calibration      nominal
+  precision        float32
 ```
 
 The repairs, with what each means, are in [errors](../reference/errors.md#repairs).
@@ -174,14 +174,14 @@ light = lumen.simulate(det, src, samples=2**18, seed=0)
 pe = lumen.readout.pe(light, p0)
 ```
 ```
-   0 BarrelPV/WaterPV/PMT_top_0/PMT arrivals    169.8 +-   4.2   PE    43.2
-   1 BarrelPV/WaterPV/PMT_bottom_0/PMT arrivals    171.8 +-   8.5   PE    43.7
+   0 BarrelPV/WaterPV/PMT_top_0/PMT arrivals    175.2 +-   7.6   PE    42.9
+   1 BarrelPV/WaterPV/PMT_bottom_0/PMT arrivals    178.4 +-   7.6   PE    43.7
    ...
-   8 BarrelPV/WaterPV/PMT_side_0/PMT arrivals    223.6 +-   8.1   PE    56.8
-   9 BarrelPV/WaterPV/PMT_side_1/PMT arrivals    224.1 +-   8.2   PE    57.0
-  10 BarrelPV/WaterPV/PMT_side_2/PMT arrivals    206.1 +-   9.8   PE    52.4
-  11 BarrelPV/WaterPV/PMT_side_3/PMT arrivals    211.8 +-   4.8   PE    53.8
-  health: {'lost': 0.0, 'abandoned': 0.0, 'escaped': 0.0, 'truncated': 0.0, 'nonfinite': 0.0, 'invalid': 0.0}
+   8 BarrelPV/WaterPV/PMT_side_0/PMT arrivals    207.4 +-   8.3   PE    50.8
+   9 BarrelPV/WaterPV/PMT_side_1/PMT arrivals    219.9 +-   8.6   PE    53.9
+  10 BarrelPV/WaterPV/PMT_side_2/PMT arrivals    206.8 +-   8.3   PE    50.7
+  11 BarrelPV/WaterPV/PMT_side_3/PMT arrivals    215.5 +-   8.5   PE    52.8
+  health: {'lost': 0.0, 'abandoned': 0.0, 'escaped': 0.0, 'distance_cut': 0.0, 'truncated': 0.0, 'absorbed_bulk': 1411.3, 'absorbed_surface': 98587.6, 'rouletted': 1.1, 'reweighted': -0.0, 'pushed': 0.0, 'records': 20712.0, 'records_dropped': 0.0, 'records_mismatch': 0.0, 'nonfinite': 0.0, 'invalid': 0.0}
 ```
 
 The tutorial explains each number: [the first hour, section 2](../tutorial/first-hour.md#2-simulate-and-what-the-numbers-mean).
@@ -193,7 +193,7 @@ replaces the detector file's values by name, without editing it.
 
 ### An optical value
 
-Changing a value never recompiles the photon loop, so a scan is cheap: each call below took under 0.1 s after the
+Changing a value never recompiles the photon loop, so a scan is cheap: each call below took at most 0.1 s after the
 first.
 Here the liner's reflectivity is fitted to pseudo-data
 made with the sheet reflecting 15 % instead of 10 % (50 flashes of the central source, summed per PMT), by a parabola
@@ -211,19 +211,19 @@ for s in np.linspace(0.5, 2.5, 9):
 ```
 ```
   surfaces/LinerSurface/REFLECTIVITY: unit -, range (0.0, 1.0), gradient method reweight
-  REFLECTIVITY 0.050: NLL -208761.50   (0.41 s)
-  REFLECTIVITY 0.075: NLL -208898.47   (0.09 s)
-  REFLECTIVITY 0.100: NLL -209000.05   (0.08 s)
-  REFLECTIVITY 0.125: NLL -209060.50   (0.09 s)
-  REFLECTIVITY 0.150: NLL -209076.06   (0.08 s)
-  REFLECTIVITY 0.175: NLL -209043.78   (0.08 s)
-  REFLECTIVITY 0.200: NLL -208958.75   (0.08 s)
-  REFLECTIVITY 0.225: NLL -208817.41   (0.09 s)
-  REFLECTIVITY 0.250: NLL -208609.22   (0.10 s)
-  fitted REFLECTIVITY 0.1449 +- 0.0036 (truth 0.150)
+  REFLECTIVITY 0.050: NLL -199198.73   (0.24 s)
+  REFLECTIVITY 0.075: NLL -199339.44   (0.09 s)
+  REFLECTIVITY 0.100: NLL -199443.33   (0.04 s)
+  REFLECTIVITY 0.125: NLL -199507.70   (0.10 s)
+  REFLECTIVITY 0.150: NLL -199529.30   (0.04 s)
+  REFLECTIVITY 0.175: NLL -199504.39   (0.10 s)
+  REFLECTIVITY 0.200: NLL -199428.80   (0.10 s)
+  REFLECTIVITY 0.225: NLL -199298.03   (0.10 s)
+  REFLECTIVITY 0.250: NLL -199106.27   (0.10 s)
+  fitted REFLECTIVITY 0.1483 +- 0.0037 (truth 0.150)
 ```
 
-The fit is 1.4 errors from the truth. The error is the statistical one of the data only; the Monte Carlo error of
+The fit is 0.5 errors from the truth. The error is the statistical one of the data only; the Monte Carlo error of
 the model (2^20 photons at one seed) is not included.
 
 The derivative is available through `simulate` too: trace the value. At the fitted scale
@@ -238,7 +238,7 @@ def nll(s):
 value, slope = jax.jvp(nll, (s_hat,), (1.0,))
 ```
 ```
-  dNLL/d(scale) at the fit: -8.72 (curvature 774.4: a step of -0.0113)
+  dNLL/d(scale) at the fit: -8.71 (curvature 746.1: a step of -0.0117)
 ```
 
 The step (−0.012 in the scale, −0.0012 in REFLECTIVITY) is a third of the fit's error.
@@ -293,7 +293,8 @@ here).
 
 g4ref is a small Geant4 10.7.4 application that reads a GDML file, shoots optical photons from point sources and
 records which sensor volumes they reach; lumen's validation uses it for every Geant4 comparison. Its source is
-`tools/g4ref/g4ref.cc`; build it where Geant4 10.7.4 with GDML is installed (`geant4-config` on the PATH):
+`src/lumen/compare/g4ref.cc`. In the lumen-sim image ([images.md](images.md)) lumen compiles it on first use; elsewhere
+build it where Geant4 10.7.4 with GDML is installed (`geant4-config` on the PATH):
 
 ```bash
 tools/g4ref/build.sh /path/to/g4ref
@@ -320,19 +321,19 @@ light = lumen.simulate(det, src, samples=2**21, seed=0)
 ```
 ```
  sensor              Geant4   lumen          z
- :0@0/PMT_top_0:0@0     2872    2884.5 +-  26.7  +0.21
- 0/PMT_bottom_0:1@1     1160    1144.6 +-  15.1  -0.41
- :0@0/PMT_top_1:2@2     1998    1963.9 +-  24.4  -0.67
- 0/PMT_bottom_1:3@3      947     976.0 +-  18.8  +0.81
- :0@0/PMT_top_2:4@4     2284    2344.8 +-  33.7  +1.04
- 0/PMT_bottom_2:5@5     1050    1007.7 +-  24.0  -1.05
- :0@0/PMT_top_3:6@6     3735    3750.2 +-  40.9  +0.21
- 0/PMT_bottom_3:7@7     1164    1223.0 +-  19.8  +1.50
- 0@0/PMT_side_0:8@8     2516    2638.5 +-  36.1  +1.98
- 0@0/PMT_side_1:9@9     1706    1676.3 +-  35.5  -0.54
- 0/PMT_side_2:10@10     1564    1474.3 +-  25.1  -1.92
- 0/PMT_side_3:11@11     2203    2154.6 +-  26.3  -0.90
-total: lumen / Geant4 = 1.0017 +- 0.0078; chi2/ndf = 14.5/12
+ :0@0/PMT_top_0:0@0     2872    2961.2 +-  35.5  +1.39
+ 0/PMT_bottom_0:1@1     1160    1111.9 +-  20.7  -1.21
+ :0@0/PMT_top_1:2@2     1998    2007.8 +-  28.9  +0.18
+ 0/PMT_bottom_1:3@3      947     952.0 +-  19.0  +0.14
+ :0@0/PMT_top_2:4@4     2284    2342.2 +-  31.4  +1.02
+ 0/PMT_bottom_2:5@5     1050     989.8 +-  19.4  -1.59
+ :0@0/PMT_top_3:6@6     3735    3726.3 +-  40.0  -0.12
+ 0/PMT_bottom_3:7@7     1164    1162.4 +-  21.2  -0.04
+ 0@0/PMT_side_0:8@8     2516    2599.2 +-  33.1  +1.38
+ 0@0/PMT_side_1:9@9     1706    1721.3 +-  26.5  +0.31
+ 0/PMT_side_2:10@10     1564    1497.4 +-  24.4  -1.43
+ 0/PMT_side_3:11@11     2203    2150.9 +-  29.9  -0.94
+total: lumen / Geant4 = 1.0010 +- 0.0078; chi2/ndf = 12.0/12
 ```
 
 **Geometry.** lumen's geometry-import check asks Geant4's navigator where random points are, and compares with

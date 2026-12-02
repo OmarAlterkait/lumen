@@ -58,7 +58,7 @@ import jax.numpy as jnp
 import numpy as np
 import tallymap as tm
 
-from lumen import _env
+from lumen import _env, _memory
 from lumen._core import rng
 from lumen._core.rng import ANALOG_STREAM
 from lumen._core.static import Static
@@ -78,7 +78,8 @@ OVERFLOW = (
 DEPOSIT_WEIGHTS = ("q", "lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface",
                    "rouletted", "reweighted", "pushed", "share")  # a Deposit's weights (None: off)  # fmt: skip
 RECORDS = "deposits"  # the photon loop's records output (``tallymap.Records``)
-SCHEDULE = "step"  # tallymap refills a lane per step, not per photon: 1.09-1.39x faster for lumen (L40S)
+SCHEDULE = "step"  # tallymap refills a lane per step, not per photon (A100, tallymap 0.9.0: forward within 5 %, value
+# and gradient up to 2.18x faster than "item": SK 2.18, HK 1.89, WCTE 1.56)
 
 
 class RunResult(NamedTuple):
@@ -106,12 +107,14 @@ def run(  # noqa: PLR0913 -- the signature of docs/dev/architecture.md, "Data fl
     check_device(backend)
     fields = record_fields(model.local, rows.label is not None)
     cells = sum(c for c, _ in readout.outputs().values())
-    rows_bytes = sum(x.size * x.dtype.itemsize for x in jax.tree_util.tree_leaves(rows))
-    free = memory_limit(backend) - rows_bytes - readout_bytes(cells, True, backend)
+    kept = readout_bytes(cells, True, backend)  # the readout's launch after it (a derivative's: the most it takes)
     inputs = (ops, rows, key, analog)
     concrete = all(jax.core.is_concrete(x) for x in jax.tree_util.tree_leaves(inputs))
-    room, n = slots_in(free, fields, True, batch_size(inputs)), rows.x.shape[0]
-    cap = capacity(room, rows=n if concrete else None, records=records)
+    free, batch = _memory.free(backend), batch_size(inputs)
+    room = records_room(_memory.share(free, kept), fields, True, backend, batch)
+    why = lambda: room_note(free, kept, fields, True, backend, batch)  # noqa: E731
+    n = rows.x.shape[0]
+    cap = capacity(room, rows=n if concrete else None, records=records, why=why)
 
     def go(cap):
         return trace(
@@ -134,7 +137,7 @@ def run(  # noqa: PLR0913 -- the signature of docs/dev/architecture.md, "Data fl
     if over:  # past its slots (poisoned): again at the count's power of two
         if need is None or need > room:
             raise MemoryError(f"a launch appends {int(t.count)} deposit records (int32), over the {room} slots that "
-                              "fit: give fewer rows")  # fmt: skip
+                              f"fit: give fewer rows ({why()})")  # fmt: skip
         cap = need
         t = go(cap)
     if not concrete:
@@ -390,11 +393,6 @@ def record_fields(local: tuple, labelled: bool) -> tuple:
     return tuple(f)
 
 
-def record_bytes(fields) -> int:
-    """Return a record's bytes (one slot of every field)."""
-    return sum(jnp.dtype(d).itemsize for _, d in fields)
-
-
 def record(dep, w0, photon, fields) -> dict:
     """Return the record of one step's Deposit (its weights relative to the row weight ``w0``) of photon ``photon``."""
     return encode(lambda k: w0 if k == "w0" else photon if k == "photon" else getattr(dep, k), fields)
@@ -556,39 +554,6 @@ def rebuild(readout, records, n, weights=(), *, backend="auto"):
     return out, nan
 
 
-def memory_statistics(backend) -> dict | None:
-    """Return JAX's memory statistics of the run's device (a GPU's: its ``bytes_limit``), None for the host (the
-    "xla" backend runs where JAX places it: on a GPU, the GPU's)."""  # noqa: D205, D209
-    if backend == "cpu" or _jax_on_cpu():
-        return None
-    stats = jax.devices()[0].memory_stats() or {}
-    return stats if "bytes_limit" in stats else None
-
-
-def placeable(nbytes: float, backend) -> bool:
-    """Return whether the run's device can give one buffer of ``nbytes`` now (True on the host): asked by allocating
-    it, freed at once. JAX's pool counts the bytes freed between buffers still in use as free, but they are not one
-    piece, and it states no largest free piece. A refused allocation holds nothing; a refused launch keeps the
-    outputs it was given (XLA of jax 0.6.2: an A100 kept 2.5 GB per refused readout launch). A refusal returns once
-    the allocator's retries give up (10 s on an A100)."""  # noqa: D205, D209
-    if memory_statistics(backend) is None:
-        return True
-    try:
-        jax.block_until_ready(jnp.zeros(max(int(nbytes), 1), jnp.uint8))
-    except jax.errors.JaxRuntimeError as e:
-        if "RESOURCE_EXHAUSTED" not in str(e):
-            raise
-        return False
-    return True
-
-
-def memory_limit(backend) -> float:
-    """Return the bytes the run's device may hold: the GPU's limit (JAX's memory statistics), else the host memory
-    available now (``lumen._env.host_available``: what the process's limit leaves beside what is in use)."""  # noqa: D205, D209
-    stats = memory_statistics(backend)
-    return float(stats["bytes_limit"]) if stats else _env.host_available()
-
-
 class RecordsUnknown(ValueError):  # noqa: N818 -- the documented error catalogue's name
     """A launch under jax.jit or jax.vmap whose deposit records cannot have a single slot in the device's memory."""
 
@@ -598,41 +563,42 @@ class RecordsOverflow(RuntimeError):  # noqa: N818 -- the documented error catal
     the run executes."""  # noqa: D205, D209
 
 
-MAX_RECORDS = 1 << 29  # the most slots: tallymap's one pass overflows its int32 slot arithmetic at 2^30 (I7)
-# A one-pass Records launch's peak device memory over its record outputs: the raw buffer and each record's slot key,
-# then the canonical layout written beside them (tallymap's _records.canon). Measured on SK and SBND (lumen study
-# review6/I7, tallymap 94da9c2, the device's peak over the launch's record bytes); the one statement of it.
-PEAK = 2.4
-KEY_BYTES = 8  # a one-pass record's slot key (its item and its append ordinal, two int32): an output of the launch
-
-
 def pow2(n: int) -> int:
     """Return the power of two at or above ``n`` (1 for n <= 1)."""
     return 1 << max(int(n) - 1, 0).bit_length()
 
 
-def slot_bytes(fields, derivative: bool, batch: int = 1) -> float:
-    """Return the device bytes one record slot of a launch takes at its peak.
-
-    One launch: ``PEAK`` times the record's bytes r (``record_bytes``; with a tangent per float field for a
-    derivative, counted as a second record). Under jax.vmap of B members (``batch_size``) tallymap runs the members
-    one after another (its batching rule: ``lax.map``, one launch each) and stacks every output of each: per slot
-    the record (r), its slot key (``KEY_BYTES``) and, outside the map, the copy of each integer field that an overflow
-    sets to -1 (tallymap ``_api``). So the B members' outputs are held at once beside the one launch running at its
-    peak: ``PEAK`` r + B (r + ``KEY_BYTES`` + the integer fields' bytes). (SK's 24 B record, two of them integer
-    fields: 40 B per member per slot, as XLA's buffer assignment of the jitted vmap gives: 120, 200 B per slot at 2, 4
-    members, of which 40 the launch's own.)
-    """
-    r = record_bytes(fields) * (1 + derivative)
-    ints = sum(jnp.dtype(d).itemsize for _, d in fields if jnp.issubdtype(jnp.dtype(d), jnp.integer))
-    return PEAK * r + (batch * (r + KEY_BYTES + ints) if batch > 1 else 0.0)
+def _records_output(fields):
+    return tm.Records(dict(fields), capacity=1)
 
 
-def slots_in(free: float, fields, derivative: bool, batch: int = 1) -> int:
-    """Return the most record slots, a power of two (0: none), whose launch at its peak (``slot_bytes``) fits
-    ``free`` bytes; at most ``MAX_RECORDS``."""  # noqa: D205, D209
-    room = min(int(max(free, 0.0) // slot_bytes(fields, derivative, batch)), MAX_RECORDS)
-    return 1 << room.bit_length() - 1 if room > 0 else 0
+# the most record slots a launch has: the largest power of two tallymap's Records capacity takes (int32 slots)
+MAX_SLOTS = 1 << tm.max_cells(_records_output((("sensor", jnp.int32),))).bit_length() - 1
+
+
+def records_room(free: float, fields, derivative: bool, backend, batch: int = 1) -> int:
+    """Return the most record slots, a power of two (0: none), whose photon-loop launch at its peak fits ``free``
+    bytes, at most ``MAX_SLOTS``: tallymap's statement of a Records output's memory (``tm.max_cells``: the fields,
+    the one-pass keys and the canonical copies, a derivative's tangents, the launch's fixed buffers; under jax.vmap
+    of ``batch`` members (``batch_size``) one launch at a time, every member's records held)."""  # noqa: D205, D209
+    n = tm.max_cells(_records_output(fields), resolve_backend(backend)[0], "jvp" if derivative else None,
+                     memory=max(float(free), 0.0), batch=batch)  # fmt: skip
+    return min(1 << n.bit_length() - 1, MAX_SLOTS) if n > 0 else 0
+
+
+def room_note(free: float, kept: float, fields, derivative: bool, backend, batch: int = 1) -> str:
+    """Return the numbers a launch's record slots were decided from (``records_room`` of
+    ``_memory.share(free, kept)``), for an error message: the free bytes and what they were read from
+    (``_memory.free_note``), the bytes kept beside the launch, the launch's share, and tallymap's statement of a
+    launch of these records (``tm.output_memory``: its fixed bytes and its bytes per record slot)."""  # noqa: D205, D209
+    share = _memory.share(free, kept)
+    room = records_room(share, fields, derivative, backend, batch)
+    b = resolve_backend(backend)[0]
+    m = tm.output_memory(_records_output(fields), b, "jvp" if derivative else None, cells=max(room, 1), batch=batch)
+    return (f"free {free / 1e9:.3f} GB ({_memory.free_note(backend)}); kept beside the launch {kept / 1e9:.3f} GB; "
+            f"the launch's share {share / 1e9:.3f} GB; tallymap {tm.__version__} states a launch of these records "
+            f"({b} backend, {'jvp' if derivative else 'no derivative'}, batch {batch}) at {m.fixed / 1e6:.1f} MB "
+            f"fixed + {m.per_cell:.0f} B per record slot: {room} slots fit")  # fmt: skip
 
 
 def batch_size(tree) -> int:
@@ -650,29 +616,33 @@ def batch_size(tree) -> int:
     return size
 
 
-def capacity(room: int, *, rows: int | None = None, counted: int | None = None, records: int | None = None) -> int:
-    """Return a launch's record slots (a power of two), at most ``room``, the most whose launch fits the memory left
-    (``lumen.api._record_room``, from ``slot_bytes``).
+def capacity(
+    room: int, *, rows: int | None = None, counted: int | None = None, records: int | None = None, why=None
+) -> int:
+    """Return a launch's record slots (a power of two), at most ``room``, the most whose launch fits its share of the
+    memory (``lumen.api._record_room``, from ``records_room``).
 
-    ``records`` given (an optional override, e.g. to shrink the memory): its power of two. A run with values
-    (``rows``, the launch's rows, given): ``counted``, the power of two of the most records a launch of the run
-    appended so far (``Traced.count``, tallymap's ``stats['appended']``, exact also past the slots), else one slot
-    per row to start; ``lumen.simulate`` runs a launch whose count exceeds its slots again at the count's power of
-    two (its outputs, poisoned, are dropped), or in smaller chunks when that does not fit. Under jax.jit or jax.vmap
-    (no ``rows``) the count cannot reach the host before the shapes are fixed: ``room`` itself, so nothing that fits
+    ``records`` given (an optional override, e.g. to shrink the memory): its power of two. A run with values (``rows``,
+    the launch's rows, given): ``counted``, the power of two of the most records a launch of the run appended so far
+    (``Traced.count``, tallymap's ``stats['appended']``, exact also past the slots), else one slot per row to start;
+    ``lumen.simulate`` runs a launch whose count exceeds its slots again at the count's power of two (its outputs,
+    poisoned, are dropped), or in smaller chunks when that does not fit. Under jax.jit or jax.vmap (no ``rows``) the
+    count cannot reach the host before the shapes are fixed: ``room`` itself, so nothing that fits the launch's share of
     the memory overflows; the result does not depend on the slots while nothing overflows (the records' layout is
-    canonical, the readout's sums exact), and a launch past them is refused when it executes (``guard``).
-    MemoryError when ``records`` does not fit; ``RecordsUnknown`` when not one slot does.
+    canonical, the readout's sums exact), and a launch past them is refused when it executes (``guard``). MemoryError
+    when ``records`` does not fit; ``RecordsUnknown`` when not one slot does. ``why``: a callable returning the numbers
+    ``room`` was decided from (``room_note``), stated in either error.
     """  # noqa: D205
+    note = (lambda: f" ({why()})") if why is not None else (lambda: "")
     if records is not None:
         slots = pow2(records)
         if slots > room:
             raise MemoryError(f"records={int(records)} need {slots} slots, over the {room} that fit the memory left "
-                              "for them: use a smaller chunk")  # fmt: skip
+                              f"for them: use a smaller chunk{note()}")  # fmt: skip
         return slots
     if room < 1:
         raise RecordsUnknown("not one deposit record fits the memory left beside the readout: use a smaller chunk "
-                             "(or fewer jax.vmap members)")  # fmt: skip
+                             f"(or fewer jax.vmap members){note()}")  # fmt: skip
     if rows is None:
         return int(room)
     return int(min(counted if counted is not None else pow2(rows), room))
@@ -680,13 +650,13 @@ def capacity(room: int, *, rows: int | None = None, counted: int | None = None, 
 
 def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:
     """Return (whether a launch with values overflowed its ``slots``, the slots its records need: None when no count
-    the slots can hold reports it). tallymap's ``appended`` and ``records_dropped`` are int32: past 2^31 - 1 records
-    the count wraps (negative, or anything) while the drop is still counted, so a drop, a count past the slots and a
-    negative count are each an overflow, and a need past ``MAX_RECORDS`` is none a launch can have."""  # noqa: D205, D209
+    the slots can hold reports it). tallymap's ``appended`` is exact up to 2^31 - 1 and saturates there (int64 under
+    x64), and ``records_dropped`` counts what the slots missed: a drop and a count past the slots are each an
+    overflow, and a need past ``MAX_SLOTS`` is none a launch can have."""  # noqa: D205, D209
     a, d = int(appended), int(dropped)
     if a <= slots and a >= 0 and d == 0:
         return False, slots
-    if a < 0 or a <= slots or a > MAX_RECORDS:  # wrapped (or a drop the count does not show): no size holds it
+    if a < 0 or a <= slots or a > MAX_SLOTS:  # (a drop the count does not show): no size holds it
         return True, None
     return True, pow2(a)
 

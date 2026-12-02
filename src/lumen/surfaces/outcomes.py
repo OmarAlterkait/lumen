@@ -33,6 +33,13 @@ DELTA = (True, True, True, True, False, False)  # direction by a deterministic m
 FAR_SIDE = (True, True, False, False, False, False)  # the photon ends beyond the surface
 
 
+def total_reflection(cos_i, eta):
+    """Return whether light at incidence cosine ``cos_i`` from a medium n1 into n2 (eta = n1 / n2) is totally
+    reflected: sin_t^2 = eta^2 (1 - cos_i^2) at or above 1. The one test of it: the refraction's direction
+    (``refract``) and the Fresnel shares (a reflectance of 1 there) read this same expression."""  # noqa: D205, D209
+    return eta * eta * (1.0 - cos_i * cos_i) >= 1.0
+
+
 def refract(wi, n, eta):
     """Return Snell's refraction of wi at a surface with facing normal n (wi . n < 0), eta = n1 / n2.
 
@@ -45,7 +52,7 @@ def refract(wi, n, eta):
     """
     cos_i = -jnp.sum(wi * n, -1, keepdims=True)
     sin2_t = eta * eta * (1.0 - cos_i * cos_i)
-    tir = sin2_t[..., 0] >= 1.0
+    tir = total_reflection(cos_i, eta)[..., 0]
     cos_t = safe_sqrt(1.0 - sin2_t)
     wt = unit(eta * wi + (eta * cos_i - cos_t) * n)
     wr = wi + 2.0 * cos_i * n

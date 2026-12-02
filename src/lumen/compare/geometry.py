@@ -7,8 +7,12 @@ float64 oracle; Geant4's from g4ref ``--probe`` (G4Navigator::LocateGlobalPointA
 the detector file names as its source: a repaired copy where Geant4 refused the original), and on the detector
 file's overlap-free export (``lumen.compare.ownership``: lumen's resolution of overlapping volumes written out). The
 manifest check gates on the export and reports the original (``validate``). Compared per point: the
-material, and the placement name where both place the point inside some placed volume (both stripped of the ``0x``
-suffix, as Geant4 strips them). Then the scene as simulated (the detector volume lowered as ``lumen.build.build``
+material, and where both place the point inside some placed volume, the optical surfaces at it: the skin surfaces of
+the placement's logical volume and the border surfaces naming the placement (``surfaces``; placements matched by name,
+stripped of the ``0x`` suffix, as Geant4 strips them). A point passes when the material and the surfaces agree; a
+different placement name alone (two volumes of one material and the same surfaces, as where siblings overlap by less
+than the contact tolerance, which lumen treats as touching and the export writes as it is) is counted and reported,
+with an example, never failed. Then the scene as simulated (the detector volume lowered as ``lumen.build.build``
 lowers it, the sensors kept): its material where it places the point inside the detector.
 
     python -m lumen.compare geometry-file DETECTOR_FILE --gdml FILE --g4ref BINARY --out DIR [--uniform N --surface N]
@@ -162,7 +166,13 @@ def compare(lum, gdml, g4ref, out) -> dict:
     bad_m = o_mat != g_mat
     in_mesh = np.array([p in lum["mesh_pv"] for p in g_pv])
     both_in = (inst >= 0) & (g_dep > 0)
-    bad_p = both_in & (o_pv != g_pv)
+    other_pv = both_in & (o_pv != g_pv)
+    surf = surfaces(lum["df"])
+    unknown = frozenset({"?"})  # a placement the detector file does not name: its surfaces are not known to agree
+    bad_p = other_pv & np.array([surf.get(a, unknown) != surf.get(b, unknown) for a, b in zip(o_pv, g_pv, strict=True)])
+    name_only = other_pv & ~bad_p & ~bad_m
+    i = int(np.argmax(name_only))  # one point of a different placement name alone: lumen's, Geant4's, the point (m)
+    example = [str(o_pv[i]), str(g_pv[i]), [float(x) for x in pts[i]]] if name_only.any() else None
     used_in = lum["used_inst"] >= 0
     bad_u = used_in & (lum["used_mat"] != g_mat)
     res = dict(detector=lum["df"].name, gdml=str(gdml), detector_volume=lum["lv"], points=int(len(pts)),
@@ -170,7 +180,9 @@ def compare(lum, gdml, g4ref, out) -> dict:
                material_mismatch_uniform=int((bad_m & (kind == 0)).sum()),
                material_mismatch_surface=int((bad_m & (kind == 1)).sum()),
                material_mismatch_in_mesh=int((bad_m & in_mesh).sum()), placement_compared=int(both_in.sum()),
-               placement_mismatch=int(bad_p.sum()), as_used_compared=int(used_in.sum()),
+               placement_mismatch=int(bad_p.sum()), placement_name_only=int(name_only.sum()),
+               placement_name_example=example,
+               as_used_compared=int(used_in.sum()),
                as_used_mismatch=int(bad_u.sum()),
                mismatch_outside_meshes=int(((bad_m | bad_p | bad_u) & ~in_mesh).sum()),
                seconds=dict(lum["seconds"], g4=round(t_g4, 1)),
@@ -184,6 +196,20 @@ def compare(lum, gdml, g4ref, out) -> dict:
     return res
 
 
+def surfaces(df) -> dict:
+    """Return {placement name (stripped as Geant4 strips it): frozenset of the optical surfaces at its points}: the
+    skin surfaces of its logical volume and the border surfaces naming it on either side."""  # noqa: D205, D209
+    skins: dict = {}
+    for k in df.skins:
+        skins.setdefault(k.volume, set()).add(f"skin {k.surface}")
+    borders: dict = {}
+    for b in df.borders:
+        for pv in (b.pv1, b.pv2):
+            borders.setdefault(g4_strip(pv), set()).add(f"border {b.surface}")
+    return {g4_strip(p.name): frozenset(skins.get(p.volume, set()) | borders.get(g4_strip(p.name), set()))
+            for p in df.placements}  # fmt: skip
+
+
 def check(path, gdml, g4ref, out, n_uniform=20000, n_surface=20000) -> dict:
     """Run the check on a detector file; return the result (also written to ``out/geometry.json``).
 
@@ -193,7 +219,8 @@ def check(path, gdml, g4ref, out, n_uniform=20000, n_surface=20000) -> dict:
 
 
 KEEP = ("points", "material_mismatch", "material_mismatch_in_mesh", "placement_compared", "placement_mismatch",
-        "as_used_compared", "as_used_mismatch", "seconds", "material_pairs", "placement_pairs")  # fmt: skip
+        "placement_name_only", "placement_name_example", "as_used_compared", "as_used_mismatch", "seconds",
+        "material_pairs", "placement_pairs")  # fmt: skip
 
 
 def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
@@ -205,21 +232,30 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
     detector file was converted from), is reported: where volumes really overlap, Geant4 places the shared region by
     its own navigation, lumen by its static rule.
     """
+    import contextlib
     import tempfile
 
-    from lumen.compare import ownership
+    from lumen.compare import ownership, recipes
 
     spec = references.spec("geometry", name, extra)
-    if g4ref is None or str(g4ref).endswith(".csv"):
+    if str(g4ref).endswith(".csv"):
         raise ValueError("the geometry check probes two GDMLs (the export and the original): give the g4ref binary")
-    gdml = references.product(spec["reference"], spec, extra) / spec["gdml"]
+    g4ref = g4ref or recipes.G4ref.binary()  # in the lumen-sim image: compiled from lumen's g4ref.cc once
     path = Path(detector or spec["detector"])  # a detector file's path (lumen.load takes a path only)
     want = io.read(path).provenance["source"]["sha256"]
-    if io.sha256_file(gdml) != want:
-        raise ValueError(f"{gdml} is not the GDML {path} was converted from ({want})")
     work = _env.cache_dir() / "validate" / "geometry"
     work.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=work) as tmp:
+    with contextlib.ExitStack() as stack:
+        if spec.get("reference"):  # a GDML of a fixed product
+            gdml, ref_name = references.product(spec["reference"], spec, extra) / spec["gdml"], spec["reference"]
+        else:  # the GDML the package's detector is converted from (shipped, or fetched and checked)
+            from lumen import api
+
+            entry = stack.enter_context(api.package_detector(f"{spec['_package']}:{spec['detector']}"))
+            gdml, ref_name = Path(entry.gdml), f"{spec['_package']}:{spec['detector']}"
+        if io.sha256_file(gdml) != want:
+            raise ValueError(f"{gdml} is not the GDML {path} was converted from ({want})")
+        tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=work))
         exported, notes = ownership.export(str(path), Path(tmp) / "owned.gdml")
         lum = located(path)
         r_exp = compare(lum, exported.path, g4ref, Path(tmp) / "export")
@@ -227,7 +263,7 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
     rows = []
     for r, what, ref, passed in ((r_exp, "Geant4 on the overlap-free export", f"export sha256 {exported.sha256}",
                                   r_exp["mismatch_outside_meshes"] == 0),
-                                 (r_orig, "Geant4 on the original GDML", spec["reference"], None)):  # fmt: skip
+                                 (r_orig, "Geant4 on the original GDML", ref_name, None)):  # fmt: skip
         bad = r["mismatch_outside_meshes"]
         extra_ = {k: r[k] for k in KEEP} | ({"export_notes": len(notes)} if passed is not None else {})
         rows.append(records.row("geometry", name, f"points located as {what} locates them (outside opaque meshes)",

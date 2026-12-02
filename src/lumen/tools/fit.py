@@ -71,14 +71,19 @@ def _f(model, space, seed):
 
 def jacobian(model, space, x, seed: int = 0):
     """Return (J (outputs, P), mu (outputs,)) of the model at the vector ``x`` and one ``seed``: one forward derivative
-    per entry of the vector."""  # noqa: D205, D209
+    per entry of the vector. A vector outside a key's declared range, or counts or derivatives that are not finite,
+    are refused (ValueError)."""  # noqa: D205, D209
     return _jacobian(model, space, x, seed)
 
 
 def _jacobian(model, space, x, seed: int = 0, entries=None):
     """Return ``jacobian`` with only the entries of ``entries`` differentiated (default all); the others' columns are
     0, so a J of a subset is not an information matrix' J: the fit's own use only."""  # noqa: D205, D209
-    f, x = _f(model, space, seed), jnp.asarray(x, jnp.float32)
+    out = space.outside(x)
+    if out:  # traced, such a value runs (counted in the run's health.invalid) and the fit would go on from it
+        raise ValueError(f"fit: the vector is outside the declared range of {out}: vary them in a transform that "
+                         "keeps them inside (lumen.tools.Space), or start further inside")  # fmt: skip
+    f, x64, x = _f(model, space, seed), np.asarray(x, np.float64), jnp.asarray(x, jnp.float32)
     cols, mu = [], None
     todo = set(range(x.shape[0]) if entries is None else entries)
     for i in range(x.shape[0]):
@@ -91,6 +96,11 @@ def _jacobian(model, space, x, seed: int = 0, entries=None):
         mu = f(x)
     mu = np.asarray(mu, np.float64)
     cols = [np.zeros(mu.size) if c is None else c for c in cols]
+    bad = int(np.sum(~np.isfinite(mu))) + sum(int(np.sum(~np.isfinite(c))) for c in cols)
+    if bad:  # NaN would reach the score and the information: refused here, where the values are known
+        raise ValueError(f"fit: the model's counts or their derivatives have {bad} entries that are not finite at "
+                         f"the vector {np.array2string(x64)} (seed {seed}); a run's health says why "
+                         "(Light.health: invalid, nonfinite, records_dropped)")  # fmt: skip
     return np.stack(cols, 1) if cols else np.zeros((mu.size, 0)), mu
 
 

@@ -154,13 +154,14 @@ yaml_toy  (from geometry.yaml, materials.yaml, sensors.yaml, surfaces.yaml)
   detector volume  Tank; 3 volumes, 3 materials, 2 optical surfaces
   sensors          6 in 1 group(s): pmt
   calibration      nominal
+  precision        float32
   TankPV/PMT_top/PMT     [0.   0.   0.48]
   TankPV/PMT_bottom/PMT  [ 0.    0.   -0.48]
   TankPV/PMT_east/PMT    [0.46 0.   0.  ]
   TankPV/PMT_west/PMT    [-0.46  0.    0.  ]
   TankPV/PMT_north/PMT   [0.   0.46 0.  ]
   TankPV/PMT_south/PMT   [ 0.   -0.46  0.  ]
-arrivals: [518.1 112.9 264.9 148.4 196.5 193.8]
+arrivals: [510.2 113.4 270.5 147.  193.5 178.6]
 ```
 
 A sensor's name is its path of placement names; a placement name that repeats among its siblings gets `#<index>`.

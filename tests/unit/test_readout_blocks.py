@@ -9,6 +9,7 @@ import pytest
 import readout_toys as toys
 from jax.experimental import enable_x64
 
+from lumen import _memory
 from lumen import readout as rd
 from lumen.readout import detection
 
@@ -40,8 +41,8 @@ def _small(monkeypatch, rows):
 
     def rows_map(f, n, row_bytes, out_row_bytes=0.0):
         calls.append(n)
-        free = n * out_row_bytes + detection.BLOCK_SHARE * rows * row_bytes
-        monkeypatch.setattr(detection, "free_memory", lambda: free)
+        free = n * out_row_bytes + _memory.SHARE * rows * row_bytes
+        monkeypatch.setattr(_memory, "free", lambda backend: free)
         return real(f, n, row_bytes, out_row_bytes)
 
     for mod in ("detection", "waveform", "hits"):
@@ -94,6 +95,6 @@ def _derivatives(monkeypatch):
 def test_one_sensor_that_does_not_fit_is_refused(monkeypatch):
     with enable_x64():
         h, p, _ = _setup()
-        monkeypatch.setattr(detection, "free_memory", lambda: 1.0)
+        monkeypatch.setattr(_memory, "free", lambda backend: 1.0)
         with pytest.raises(MemoryError, match="the readout of one sensor"):
             rd.pe_density(h, p, dark=False)

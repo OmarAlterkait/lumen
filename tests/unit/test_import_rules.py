@@ -1,5 +1,5 @@
-"""The general import rules (lumen.build.import_rules): a WLS box thinner than the band refused, and absorbed at
-entry."""
+"""The general import rules (lumen.build.import_rules): a thin WLS or sensor volume makes the detector float64, and
+absorbed at entry."""
 
 import dataclasses
 
@@ -24,15 +24,61 @@ def convert(tmp_path, text):
     return lumen.load(lumen.convert(src, tmp_path / "film.lumen", recipe=RECIPE))
 
 
-def test_a_wls_box_thinner_than_the_band_is_refused(tmp_path):
-    """A 20 nm WLS box (thinner than the band at its coordinates) is refused: lumen lowers no film; the 25.4 um slab
-    (SBND's split TPB) is tracked as a volume, its material Geant4's (bulk WLS), the foil keeping its skin."""
-    with pytest.raises(import_rules.ImportRuleError, match="thinner than the band"):
-        convert(tmp_path, film_gdml(HOLDERS[:2], film=2e-5))
+def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp_path):
+    """A 20 nm WLS box (its wall below float32's contact tolerance where it is placed) is converted in float64, the
+    report naming it, and loading it in float32 warns; the 25.4 um slab (SBND's split TPB) stays float32, tracked as a
+    volume, its material Geant4's (bulk WLS), the foil keeping its skin."""
+    from lumen.format import io
+
+    src = _write(tmp_path, "thin", film_gdml(HOLDERS[:2], film=2e-5))
+    path = lumen.convert(src, tmp_path / "thin.lumen", recipe=RECIPE)
+    df = io.read(path)
+    assert df.precision == "float64"
+    assert any("precision float64" in r and "FilmLV" in r for r in df.report), df.report
+    with pytest.warns(lumen.api.PrecisionWarning):
+        lumen.load(path, precision="float32")
     det = convert(tmp_path, film_gdml(HOLDERS))
+    assert det.file.precision == "float32" and det.precision == "float32"
     assert det.file.materials["Shifter"].optics.name == "geant4"
     assert [k.surface for k in det.file.skins if k.volume == "FoilLV"] == ["paint"]
     assert [c.name for c in det.parts.library.media["Shifter"].medium.channels] == ["wls"]
+
+
+def _write(tmp_path, name, text):
+    src = tmp_path / f"{name}.gdml"
+    src.write_text(text)
+    return src
+
+
+def test_a_wall_is_the_median_chord_across_it_whatever_the_solid():
+    """The wall census (lumen.geometry.walls) of a slab, a box, a tube's wall and a sphere's shell: their thickness."""
+    from lumen.geometry import solids as so
+    from lumen.geometry import walls
+
+    def boxed(node, half):
+        node.bbox = (-np.asarray(half, float), np.asarray(half, float))
+        return node
+
+    def box(hx, hy, hz):
+        planes = [
+            ((1, 0, 0), hx),
+            ((-1, 0, 0), hx),
+            ((0, 1, 0), hy),
+            ((0, -1, 0), hy),
+            ((0, 0, 1), hz),
+            ((0, 0, -1), hz),
+        ]
+        return boxed(so.q_planes(planes), (hx, hy, hz))
+
+    r, h = 0.5, 3.5e-6
+    tube = so.Op(
+        "sub", boxed(so.q_cyl(r + h, -1.0, 1.0), (r + h, r + h, 1.0)), boxed(so.q_cyl(r, -1.1, 1.1), (r, r, 1.1))
+    )
+    shell = so.Op("sub", boxed(so.q_sphere(0.1 + 2e-6), (0.1 + 2e-6,) * 3), boxed(so.q_sphere(0.1), (0.1,) * 3))
+    assert walls.thickness(box(1.0, 1.0, 5e-7)) == pytest.approx(1e-6, rel=1e-6)
+    assert walls.thickness(tube) == pytest.approx(h, rel=0.05)
+    assert walls.thickness(shell) == pytest.approx(2e-6, rel=0.05)
+    assert 0.5 < walls.thickness(box(0.5, 1.0, 1.5)) < 2.0  # about its smallest side, 1 m
 
 
 def test_the_import_rules_apply_once(tmp_path):

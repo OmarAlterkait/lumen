@@ -29,7 +29,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
-from lumen import _cache, _env, sources
+from lumen import _cache, _env, _memory, sources
 from lumen._core.errors import refusing
 from lumen._core.rng import MAX_PHOTONS, SOURCE_STREAM
 from lumen._core.safe import traced
@@ -73,22 +73,24 @@ class Detector:
 
     @property
     def digest(self) -> str:
-        """Return the detector's digest: its file's content and its sensor set (groups, value sets, id map); a
-        calibration records it as ``detector_digest``."""  # noqa: D205, D209
-        return io.content_digest(io.to_files(self.file), sensorsets.files(self.sensor_set))
+        """Return the detector's digest: its file's content, its sensor set (groups, value sets, id map) and the medium
+        models of your own it was loaded with, by their code; a calibration records it as ``detector_digest``."""  # noqa: D205, D209
+        return _digest(self.file, self.sensor_set, self.parts.models.values())
 
     def save_calibration(self, params, name: str, directory=None, *, note: str = "") -> Path:
         """Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its
         path.
 
         A calibration is flat: the values this detector's calibration set (when it was loaded with one) are written
-        with the changes, so it loads on the detector file alone. Written to ``directory`` (default: the first
-        directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector file; it records this
-        file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
+        with the changes, so it loads on the detector file alone. Only the detector's keys are written: the keys of a
+        source function in ``params`` (``FunctionSource.parameters``) are left out. Written to ``directory``
+        (default: the first directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector
+        file; it records this file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
         """  # noqa: D205
         base = self._params
         layer = f"calibration {self.calibration}"
-        changed = {k: params[k] for k in params if base.explain(k) == layer or not _same(params[k], base[k])}
+        changed = {k: params[k] for k in params  # the detector's keys: a source function's are a run's, not its
+                   if k in base and (base.explain(k) == layer or not _same(params[k], base[k]))}  # fmt: skip
         d = Path(directory) if directory is not None else next(iter(_env.detector_path()), None)
         if d is None:
             raise ValueError("save_calibration: give a directory (LUMEN_DETECTORS is not set)")
@@ -115,6 +117,21 @@ class Detector:
                 f"{', '.join(g.name for g in self.sensor_set.groups)}\n"
                 f"  calibration      {self.calibration}\n"
                 f"  precision        {self.precision}")  # fmt: skip
+
+
+def _digest(df, sset, models=()) -> str:
+    """Return a detector's digest: its content digest, and each medium model of your own by name and structure.
+
+    The models are those passed to ``load(..., parts=)``; a model's structure is ``lumen._core.static.digest``'s (its
+    code and declarations). The file records a model's name only, so two functions under one name would otherwise be
+    one detector. Without such models it is the content digest itself: a detector of lumen's own models keeps the
+    digest its calibrations were made with.
+    """
+    from lumen._core import static
+
+    d = io.content_digest(io.to_files(df), sensorsets.files(sset))
+    own = sorted((m.name, static.digest(m)) for m in models)
+    return d if not own else io.sha256_bytes(json.dumps([d, own]).encode())
 
 
 def _same(a, b) -> bool:
@@ -298,12 +315,13 @@ def _check_x64(what: str, precision: str, asked: str = ""):
 
 
 class PrecisionWarning(UserWarning):
-    """A detector is loaded at another precision than its recipe asks for (``load``)."""
+    """A detector is loaded at another precision than its detector file asks for (``load``)."""
 
 
 def _warn_precision(name: str, want: str, got: str) -> None:
-    warnings.warn(f"{name}: its recipe asks for precision {want!r} and it is loaded as {got!r}: the layers it needs "
-                  f"{want} for are not tracked (docs/explanation/known-limits.md)",
+    warnings.warn(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
+                  f"thinner than float32 resolves: its report says which) and it is loaded as {got!r}: the layers it "
+                  f"needs {want} for are not tracked (docs/explanation/known-limits.md)",
                   PrecisionWarning, stacklevel=3)  # fmt: skip
 
 
@@ -318,18 +336,21 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     channel of Geant4's reading (``lumen.media.phase_function``), its keys ``materials/<M>/<channel>/<name>``}: the
     materials read by those models instead of the file's (``lumen.models``). The build's model table holds the values;
     the loaded detector's file carries their names (never code: a file naming a part not passed here is refused), so
-    its digest (and a calibration saved from it) records the choice. Which parts are hooks: docs/howto/extending.md.
+    its digest (and a calibration saved from it) records the choice, with each model's code (a calibration loads with
+    the same models only). Which parts are hooks: docs/howto/extending.md.
     ``responses``: sensor responses (``lumen.response``) whose parameters join (each response's keys
     ``sensors/<group>/<name>``, at their defaults; a key the sensor model has already is refused) before the
     calibration is applied, so a calibration that sets them loads.
     ``precision``: the navigator's, "float32" or "float64": its coordinates, frames, roots and intervals
     and the photon's position in that precision, the physics in float32 (``lumen.rules.navigation``). float64 tracks
-    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at about
-    a quarter more time on a GPU with fast float64 (an A100), several times more on one without; it needs JAX's 64-bit
-    mode, on before any array is made (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``).
-    Left out, the detector's own precision is used: the one its recipe states (``lumen.recipe.Recipe``), stored in the
-    detector file, else "float32". Passing it wins over the file's, and loading a detector whose recipe asks for
-    float64 in float32 warns (``PrecisionWarning``), since that is the detector the recipe says lumen gets wrong.
+    volumes thinner than float32's band (a coating of a few um at metres from the origin) for every photon, at 1.96 to
+    4.1 times float32's time on an A100 (measured on the released detectors), more on a GPU without fast float64; it
+    needs JAX's 64-bit mode, on before any array is made
+    (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
+    precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
+    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the
+    file's, and loading such a detector in float32 warns (``PrecisionWarning``): that is the detector lumen gets
+    wrong in float32.
     """
     from lumen.build import build
     from lumen.build import values as value_checks
@@ -350,7 +371,7 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     c = None
     if calibration != cal.NOMINAL:
         c = cal.read(cal.find(calibration, [path / "calibrations", *_env.detector_path()]))
-        cal.check_digest(c, io.content_digest(io.to_files(df), sensorsets.files(sset)), path)
+        cal.check_digest(c, _digest(df, sset, values), path)
     parts = build.build(df, sset, values)
     params = build.parameters(df, sset, parts, c, tuple(responses))
     det = Detector(df.name, path, df, sset, parts, columns, calibration, params, prec.name)
@@ -440,10 +461,6 @@ _LAYOUTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 # a built detector's Parts -> {(deposit fields carried, truth, analog, launch rows, precision): the record slots the
 # counts of a launch of that shape asked for}: a run's first launch starts there, not at one slot per row
 _SLOTS: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
-# a built detector's Parts -> {(readout layouts, derivative): the bytes of the larger half of the smallest readout
-# block the device could not place (``lumen.run.placeable``)}: a later block plan stays within it, so the device is
-# not asked again for a piece it refused (each refusal waits out the allocator's retries: 10 s on an A100)
-_UNPLACED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
 
 
 class Health(NamedTuple):
@@ -606,45 +623,29 @@ def _layouts(det, gate, events: int = 0) -> list:
     return known[gate, events]
 
 
-def _memory(layouts, derivative: bool, row_bytes: int, backend) -> float:
-    """Return the device's bytes left for the deposit records and the readout's exact cells, before launch.
-
-    The run holds the launch's emitted rows (``row_bytes``), the readout's float32 cells (the run's: every block of
-    every chunk is added into them in place, ``lumen.readout.fill.place``; counted twice: room for a copy XLA makes
-    of them, which an 11 GB GPU running Hyper-K ran out of without it) and, for a derivative's run (one
-    direction; a batch of directions, jax.jacfwd or jax.vmap, multiplies it and is not seen here), their tangents.
-    What is left is shared by the deposit records (``lumen.run.capacity``) and the readout's exact cells, built in as
-    many blocks of sensors as they need (``lumen.readout.fill.plan``). MemoryError when nothing is left.
-    """
-    from lumen import run as runner
+def _free(layouts, derivative: bool, backend, made: bool) -> float:
+    """Return the device's bytes free for a launch's records and the readout's exact cells (``lumen._memory.free``),
+    less the readout's float32 cells (and a derivative's tangents: one direction; a batch of directions, jax.jacfwd
+    or jax.vmap, multiplies them and is not seen here) when they are not ``made`` yet: every block of every chunk is
+    added into them in place (``lumen.readout.fill.place``). MemoryError when the free bytes do not hold the cells
+    twice: the run's histograms are built from them at its end (``lumen.readout.fill.histograms``), beside them."""  # noqa: D205, D209
     from lumen.readout import fill
 
-    cells = fill.cell_count(tuple(lay.layout for lay in layouts))
-    fixed = row_bytes + cells * ro.CELL_BYTES * 2 * (1 + derivative)
-    limit = runner.memory_limit(backend)
-    if fixed >= limit:
-        raise MemoryError(f"the readout's cells need {cells * ro.CELL_BYTES / 1e9:.2f} GB (float32; with the "
-                          f"photons in flight {fixed / 1e9:.2f} GB), over the device's "
-                          f"{limit / 1e9:.2f} GB: shorten the readout gates, widen the time spreads' declared lower "
-                          "ranges (coarser nodes) or give a smaller chunk")  # fmt: skip
-    return limit - fixed
+    free = _memory.free(backend)
+    cells = fill.cell_count(tuple(lay.layout for lay in layouts)) * ro.CELL_BYTES * (1 + derivative)
+    if not made and 2 * cells >= free:
+        raise MemoryError(f"the readout's cells need {cells / 1e9:.2f} GB (float32), twice at the run's end, over "
+                          f"the {free / 1e9:.2f} GB free: shorten the readout gates, widen the time spreads' declared "
+                          "lower ranges (coarser nodes) or give a smaller chunk")  # fmt: skip
+    return free - (0.0 if made else cells)
 
 
-def _block_budget(free, held, fields, derivative, layouts, backend) -> float:
-    """Return the bytes the readout's exact cells may take after a launch: what the pre-launch share left beside the
-    records the launch holds (``_memory``), and no more than the device's free memory now less the run's float32
-    cells (made by the first block; counted again once they exist): arrays the caller holds are not the run's to
-    take."""  # noqa: D205, D209
-    from lumen import run as runner
-    from lumen.readout import fill
-
-    left = free - held * runner.record_bytes(fields) * (1 + derivative)
-    stats = runner.memory_statistics(backend)
-    if stats and "bytes_in_use" in stats:
-        cells = fill.cell_count(tuple(lay.layout for lay in layouts))
-        now = stats["bytes_limit"] - stats["bytes_in_use"] - cells * ro.CELL_BYTES * (1 + derivative)
-        left = min(left, now)
-    return left
+def _block_budget(free, records, derivative) -> float:
+    """Return the bytes one readout launch may take after a photon-loop launch: its share (``lumen._memory.share``)
+    of the bytes ``free`` before it (``_free``) beside the deposit records it holds (their arrays; a derivative's
+    tangents with them)."""  # noqa: D205, D209
+    held = sum(math.prod(x.shape) * x.dtype.itemsize for x in jax.tree_util.tree_leaves(records))
+    return _memory.share(free, held * (1 + derivative))
 
 
 def _group_layouts(det, gate, events: int) -> list:
@@ -912,13 +913,13 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         sets only the time histogram's extent: every photon is followed (no time cut), and light before or after it
         is in the histograms' early / late cells and in every total (``arrivals``, charge, ``pe``).
     chunk : int, optional
-        Photons per launch, a memory lever: every photon is the same whatever it is, and the results differ only by
-        the float32 sum of the launches' results (about 1e-7 of a value). A launch has a power of two of rows (the
-        power of two at or above ``samples``, at most the chunk), so a new ``samples`` in the same power of two
-        compiles nothing. Default: at most ``CHUNK`` (2^20), halved until the rows fit half the device memory the
-        readout's cells leave; a launch whose deposit records do not fit beside the readout runs again at the size
-        that does, kept for the later launches. A given chunk caps the launch, and a launch of it whose records do
-        not fit is refused (MemoryError). Under ``jax.jit`` or ``jax.vmap`` the chunks after the first run in one
+        Photons per launch, a memory lever: every photon is the same whatever it is, and the results differ only by the
+        float32 sum of the launches' results (about 1e-7 of a value). A launch has a power of two of rows (the power of
+        two at or above ``samples``, at most the chunk), so a new ``samples`` in the same power of two compiles nothing.
+        Default: at most ``CHUNK`` (2^20), halved until the rows fit their share of the device memory beside the
+        readout's cells (``lumen._memory``); a launch whose deposit records do not fit beside the readout runs again at
+        the size that does, kept for the later launches. A given chunk caps the launch, and a launch of it whose records
+        do not fit is refused (MemoryError). Under ``jax.jit`` or ``jax.vmap`` the chunks after the first run in one
         ``lax.scan`` (one launch's memory, whatever their number).
     backend : {"auto", "cpu", "xla"}
         "auto": tallymap's compiled photon loop on the device JAX runs on: CUDA on a GPU, else the CPU (which needs
@@ -971,8 +972,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     -------
     Light
         ``arrivals``, ``arrivals_error`` (the Monte Carlo error from each sensor's per-photon second moment, for
-        photons drawn independently: ``lumen.readout.grid.moment_error``) and ``mean_arrival_time`` for every
-        sensor; the
+        photons drawn independently: ``lumen.readout.grid.moment_error``; per event over that event's own rows for a
+        source of one photon per row) and ``mean_arrival_time`` for every sensor; the
         histograms of each sensor group with a sensor model (``groups``); ``health``; ``diagnostics`` and ``truth``
         when asked for.
 
@@ -1000,6 +1001,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
     n_ev = _events(events)
+    ev_photons = _event_photons(source, params, n_ev, int(samples))
     layouts = _layouts(det, gate, n_ev)
     r = tuple(lay.layout for lay in layouts)
     n = len(det.parts.optics.sensor_pvs)
@@ -1029,10 +1031,10 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         emit = source.emitter(params, skey, int(samples), reference=reference)
         fields = runner.record_fields(model.local, bool(n_ev))
         size = size0
-        if chunk is None and not probes:  # the default: halved until the rows fit half what the readout's cells leave
+        if chunk is None and not probes:  # the default: halved until the rows fit their share beside the cells
             row = _row_bytes(emit) * (1 + derivative)
-            free0 = _memory(layouts, derivative, 0, backend)
-            while size > 1 and size * row > free0 / 2:
+            free0 = _memory.share(_free(layouts, derivative, backend, made=False))
+            while size > 1 and size * row > free0:
                 size //= 2
         emit_rows = lambda first, count: _active(emit(first, size), count)  # noqa: E731
         first_rows = emit_rows(0, min(size, int(samples)))  # emitted once: the checks read it, the first launch runs it
@@ -1055,28 +1057,11 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             return t, labels, ev_bad
 
         def add(acc, nonfinite, bad, t, free, ev_bad):  # one launch's readout, added into the run's cells
-            held = t.records["sensor"].shape[0]
-            unplaced = _UNPLACED.setdefault(det.parts, {})
-            budget = min(_block_budget(free, held, fields, derivative, layouts, backend),
-                         unplaced.get((r, derivative), math.inf))  # fmt: skip
-            blocks = fill.plan(r, budget, derivative, backend)
+            blocks = fill.plan(r, _block_budget(free, t.records, derivative), derivative, backend)
             bad = bad + ev_bad
             nonfinite = nonfinite + jnp.asarray(t.overflow, jnp.int32)
             hist = None if acc is None else {k: acc.pop(k) for k in fill.readout(r).outputs()}
-
-            def block_bytes(b):  # a block's launch at its peak (``plan``'s count)
-                return runner.readout_bytes(sum(c for c, _ in fill.readout(r, b).outputs().values()), derivative,
-                                            backend)  # fmt: skip
-
-            todo = list(blocks)
-            while todo:  # the readout, per block of sensors, from the chunk's records, added into the run's cells
-                b = todo.pop(0)
-                halves = () if not concrete or runner.placeable(block_bytes(b), backend) else fill.halve(b)
-                if halves:  # the device has no free piece that holds the launch's buffers: in two halves
-                    larger = max(map(block_bytes, halves))  # later plans stay within it (``_UNPLACED``)
-                    unplaced[r, derivative] = min(unplaced.get((r, derivative), math.inf), larger)
-                    todo[:0] = halves
-                    continue
+            for b in blocks:  # the readout, per block of sensors, from the chunk's records, added into the run's cells
                 o, nan = runner.rebuild(fill.readout(r, b), t.records, t.count, weights, backend=backend)
                 nonfinite = nonfinite + jnp.asarray(nan, jnp.int32)
                 hist = fill.place(r, b, o, hist)
@@ -1089,8 +1074,10 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             return acc, nonfinite, bad
 
         def free_for(rows):  # the device's bytes left for a launch's records and the readout's exact cells
-            rows_bytes = sum(x.size * x.dtype.itemsize for x in jax.tree_util.tree_leaves(rows))
-            return _memory(layouts, derivative, rows_bytes, backend)
+            free = _free(layouts, derivative, backend, made=acc is not None)
+            if concrete:  # (rows with values are made: the free bytes count them)
+                return free
+            return free - sum(math.prod(x.shape) * x.dtype.itemsize for x in jax.tree_util.tree_leaves(rows))
 
         first, cap = 0, None  # cap: a run with values, the slots its launches' counts ask for so far
         seen = _SLOTS.setdefault(det.parts, {})
@@ -1099,14 +1086,16 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             rows = first_rows if first_rows is not None else emit_rows(first, count)
             free = free_for(rows)
             room = _record_room(free, fields, derivative, r, backend)
+            why = _room_why(free, fields, derivative, r, backend)
             shape = (local, truth is not None, on, size, det.precision)
             # the first guess: records=, else the most slots a launch of this shape ran with in an earlier run
             start = cap if cap is not None else runner.pow2(records) if records is not None else seen.get(shape)
-            slots = runner.capacity(room, rows=size, counted=start)
+            slots = runner.capacity(room, rows=size, counted=start, why=why)
             t, labels, ev_bad = launch(first, count, rows, slots)
             appended = int(t.count)
             over, need = runner.overflow(appended, t.dropped, slots)
             if over:  # past its slots: the outputs are poisoned; again at the count's power of two
+                del t  # (not held beside the launch that replaces it)
                 if need is not None and need <= room:
                     cap = need
                     continue
@@ -1114,7 +1103,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                 if chunk is not None or probes or size == 1:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
-                                      "smaller chunk") from None  # fmt: skip
+                                      f"smaller chunk ({why()})") from None  # fmt: skip
                 size = max(1, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
                 first_rows, cap = None, None
                 continue  # the same photons again, in launches of the size that fits
@@ -1134,8 +1123,9 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                                  "jax.jit and jax.vmap")  # fmt: skip
             spans = ro.photon_chunks(int(samples), size)
             free = free_for(first_rows)
-            room = _record_room(free, fields, derivative, r, backend, runner.batch_size((ops, key, first_rows)))
-            slots = runner.capacity(room, records=records)
+            batch = runner.batch_size((ops, key, first_rows))
+            room = _record_room(free, fields, derivative, r, backend, batch)
+            slots = runner.capacity(room, records=records, why=_room_why(free, fields, derivative, r, backend, batch))
 
             def body(c, fc):  # one chunk: its launch, refused when it overflows (``guard``), added into the cells
                 acc, nonfinite, bad = c
@@ -1156,7 +1146,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         arrivals = acc["arrival"].reshape(*ev, n)
         # the error of each sensor's sum over the photons, from its per-photon second moment (unbiased for i.i.d.
         # photons; no derivative)
-        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, int(samples))
+        err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, ev_photons)
         arrival_t = acc["arrival_t"].reshape(*ev, n)
         mean_t = jnp.where(arrivals > 0.0, arrival_t / jnp.where(arrivals > 0.0, arrivals, 1.0), jnp.nan)
         health = Health(**{k: acc[k] for k in Health._fields[:-2]}, nonfinite=nonfinite, invalid=bad)
@@ -1166,7 +1156,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             if lay.group is None:
                 continue
             h = fill.histograms(lay.layout, acc, lay.model, lay.group.name, lay.gate, f":{k}")
-            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, int(samples))
+            pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, ev_photons)
             groups[lay.group.name] = dataclasses.replace(h, pe_error=pe_err)
         diag = {k: acc[k] for k in dnames} if diagnostics else None
         _truth_rows[0] = None if truth is None else tr.join(rows_of, truth, int(samples), tabs)
@@ -1214,7 +1204,10 @@ def _as_readout(dg):
     return fill.Readout(dg.emits, dg.outputs, getattr(dg, "moments", None))
 
 
-CHUNK = 1 << 20  # simulate's default launch ceiling: device-independent, so a run is the same wherever it fits
+# simulate's default launch ceiling, the same on every device: a run is bit for bit the same wherever a launch of
+# CHUNK photons fits its share of the memory (``lumen._memory``); a device where it does not runs smaller launches,
+# and their float32 cells add in another order (the last bits differ)
+CHUNK = 1 << 20
 
 
 def _row_bytes(emit) -> float:
@@ -1225,17 +1218,33 @@ def _row_bytes(emit) -> float:
 
 
 def _record_room(free, fields, derivative, layouts, backend, batch: int = 1) -> int:
-    """Return the most record slots a launch may have, a power of two (0: none): those whose launch, at its peak
-    (``lumen.run.slot_bytes``: of a jax.vmap of ``batch`` members under one), fits what ``free`` leaves beside the
-    readout's smallest block (the arrivals and its largest sensor's exact cells, ``lumen.readout.fill.plan``)."""  # noqa: D205, D209
+    """Return the most record slots a launch may have, a power of two (0: none): those whose launch at its peak
+    (``lumen.run.records_room``: of a jax.vmap of ``batch`` members under one) fits its share
+    (``lumen._memory.share``) of what ``free`` leaves beside the readout's smallest block (the arrivals and its
+    largest sensor's exact cells, ``lumen.readout.fill.plan``)."""  # noqa: D205, D209
+    from lumen import run as runner
+
+    block = _block_bytes(layouts, derivative, backend, batch)
+    return runner.records_room(_memory.share(free, block), fields, derivative, backend, batch)
+
+
+def _block_bytes(layouts, derivative, backend, batch: int = 1) -> float:
+    """Return the bytes of the readout's smallest block a launch's records are kept beside (``_record_room``)."""
     from lumen import run as runner
     from lumen.readout import fill
 
     rs = tuple(layouts)
     n_all = rs[0].n_sensors if rs[0].index is None else len(rs[0].index)
     cells = len(fill.ARRIVALS) * max(rs[0].events, 1) * n_all + max(fill.sensor_cells(x) for x in rs)
-    block = runner.readout_bytes(cells, derivative, backend) * batch
-    return runner.slots_in(free - block, fields, derivative, batch)
+    return runner.readout_bytes(cells, derivative, backend) * batch
+
+
+def _room_why(free, fields, derivative, layouts, backend, batch: int = 1):
+    """Return a callable stating the numbers ``_record_room`` decided from (``lumen.run.room_note``)."""
+    from lumen import run as runner
+
+    return lambda: runner.room_note(free, _block_bytes(layouts, derivative, backend, batch), fields, derivative,
+                                    backend, batch)  # fmt: skip
 
 
 def _recorded_int(v):
@@ -1274,6 +1283,22 @@ def _events(events) -> int:
     if int(events) < 1:
         raise ValueError(f"simulate: events is a positive number of events, got {events}")
     return int(events)
+
+
+def _event_photons(source, params, n_ev: int, samples: int):
+    """Return the photons each sum's Monte Carlo error counts (``moment_error``'s n): ``samples``, or (E, 1).
+
+    (E, 1): each event's own rows, for an event axis over a source of one photon per row with labels. A row's label
+    is fixed there, so an event's sum is over its own rows only. A source that draws its photons (from steps, or
+    ``samples`` of one emitter) draws each photon's event with it: every photon of the run is one draw of each event's
+    sum (0 for the other events), so its n is ``samples``.
+    """
+    rows = source.photon_rows(params) if n_ev else None
+    if rows is None or source.label is None:
+        return samples
+    lab = np.broadcast_to(np.asarray(source.label, np.int64).reshape(-1), (rows,))
+    lab = lab[(lab >= 0) & (lab < n_ev)]  # a label outside the events is refused by the run (``_check_events``)
+    return np.bincount(lab, minlength=n_ev)[:n_ev, None]
 
 
 @jax.jit

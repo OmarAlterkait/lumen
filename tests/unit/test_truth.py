@@ -164,6 +164,19 @@ def test_events_split_every_output_by_label(det):
         run(det, Point(INSIDE, n_photons=float(N), lam=400.0), events=2)
 
 
+def test_an_event_s_error_counts_its_own_rows(det):
+    """A source of one photon per row fixes each row's event: an event's sum and its Monte Carlo error are over its
+    own rows, so event 0 of 48 + 16 labelled rows has the error of a run of its 48 rows alone (the same photons and
+    random numbers), not one over all 64 (n = 64 counts 16 zeros as photons of it)."""
+    pos = np.tile(INSIDE, (64, 1))
+    lab = np.r_[np.zeros(48, int), np.ones(16, int)]
+    both = lumen.simulate(det, Point(pos, n_photons=1.0, lam=400.0, label=lab), seed=1, backend="xla", events=2)
+    alone = lumen.simulate(det, Point(pos[:48], n_photons=1.0, lam=400.0), seed=1, backend="xla")
+    assert np.all(np.asarray(alone.arrivals) > 0)
+    np.testing.assert_allclose(both.arrivals[0], alone.arrivals, rtol=1e-6)
+    np.testing.assert_allclose(both.arrivals_error[0], alone.arrivals_error, rtol=1e-5)
+
+
 def test_sources_give_their_rows_labels():
     key = jax.random.PRNGKey(0)
     e = Point((0.0, 0.0, 0.0), lam=400.0, label=7).emit(None, key, 8, 3)

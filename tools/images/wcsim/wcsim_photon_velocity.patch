@@ -1,0 +1,85 @@
+diff --git a/src/WCSimPhotonVelocity.cc b/src/WCSimPhotonVelocity.cc
+new file mode 100644
+index 0000000..559c125
+--- /dev/null
++++ b/src/WCSimPhotonVelocity.cc
+@@ -0,0 +1,63 @@
++// lumen-sim: g4ref's correction of Geant4 10.7's optical-photon speed after a boundary step (lumen's
++// src/lumen/compare/g4ref.cc, its stepping action's fixVelocity block), ported unchanged.
++//
++// Geant4 10.7: after a reflection off a volume whose material has no GROUPVEL (no RINDEX), the zero-length step taken
++// inside it gives the photon speed c, and OpBoundary (StepTooSmall, then SameMaterial/reflections) keeps proposing that
++// speed in the medium it returns to. Reset the speed to the GROUPVEL of the medium the photon is now in. (Same for a
++// Fresnel reflection off a medium with a different GROUPVEL.) The medium the photon continues in is the pre-step one
++// after a reflection, the post-step one otherwise. A reflection where Geant4 relocated the photon into a volume that
++// holds the point inside it (an overlapping sibling, at the exit of the one it was in): no zero-length step takes it
++// back, it continues in that volume, so in its medium.
++//
++// The statuses are Geant4 10.7's set (WCSimOpBoundaryProcess's copy of G4OpBoundaryProcessStatus); WCSim's three
++// CoatedDielectric statuses after Dichroic, which Geant4 10.7 has not, leave the speed as it is. In its own file:
++// WCSimOpBoundaryProcess.hh's status enum clashes with G4OpBoundaryProcess.hh's, which WCSimSteppingAction includes.
++#include <cmath>
++#include "G4Step.hh"
++#include "G4Track.hh"
++#include "G4OpticalPhoton.hh"
++#include "G4ProcessManager.hh"
++#include "G4VTouchable.hh"
++#include "G4NavigationHistory.hh"
++#include "G4VSolid.hh"
++#include "G4Material.hh"
++#include "G4MaterialPropertiesTable.hh"
++#include "WCSimOpBoundaryProcess.hh"
++
++void WCSimFixPhotonVelocity(const G4Step* step)
++{
++  G4Track* tr = step->GetTrack();
++  if (tr->GetDefinition() != G4OpticalPhoton::Definition()) return;
++  static G4ThreadLocal WCSimOpBoundaryProcess* boundary = nullptr;
++  if (!boundary) {
++    G4ProcessVector* pv = tr->GetDefinition()->GetProcessManager()->GetProcessList();
++    for (std::size_t i = 0; i < pv->size(); i++)
++      if ((*pv)[i]->GetProcessName() == "OpBoundary") boundary = dynamic_cast<WCSimOpBoundaryProcess*>((*pv)[i]);
++    if (!boundary) return;
++  }
++  const G4StepPoint* pre = step->GetPreStepPoint();
++  const G4StepPoint* post = step->GetPostStepPoint();
++  const G4Material* cont = nullptr;
++  if (post->GetStepStatus() == fGeomBoundary && tr->GetTrackStatus() == fAlive) {
++    int st = boundary->GetStatus();
++    if (st == FresnelRefraction || st == Transmission || st == SameMaterial || st == StepTooSmall)
++      cont = post->GetMaterial();
++    else if ((st >= FresnelReflection && st <= BackScattering) ||
++             (st >= PolishedLumirrorAirReflection && st < Dichroic)) {
++      const G4VTouchable* th = post->GetTouchable();
++      G4ThreeVector local = th->GetHistory()->GetTopTransform().TransformPoint(post->GetPosition());
++      cont = th->GetSolid()->Inside(local) == kInside ? post->GetMaterial() : pre->GetMaterial();
++    }
++  }
++  if (cont) {
++    G4MaterialPropertiesTable* mpt = cont->GetMaterialPropertiesTable();
++    G4MaterialPropertyVector* gv = mpt ? mpt->GetProperty(kGROUPVEL) : nullptr;
++    if (gv) {
++      double v = gv->Value(post->GetKineticEnergy());
++      if (std::abs(v - post->GetVelocity()) > 1e-9 * v) {
++        const_cast<G4StepPoint*>(post)->SetVelocity(v);
++        tr->SetVelocity(v);
++      }
++    }
++  }
++}
+diff --git a/src/WCSimSteppingAction.cc b/src/WCSimSteppingAction.cc
+index c70a705..f4e8286 100644
+--- a/src/WCSimSteppingAction.cc
++++ b/src/WCSimSteppingAction.cc
+@@ -32,8 +32,11 @@ WCSimSteppingAction::WCSimSteppingAction(WCSimRunAction *myRun, WCSimDetectorCon
+ 
+ }
+ 
++void WCSimFixPhotonVelocity(const G4Step* step);  // lumen-sim: WCSimPhotonVelocity.cc
++
+ void WCSimSteppingAction::UserSteppingAction(const G4Step* aStep)
+ {
++  WCSimFixPhotonVelocity(aStep);  // lumen-sim: g4ref's Geant4 10.7 photon speed correction, before anything reads it
+     const G4Event *event = G4EventManager::GetEventManager()->GetConstCurrentEvent();
+     if(event->IsAborted() || event->GetEventID() < 0)
+       return;

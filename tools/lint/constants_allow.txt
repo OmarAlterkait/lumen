@@ -10,7 +10,7 @@ _core/rng.py | <module> | 36887 | 1 | structural | a fold label: any distinct va
 _core/rng.py | <module> | 3 | 1 | structural | a lobe draws 3 uniforms (the layout's count)
 _core/rng.py | uniforms | 32 | 1 | derivable | uint32 bits: np.iinfo(np.uint32).bits
 _env.py | host_available | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB unit)
-api.py | _memory | 1000000000.0 | 3 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+api.py | _free | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 api.py | _row_bytes | 1024 | 1 | choice | no stated reason in place
 build/import_rules.py | check_scintillation | 1e-06 | 1 | choice | no stated reason in place
 build/lookup.py | <module> | 3 | 1 | choice | stated in place: example PV pairs kept per crossed class pair
@@ -72,10 +72,6 @@ compare/gradients.py | family | 8 | 1 | choice | stated in place: the ladder's s
 compare/gradients.py | _brief | 3 | 1 | structural | presentation (decimals of a report's scores)
 compare/gradients.py | _reverse | 7 | 1 | choice | no stated reason in place
 compare/mc.py | <module> | 20 | 1 | choice | stated in place: sensor groups of ``agree`` (consecutive sensors in arrival order), as the gradient check's
-compare/mc.py | record | 16 | 1 | choice | no stated reason in place
-compare/mc.py | record | 65536 | 1 | choice | no stated reason in place
-compare/mc.py | main | 16 | 1 | choice | no stated reason in place
-compare/mc.py | main | 65536 | 1 | choice | no stated reason in place
 compare/oracle.py | <module> | 0.125 | 1 | choice | stated in place: an instance covering more than this fraction of the grid's cells is tested everywhere
 compare/oracle.py | <module> | 2000000 | 1 | choice | stated in place: the grid has at most about this many cells
 compare/oracle.py | <module> | 4.0 | 1 | choice | stated in place: the ray is scanned in chunks of this many cells
@@ -83,6 +79,9 @@ compare/oracle.py | _torus_roots | 4 | 3 | structural | exact math (the torus qu
 compare/oracle.py | Oracle._grid | 3 | 1 | structural | exact math (cube root over 3 axes)
 compare/overlaps.py | <module> | 3 | 1 | choice | no stated reason in place
 compare/overlaps.py | lumen_toy | 0.001 | 1 | derivable | m per mm: units.MM
+compare/recipes.py | <module> | 1000 | 1 | choice | photons per Geant4 event of a reference run (g4ref --batch, WCSim /gps/number): the 0.2.x products' batch
+compare/recipes.py | <module> | 100 | 1 | choice | Geant4 events per chunk of a reference run: about 1e5 photons, seconds to a minute per chunk
+compare/recipes.py | <module> | 12 | 1 | choice | hex digits of a reference key in its directory name (48 bits: no collision among a store's few dozen)
 compare/records.py | _tree.git | 30 | 1 | choice | no stated reason in place
 diagnostics.py | <module> | 65536 | 1 | derivable | 2**16: an int32's two halves (derive from the bit width)
 diagnostics.py | last_event | -2 | 1 | structural | a sentinel code (an identity, not a quantity)
@@ -179,8 +178,6 @@ rules/optics.py | <module> | 8.617333e-11 | 1 | published | G4OpRayleigh.cc wate
 rules/optics.py | <module> | 293.15 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
 rules/optics.py | rayleigh_constant | 6.0 | 1 | structural | exact math (Rayleigh formula's 6 pi and (n2+2)/3, as G4OpRayleigh writes them)
 rules/optics.py | _rayleigh_length_f32 | 3.0 | 1 | structural | exact math (Rayleigh formula's 6 pi and (n2+2)/3, as G4OpRayleigh writes them)
-run.py | <module> | 2.4 | 1 | published | stated in place: PEAK, the one-pass Records launch's measured peak factor (review6/I7)
-run.py | <module> | 8 | 1 | choice | stated in place: KEY_BYTES, two int32 (a record's slot key)
 sensors/components.py | <module> | 8.0 | 1 | choice | stated in place: Gaussian widths a time kernel reaches: below 1e-15 of its mass lies beyond
 sensors/components.py | component_cdf | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | component_sf | 1e-06 | 1 | choice | no stated reason in place
@@ -338,3 +335,11 @@ viewer/scene.py | <module> | 200 | 1 | choice | stated in place: a surface's bor
 viewer/server.py | <module> | 8765 | 1 | choice | stated in place: the page's default port
 viewer/server.py | <module> | 6 | 1 | choice | stated in place: the scene's gzip level
 viewer/server.py | <module> | 16 | 1 | choice | stated in place: the token's random bytes
+geometry/walls.py | <module> | 20261130 | 1 | structural | the census's seed: any fixed value (an identity, not a quantity)
+geometry/walls.py | _torus | 4 | 3 | structural | exact math (the torus quartic's coefficients, its four roots)
+geometry/walls.py | chords | 3 | 1 | structural | three axes (directions in 3-D)
+_env.py | host_note | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+_env.py | host_note | 1024.0 | 2 | derivable | bytes per KiB (/proc/meminfo's and /proc/self/status's kB unit)
+_memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+run.py | room_note | 1000000000.0 | 3 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+run.py | room_note | 1000000.0 | 1 | derivable | bytes per MB in an error message (a unit: 1e6 B)

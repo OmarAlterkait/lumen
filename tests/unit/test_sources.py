@@ -305,8 +305,10 @@ def test_geant4_steps_cherenkov_yield_and_cone():
     length = np.linalg.norm(f["end"] - f["start"], axis=1)
     per = 2 * math.pi * ALPHA * f["charge"] ** 2 * length * np.maximum(1 - 1 / (beta * 1.4) ** 2, 0)
     per = per * (1 / 300 - 1 / 600) * 1e9
-    assert float(np.asarray(e.w, np.float64).sum()) == pytest.approx(per.sum(), rel=1e-5)  # n constant: tot / M each
-    cosines = np.asarray(e.d) @ d.T  # each photon on its step's cone
+    w = np.asarray(e.w, np.float64)  # the step below threshold takes the defensive share's draws, with no light
+    assert w.sum() == pytest.approx(per.sum(), rel=5.0 * w.std() * np.sqrt(len(w)) / per.sum())
+    np.testing.assert_allclose(w[w > 0], w[w > 0][0], rtol=1e-6)  # n constant: every lit draw tot / ((1 - e) M)
+    cosines = np.asarray(e.d)[w > 0] @ d.T  # each photon with light on its step's cone
     assert np.all(np.min(np.abs(cosines - 1 / (beta * 1.4)), 1) < 3e-6)
 
 
@@ -331,7 +333,9 @@ def test_geant4_steps_count_light_over_the_true_step_length_when_given():
         if light == "cherenkov":  # N proportional to the length
             beta = 0.5 * (f["beta_start"] + f["beta_end"])
             per = f["charge"] ** 2 * np.maximum(1 - 1 / (beta * 1.4) ** 2, 0)
-            assert w1 / w0 == pytest.approx(np.sum(per * true) / np.sum(per * chord), rel=1e-5)
+            # the step below threshold takes the defensive share's draws: its share of them moves with its length
+            rel = 5.0 * float(np.std(np.asarray(e0.w)) / np.mean(np.asarray(e0.w))) / np.sqrt(1 << 16)
+            assert w1 / w0 == pytest.approx(np.sum(per * true) / np.sum(per * chord), rel=rel)
         else:  # Birks' dE/dx = edep / length
             mev = f["edep"]
             assert w1 == pytest.approx(np.sum(4000.0 * mev / (1 + 1e-4 * mev / true)), rel=1e-5)
@@ -642,3 +646,17 @@ def test_a_spectrum_is_drawn_from_the_reference_and_weighted_to_the_live_table()
     values.check(None, none, S.Point((0.0, 0.0, 0.0), n_photons=1.0, spectrum=narrow), ref)
     with pytest.raises(values.InvalidValue, match="no mass"):
         values.check(None, none, src, held.set("source/spectrum", narrow))
+
+
+def test_cherenkov_steps_dark_at_the_reference_are_still_drawn():
+    """A step below threshold at the reference's n_max but above it at the live RINDEX gets its light: the step choice
+    keeps a defensive share over the moving steps (it was never drawn, so its light was missing)."""
+    a, one = np.zeros((2, 3)), np.ones(2)
+    f = dict(start=a, end=a + [0.0, 0.0, 0.01], t_start=0 * one, t_end=one, beta_start=np.array([0.99, 0.74]),
+             beta_end=np.array([0.99, 0.74]), charge=one)  # fmt: skip
+    src = S.CherenkovSteps("W", **f)
+    live, ref = {"materials/W/RINDEX": FLAT(1.4)}, {"materials/W/RINDEX": FLAT(1.33)}  # 0.74 * 1.33 < 1 < 0.74 * 1.4
+    per = 2 * math.pi * ALPHA * 0.01 * np.maximum(1 - 1 / (f["beta_start"] * 1.4) ** 2, 0) * (1 / 300 - 1 / 600) * 1e9
+    w = np.asarray(src.emit(live, KEY, 1 << 18, reference=ref).w, np.float64)
+    assert per[1] > 0.05 * per.sum()
+    assert w.sum() == pytest.approx(per.sum(), rel=5.0 * w.std() * np.sqrt(len(w)) / per.sum())

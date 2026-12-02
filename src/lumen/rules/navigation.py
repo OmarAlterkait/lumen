@@ -11,17 +11,13 @@ the float32 resolution of the coordinates, the **band**. The rules, each with th
 - **Tolerance.** One form, ``band(scale) = 8 eps scale + 1e-9 m`` at a coordinate scale (m), and named multiples:
   the query and the CSG evaluator at ``|x| + |t|`` of a crossing, the step's push unit at a point's ``max |x|``
   (``step_band``), the placement check's step in ``K_ON`` bands (``check_step_in``), a zero-length step below
-  ``ZERO_STEP_BANDS``, a WLS box thinner than one band (refused: ``lumen.build.import_rules``).
+  ``ZERO_STEP_BANDS``, a WLS or sensor volume thinner than ``contact`` (its detector float64:
+  ``lumen.build.import_rules.thin_layers``).
 - **Surface identity.** A face within ``K_ON`` bands of the start (perpendicular to it) is the face the photon sits
   on: the direction decides which side it is on (G4Navigator's fEntering / fExiting). A face that close along the ray
   but farther perpendicularly is looked for up to ``GRAZE`` times farther: a ray leaving its face at an angle theta
   is K_ON bands from it after K_ON / sin(theta) bands, so ``GRAZE`` sets the shallowest angle the start's face is
   still recognised at, asin(1 / GRAZE) = 0.22 deg; below it the face is a new crossing (a zero-length step).
-  A face found so, but more than one band from the start perpendicularly (``surface_id.face_dist``), is not one the
-  photon sits on (the band is the resolution: endpoints closer than it are one crossing): it is met at its own
-  distance. That is the far face of a layer thinner than K_ON bands entered through a neighbour's coincident face
-  (a coating on its backing, entered from the gas): the layer is crossed, so what happens in it (a WLS shift, its
-  absorption) does; a layer thinner than one band is still stepped over (the stuck rule below).
   A bulk event within ``ZERO_STEP_BANDS`` bands of the start leaves the photon on the surface it sat on
   (``lumen.transport.step``: its point has not moved off that face, so its side there is still its direction's), and a
   zero-length crossing whose solid gives no face of its own (a point one ulp beyond the face just crossed) is read on

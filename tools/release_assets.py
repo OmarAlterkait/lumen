@@ -3,7 +3,8 @@
     python tools/release_assets.py MANIFEST --store DIR --out DIR --url https://github.com/OWNER/REPO/releases/download/TAG
 
 Each product ``<id>`` of MANIFEST becomes ``OUT/<id>.tar.gz``: its files (the manifest's list, each checked against its
-sha256 first) at the top of the archive, written byte for byte reproducibly (sorted, no times or owners). The manifest
+sha256 first) at the top of the archive, written byte for byte reproducibly (sorted, no times or owners); a
+user-supplied product (``"user_supplied"``: made by its user) is never packed. The manifest
 gains ``"url": "<URL>/<id>.tar.gz"`` and ``"sha256"`` (the archive's) on each product, which is what
 ``lumen.compare.references.product`` fetches. Upload every file of OUT to the release named by URL.
 """
@@ -50,6 +51,8 @@ def main(argv=None) -> None:
     m = json.loads(a.manifest.read_text())
     a.out.mkdir(parents=True, exist_ok=True)
     for pid, entry in m["products"].items():
+        if entry.get("user_supplied"):  # made by its user: never packed nor uploaded
+            continue
         asset = a.out / f"{pid}.tar.gz"
         pack(a.store / pid, entry["files"], asset)
         entry["url"], entry["sha256"] = f"{a.url.rstrip('/')}/{asset.name}", sha256(asset)

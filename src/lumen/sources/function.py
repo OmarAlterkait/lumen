@@ -134,7 +134,10 @@ class FunctionSource(Source):
         for k, decl in self.declared:
             v = p[self.prefix + k] if self.prefix + k in p else decl.value()
             if v is None:
-                raise KeyError(f"source {self.name!r}: {self.prefix + k} has no default; set it in the params")
+                raise KeyError(
+                    f"source {self.name!r}: {self.prefix + k} is declared without a default and not set: "
+                    f"set it with {self.name}.parameters(params).set({self.prefix + k!r}, value)"
+                )
             out[k] = v
         seq = lambda a: isinstance(a, (tuple, list))  # noqa: E731
         return jax.tree_util.tree_map(lambda a: jnp.asarray(a, F32), out, is_leaf=seq)
@@ -176,6 +179,8 @@ class FunctionSource(Source):
         bad = sorted(callbacks(jaxpr.jaxpr))
         if bad:
             raise SourceError(f"source {self.name!r}: host callbacks {bad} (a source is plain JAX)")
+        if traced(v) and any(decl.default is None for _, decl in self.declared):
+            return  # no concrete values to draw at: the draw is checked at the first run with concrete values
         ph = self.fn(self.values(None) if traced(v) else v, key, SOURCE_CHECK_N)
         if traced(ph):
             raise GradientNotAvailable(

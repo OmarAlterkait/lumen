@@ -101,24 +101,55 @@ def test_a_missing_product_is_fetched_from_its_release_asset_and_checked(tmp_pat
     assert (d / "a.txt").read_bytes() == b"alpha"
 
 
+def test_a_user_supplied_product_is_read_from_the_store_unchecked_and_its_check_skipped_without_it(tmp_path, capsys):
+    """A product its user makes (``user_supplied``): no asset, no sha256; missing, its check is skipped, not failed."""
+    path, store = tmp_path / "references.json", tmp_path / "store"
+    entry = dict(files=["hits.npz"], user_supplied="see the package's refs/README.md")
+    path.write_text(json.dumps(dict(schema=references.SCHEMA, store=str(store),
+                                    checks={"charge": [dict(name="u", detector="toy", reference="u")]},
+                                    products={"u": entry})))  # fmt: skip
+    with pytest.raises(references.ReferenceUnavailableError, match="user-supplied.*refs/README.md"):
+        references.product("u", {"_store": str(store)}, (path,))
+    from lumen.compare import cli
+
+    a = types.SimpleNamespace(check="charge", names=[], references=[str(path)], out=str(tmp_path / "v"),
+                              detector_file=None, photons_factor=None)  # fmt: skip
+    assert cli.validate(a) == 0 and "charge u: skipped: u: a user-supplied reference" in capsys.readouterr().out
+    (store / "u").mkdir(parents=True)
+    (store / "u" / "hits.npz").write_bytes(b"made by its user")
+    assert references.product("u", {"_store": str(store)}, (path,)) == store / "u"
+
+
 def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_reported(tmp_path):
-    """One rule for every detector: g4ref on the export (its producer's ``export`` names the run on the original GDML)
-    gates; g4ref on the original GDML is reported; another simulation gates only where its detector has no export
-    reference (an original-GDML g4ref run alone does not demote it)."""
+    """One rule for every detector: g4ref on the export (its producer's ``export``, naming the run on the original GDML,
+    or none where the export rewrote nothing) gates; g4ref on the original GDML is reported; another simulation gates
+    only where its detector has no export reference (an original-GDML g4ref run alone does not demote it)."""
     g4 = dict(binary=references.REFERENCE_ENGINE)
     products = {"g4-a": dict(files={}, producer=g4), "g4-a-owned": dict(files={}, producer=dict(g4, export=dict(
                 tool="lumen.compare.ownership", sha256="sha256:0", original="g4-a"))),
                 "sim-a": dict(files={}, producer=dict(tool="WCSim")), "g4-b": dict(files={}, producer=g4),
-                "sim-b": dict(files={}, producer=dict(tool="WCSim"))}  # fmt: skip
+                "sim-b": dict(files={}, producer=dict(tool="WCSim")),
+                "sim-c": dict(files={}, producer=dict(tool="WCSim")),
+                "g4-c-owned": dict(files={}, producer=dict(g4, export=dict(tool="lumen.compare.ownership",
+                                                                           sha256="sha256:1")))}  # fmt: skip
     named = (("a_g4", "a", "g4-a-owned"), ("a_g4_original", "a", "g4-a"), ("a", "a", "sim-a"), ("b_g4", "b", "g4-b"),
-             ("b", "b", "sim-b"))  # fmt: skip
+             ("b", "b", "sim-b"), ("c_g4", "c", "g4-c-owned"), ("c", "c", "sim-c"))  # fmt: skip
     entries = [dict(name=n, detector=d, reference=r) for n, d, r in named]
     path = tmp_path / "references.json"
     path.write_text(json.dumps(dict(schema=references.SCHEMA, checks={"charge": entries}, products=products)))
     m = (path,)
     gate = {e["name"]: references.gated("charge", references.spec("charge", e["name"], m), m) for e in entries}
-    assert gate == {"a_g4": True, "a_g4_original": False, "a": False, "b_g4": False, "b": True}
+    assert gate == {
+        "a_g4": True,
+        "a_g4_original": False,
+        "a": False,
+        "b_g4": False,
+        "b": True,
+        "c_g4": True,
+        "c": False,
+    }
     assert references.original("g4-a-owned", m) == "g4-a" and references.original("g4-a", m) is None
+    assert references.original("g4-c-owned", m) is None and references.export("g4-c-owned", m)["sha256"] == "sha256:1"
     assert references.original("sim-a", m) is None
 
 
@@ -583,8 +614,9 @@ def test_a_charge_row_where_lumen_detects_nothing_fails():
     assert t["passed"] is False and t["err"] > 0 and t["z"] == pytest.approx(-10.0) and t["ratio"] == 0.0
     assert stats.ratio_test(0.0, 0.0, 3.0)["passed"] is None and stats.ratio_test(52.0, 4.0, 50.0)["passed"] is True
     s, nt = 2, 10  # sensors, time nodes
-    r = dict(charge=np.zeros((s, 1)), charge_var=np.zeros((s, 1)), Q2=np.zeros((s, 1)), total_var=np.zeros(1),
-             photons=1000, H=np.zeros((1, 1, nt)))  # fmt: skip
+    r = dict(charge=np.zeros((s, 1)), charge_var=np.zeros((s, 1)), Q2=np.zeros((s, 1)), photons=1000,
+             H=np.zeros((1, 1, nt)), **dict.fromkeys(("total", "total_Q2", "total_var", "Tw_total", "Tw_total_var",
+                                                       "cov_total"), np.zeros(1)))  # fmt: skip
     ctx = dict(can=np.arange(s), types=np.array(["pmt", "pmt"]), dist=np.array([1.0, 2.0]), launched=500.0,
                distance_groups=1, p_group=np.ones(1), t_ref=np.full(60, 3.0), dt=1.0, tests=1)  # fmt: skip
     row = charge.compare_band(r, 0, np.array([30.0, 30.0]), np.ones(s), ctx)
@@ -601,6 +633,53 @@ def test_a_charge_row_where_lumen_detects_nothing_fails():
     assert {x["quantity"]: x for x in rows}["lost and abandoned weight"]["pass"] is False
 
 
+def _timed(rng, n, scale, shift=0.0, weighted=False):
+    """A lumen-like sample of n photons (weight 1, or roulette-like: half dropped, the rest weight 2) detected at
+    exponential times: its totals' moments, and its times split onto nodes as ``Detected`` does."""
+    t = rng.exponential(scale, n) + shift
+    w = np.where(rng.random(n) < 0.5, 0.0, 2.0) if weighted else np.ones(n)
+    tw = w * t
+    var = lambda a, b: n / (n - 1.0) * ((a * b).sum() - a.sum() * b.sum() / n)  # noqa: E731
+    mom = dict(total=w.sum(), total_Q2=(w * w).sum(), Tw_total=tw.sum(), total_var=var(w, w), Tw_total_var=var(tw, tw),
+               cov_total=var(w, tw))  # fmt: skip
+    h = np.zeros(400)
+    j = np.floor(t).astype(int)
+    f = t - j
+    for jj, ww in ((j, 1.0 - f), (j + 1, f)):
+        ok = jj < 400
+        np.add.at(h, jj[ok], (w * ww)[ok])
+    return mom, h
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_time_tests_hold_their_level_and_see_a_shift(weighted):
+    """The arrival-time tests (``stats.mean_time_test``, ``stats.times``) on samples of one distribution pass at
+    about their level (lumen's error from its photons' moments, the KS sample its Kish count); a shift of a tenth of
+    the times' spread over 1e5 hits fails both."""
+    rng = np.random.default_rng(7)
+    level = stats.ALPHA
+    zs, fails = [], 0
+    for _ in range(200):
+        mom, hl = _timed(rng, 20000, 20.0, weighted=weighted)
+        ref = rng.exponential(20.0, 10000)
+        mt = stats.mean_time_test(mom["total"], mom["Tw_total"], mom["total_var"], mom["Tw_total_var"],
+                                  mom["cov_total"], ref, level)  # fmt: skip
+        n_eff = float(stats.effective_count(mom["total"], mom["total_Q2"]))
+        tm = stats.times(hl, stats.node_split(ref, 1.0, 400)[0], 1.0, n_eff, level)
+        zs.append(mt["z"])
+        fails += (mt["passed"] is False) + (tm["ks_passed"] is False)
+    assert abs(np.mean(zs)) < stats.z_limit(df=199) / np.sqrt(200) and 0.8 < np.std(zs) < 1.2, (np.mean(zs), np.std(zs))
+    assert fails <= 2  # 400 tests at 0.27 %: about 1 expected
+    mom, hl = _timed(rng, 200000, 20.0, shift=2.0, weighted=weighted)
+    ref = rng.exponential(20.0, 100000)
+    mt = stats.mean_time_test(mom["total"], mom["Tw_total"], mom["total_var"], mom["Tw_total_var"], mom["cov_total"],
+                              ref, level)  # fmt: skip
+    n_eff = float(stats.effective_count(mom["total"], mom["total_Q2"]))
+    tm = stats.times(hl, stats.node_split(ref, 1.0, 400)[0], 1.0, n_eff, level)
+    assert mt["passed"] is False and mt["dt"] == pytest.approx(2.0, abs=0.3) and tm["ks_passed"] is False
+    assert stats.mean_time_test(10.0, 100.0, 1.0, 1.0, 0.0, np.full(3, 5.0), level)["passed"] is None  # no power
+
+
 def test_gpu_sh_refuses_a_cpu_fallback(tmp_path, monkeypatch):
     """tools/ci/gpu.sh stops before the physics tier when JAX does not run on a GPU (the tier would skip itself)."""
     import os
@@ -615,3 +694,54 @@ def test_gpu_sh_refuses_a_cpu_fallback(tmp_path, monkeypatch):
     p = subprocess.run(["bash", str(script)], capture_output=True, text=True, timeout=300)
     assert p.returncode != 0 and "JAX runs on cpu, not a GPU" in p.stderr, (p.returncode, p.stdout, p.stderr)
     assert "passed" not in p.stdout
+
+
+def _probe(monkeypatch, g4_mat, g4_pv):
+    """Geant4's answer at the check's points, without g4ref (``geometry.geant4_probe``'s return)."""
+    from lumen.compare import geometry
+
+    def fake(g4ref, gdml, pts, prefix):
+        return np.array(g4_mat, object), np.array(g4_pv, object), np.ones(len(pts), int), 0.0
+
+    monkeypatch.setattr(geometry, "geant4_probe", fake)
+
+
+def _located(df, mat, pv):
+    n = len(mat)
+    return dict(df=df, lv="Det", pts=np.zeros((n, 3)), kind=np.ones(n, int), n_uniform=0, mat=np.array(mat, object),
+                pv=np.array(pv, object), inst=np.zeros(n, int), used_mat=np.array(mat, object),
+                used_inst=-np.ones(n, int), mesh_pv=set(), seconds={})  # fmt: skip
+
+
+def _overlap_df(skin_b=None):
+    """Two sibling LAr volumes A and B overlapping by less than the contact tolerance (the sliver a probe lands in),
+    each its own placement; B optionally carrying a skin surface."""
+    from types import SimpleNamespace
+
+    from lumen.format import schema
+
+    pl = [SimpleNamespace(name="pvA0x1", volume="A"), SimpleNamespace(name="pvB0x2", volume="B")]
+    skins = (schema.Skin("skinB", surface=skin_b, volume="B"),) if skin_b else ()
+    return SimpleNamespace(name="toy", placements=pl, skins=skins, borders=())
+
+
+def test_a_placement_name_alone_is_reported_and_a_material_or_surface_mismatch_fails(monkeypatch, tmp_path):
+    """The geometry check passes a point where lumen and Geant4 agree on the material and the optical surfaces though
+    they name different placements (siblings of one material overlapping by less than the contact tolerance: lumen's
+    A, Geant4's B), counting it with an example; a different material, or different surfaces, fails."""
+    from lumen.compare import geometry
+
+    same = _located(_overlap_df(), ["LAr", "LAr"], ["pvA", "pvA"])
+    _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])
+    r = geometry.compare(same, "toy.gdml", "g4ref", tmp_path / "a")
+    assert r["mismatch_outside_meshes"] == 0 and r["placement_mismatch"] == 0 and r["placement_name_only"] == 1
+    assert r["placement_name_example"][:2] == ["pvA", "pvB"]
+
+    _probe(monkeypatch, ["LAr", "STEEL"], ["pvA", "pvB"])  # another material there: fails
+    r = geometry.compare(same, "toy.gdml", "g4ref", tmp_path / "b")
+    assert r["material_mismatch"] == 1 and r["mismatch_outside_meshes"] == 1
+
+    skinned = _located(_overlap_df(skin_b="reflector"), ["LAr", "LAr"], ["pvA", "pvA"])
+    _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])  # the same material, but B carries a skin A has not: fails
+    r = geometry.compare(skinned, "toy.gdml", "g4ref", tmp_path / "c")
+    assert r["placement_mismatch"] == 1 and r["placement_name_only"] == 0 and r["mismatch_outside_meshes"] == 1

@@ -24,10 +24,12 @@ note.
   every knot is bound opaque: Geant4 refracts a photon in and absorbs it
   within that length, and lumen's navigator does not track inside a mesh (the facet rule). Its surfaces still apply.
   Elsewhere such a medium is tracked as Geant4 tracks it (the photon refracts in and is absorbed on its first step).
-- **Thin WLS boxes are refused** (docs/dev/decisions.md, 9). A box of a WLS material (WLSABSLENGTH) thinner than the
-  band where it is placed is not resolved by the navigator, and lumen lowers no film onto a surface: the conversion
-  is refused, and a recipe makes the box one the navigator resolves (a coated foil: split into a coating half and a
-  substrate half, each thicker than the band).
+- **A thin layer makes the detector float64** (``thin_layers``, after the sensor set is known). A volume whose
+  light matters inside it -- a WLS material's (WLSABSLENGTH) or a sensor's -- with a wall thinner than float32's
+  contact tolerance where it is placed (``lumen.rules.navigation.contact``: K_ON bands, closer than which the
+  navigator takes two faces for one and steps over the layer) is written with precision "float64", whatever its
+  solid: its wall is a float64 chord census of the solid (``lumen.geometry.walls``), one per distinct solid.
+  ``lumen.load`` then uses float64; float32 asked for warns (``PrecisionWarning``). A recipe's float64 stays.
 
 The union split by leaf count is the navigator build's rule (``lumen.build.lowering.split_unions``).
 """
@@ -42,18 +44,14 @@ from lumen.build import lowering
 from lumen.format import schema
 from lumen.geometry import solids as so
 from lumen.rules import keys
-from lumen.rules.navigation import band
+from lumen.rules.navigation import band, contact
 
 ORIGIN = "import"
 
 
-class ImportRuleError(ValueError):
-    """A WLS box thinner than the band where it is placed."""
-
-
 def apply(df: schema.DetectorFile) -> schema.DetectorFile:
     """Return the detector file with the general import rules applied (see the module docstring)."""
-    return thin_wls(absorbed_at_entry(geant4_10(df)))
+    return absorbed_at_entry(geant4_10(df))
 
 
 def _detector_lvs(df):
@@ -120,22 +118,35 @@ def absorbed_at_entry(df: schema.DetectorFile) -> schema.DetectorFile:
     return dataclasses.replace(df, materials=mats, report=tuple(rep))
 
 
-def _box(df, lv):
-    s = df.solids.get(df.volumes[lv].solid or "")
-    return None if s is None or s.type != "box" else np.array([s.params[k] for k in "xyz"], np.float64)
+def thin_layers(df: schema.DetectorFile, is_sensor=None) -> schema.DetectorFile:
+    """Return the detector file in float64 if a WLS or sensor volume's wall is thinner than float32's contact tolerance
+    where it is placed (see the module docstring); ``is_sensor(lv)``: the sensor set's (None: no sensors)."""  # noqa: D205, D209
+    from lumen.geometry import walls
 
+    def counts(lv):
+        v = df.volumes[lv]
+        if not v.solid or df.solids[v.solid].type == "tessellated":  # a mesh holds no point: nothing inside it
+            return False
+        wls = v.material is not None and "WLSABSLENGTH" in df.materials[v.material].properties
+        return wls or bool(is_sensor and is_sensor(lv))
 
-def thin_wls(df: schema.DetectorFile) -> schema.DetectorFile:
-    """Refuse a box of a WLS material thinner than the band where it is placed (see the module docstring)."""
-    cand = [lv for lv in sorted(_detector_lvs(df)) if _box(df, lv) is not None
-            and "WLSABSLENGTH" in df.materials[df.volumes[lv].material].properties]  # fmt: skip
-    scale = _scales(df, cand) if cand else {}
-    thin = [lv for lv in cand if _box(df, lv).min() < band(scale[lv])]
-    if thin:
-        raise ImportRuleError(f"WLS boxes {thin} are thinner than the band where they are placed: the navigator does "
-                              "not resolve them, and lumen lowers no film; thicken them in the recipe (a coated "
-                              "foil: split it into a coating half and a substrate half)")  # fmt: skip
-    return df
+    cand = [lv for lv in sorted(_detector_lvs(df)) if counts(lv)]
+    if not cand:
+        return df
+    scale, mapper, wall = _scales(df, cand), lowering.SolidMapper(df), {}
+    thin = []
+    for lv in cand:
+        name = df.volumes[lv].solid
+        if name not in wall:
+            wall[name] = walls.thickness(mapper.solid(name))
+        tol = float(contact(scale[lv]))
+        if wall[name] < tol:
+            thin.append(f"{lv} ({wall[name]:.3g} m < {tol:.3g} m)")
+    if not thin or df.precision == "float64":
+        return df
+    note = (f"import: precision float64: the walls of {', '.join(thin)} are thinner than float32's contact tolerance "
+            "where they are placed (lumen.build.import_rules.thin_layers)")  # fmt: skip
+    return dataclasses.replace(df, precision="float64", report=(*df.report, note))
 
 
 # ------------------------------------------------------------------------------- Geant4-10 scintillation keys

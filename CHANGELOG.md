@@ -3,20 +3,71 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
-## Unreleased
+## 0.2.2 - 2026-12-01
 
 ### Results that change
 
-- **float32 crosses a layer more than one band thick.** A face more than one band from the photon is now met at its own
-  distance; it was taken for the face the photon sat on up to the on-face tolerance (4 bands), so a coating up to
-  4 float32 bands thick entered through its neighbour's face (a TPB coating on teflon, entered from the gas) was
-  stepped over in zero-length steps and nothing in it happened (no WLS shift). NEXT-100's float32 light rises by
-  13.7 % from the drift centre and 6.6 % from the EL gap and now matches float64 (1.0000 +- 0.0047, 0.9992 +- 0.0057);
-  the NEXT toy's `wls` case matches Geant4 in float32 (0.986 +- 0.013 PMT, 0.993 +- 0.044 SiPMs; was 1.88, 1.91); its
-  pushed light falls from 0.33 to 0.0008, NEXT-100's from 0.052 to 4.5e-6. float32 NEXT-100 runs 9 to 13 % longer.
-  The seven released detectors move within their noise (2^20 photons, float32: total charge by at most 9e-5, IWCD;
-  no sensor by more than 0.4 of its error; MicroBooNE on the exact loop unchanged bit for bit). A layer thinner than
-  one band is still stepped over: load such a detector in float64.
+- **lumen-tpc: DUNE's X-ARAPUCA readout delay keeps only its published decays.** `dune_fd1_xarapuca` and
+  `dune_fd2_xarapuca` (DUNE FD1, FD1 1x2x6, FD2) convolved a third exponential, a box transport time no public source
+  gives; it is gone (the sets' warning names it as not published). The delay is the pTP and EJ-286 decays of
+  arXiv:2406.07514: its mean goes from 4.520 ns to 2.335 ns, which moves the readout's photoelectron and waveform
+  times of those detectors. No validation check reads a delay table.
+
+- **The references are rebuilt in lumen-sim (Geant4 10.7.4, the current g4ref).** Every charge, geometry and overlap
+  check passes against them as against the 0.2.x products: charge 21 of 21 entries (the same rows pass), overlap toys
+  34 of 34, geometry 12 of 12. The g4ref references' hit totals agree with the products' within 0.2 %, and lumen's
+  ratios to them move within their errors (largest change 2.4 sigma over 21 entries). WCSim now runs on Geant4 10.7.4
+  (it ran on 10.3.3), with g4ref's correction of Geant4 10.7's photon speed after a boundary step (a fourth patch,
+  `tools/images/wcsim/wcsim_photon_velocity.patch`; without it WCSim's times on Hyper-K's OD sources were 22 % short):
+  its hit totals agree within 0.1 %, and lumen's mean times against it are as they were on 10.3.3 (Hyper-K OD -0.5 to
+  0.0 ns, within errors of 0.2 to 0.9 ns; WCTE 0.00 to +0.03 ns). WCSim's median times stay 0.2 % short of g4ref's on
+  WCTE (0.9977 to 0.9984): WCSim times a hit where the photon enters the PMT glass, g4ref and lumen where it reaches
+  the photocathode, 10 to 24 ps later on WCTE's 2 mm glass (lumen-wc refs/README.md). WCSim's entries are reported
+  cross-checks; g4ref's gate. The overlap toys now run on each toy's overlap-free export, as the 0.2.0 product's runs
+  did (its archive held the toys' original GDMLs).
+- **`lumen.tools.Space` keeps a key with two finite range ends inside them.** A fraction (REFLECTIVITY, an efficiency),
+  sigma_alpha or a declared (lo, hi) now enters the vector as log((v - lo) / (hi - v)); it entered in log (a range
+  starting at 0) or as its value, so one Newton step of 0.2 from a REFLECTIVITY of 0.9 asked for 1.1, which a run
+  counts in `health.invalid` and the fit went on from. A fit's vector entries for such keys change meaning (scan and
+  profile values are still the key's own); [0, inf) keys stay in log and the others their value, unchanged. A space
+  whose starting value is at an end (an efficiency of 1, a REFLECTIVITY of 1) is refused: start inside, or vary the key
+  as a factor (`factors=`). `Space.transform(key)` says which transform a key has.
+- **A fit refuses a vector outside a key's range and counts that are not finite.** `jacobian`, and so `fit`, `descend`,
+  `fisher` and `coverage`, raise a ValueError naming the keys (or the vector and seed) instead of going on with values
+  a run counts as invalid or with NaN derivatives.
+- **An event's Monte Carlo error counts its own rows** for a source of one photon per row with labels
+  (`simulate(..., events=E)` over `Point` or `FromArrays` rows): `arrivals_error` and `pe_error` used the whole run's
+  photons, so an event of 48 of 64 rows had an error 0.6 % high on the toy. A source that draws its photons (the step
+  sources) draws each photon's event too, and keeps the run's count, which is right there. Runs without events are
+  unchanged.
+- **A Monte Carlo error of fewer than two photons is NaN** (`lumen.readout.grid.moment_error`, so `arrivals_error` and
+  `pe_error` at `samples=1`): it was |s|, an estimate from no spread.
+- **A medium model of your own is in the detector's digest by its code.** Two functions under one `dist:name` gave one
+  digest, so a calibration saved with one loaded with the other; now the calibration is refused
+  (`CalibrationMismatch`). A calibration saved with a model of your own before this version is refused too: save it
+  again. Detectors without models of your own, the released ones included, keep their digests and calibrations.
+- **A detector with a WLS or sensor volume thinner than float32 resolves is float64; NEXT-100 is.** At conversion,
+  a float64 chord census of every WLS or sensor volume's solid, whatever its type, gives its wall; a wall below
+  float32's contact tolerance where the volume sits (4 bands: closer than that the navigator takes two faces for one)
+  writes the detector file in float64, its report naming the volumes, and `lumen.load` uses it (float32 asked for
+  warns, `PrecisionWarning`). NEXT-100 is float64 so (its TPB), with no setting in its recipe; no released family
+  detector is (the nearest, SBND's split CPA TPB, at 1.27). NEXT-100 in float64 agrees with Geant4 11.3.0 per source
+  and group. This replaces the float32 rule of the 0.2.2 development that met
+  a face more than one band away at its own distance, which is gone: the seven released detectors' float32 arrays
+  move by at most 9e-5 in total charge (IWCD) and 0.28 of any sensor's error, and their pushed weight returns to
+  0.2.1's (IWCD 0.78, WCTE 0.054, Hyper-K 0.028 per 1e5 photons; Super-K, SBND, MicroBooNE 0). The NEXT toy's `wls`
+  case, its coatings shifting the light, is float64 by the rule (Geant4 / lumen 0.994 at the PMT, 0.999 at the
+  SiPMs); loaded in float32 it loses the coating's light (1.89, 2.07). A detector file must be converted again
+  (`lumen-detector/7`, below).
+
+- **Total internal reflection reflects all of the light.** Past the critical angle the dielectric's Fresnel
+  reflectance was |r|^2 as complex64 rounds it, up to 3e-7 below 1, and a refraction drawn from the rest put the photon
+  on the far side heading back; the GLISUR facet path alike. The released detectors move in the last bits (total
+  charge by at most 1e-9, any sensor by 2e-6 of its error; SBND and MicroBooNE bit for bit).
+- **`CherenkovSteps` draws the steps the reference leaves dark.** A step below threshold at the reference's RINDEX
+  but above it at a live one was never drawn, so its light was missing (12.5 % on the unit toy); the step choice now
+  keeps the one defensive share for such steps. A dump without them is unchanged bit for bit; one with a step below
+  threshold at its own index pays 1 % of its draws there.
 
 - **A unified ground surface's sigma_alpha reads up to 1 rad** (was 0.707 rad), G4OpticalSurface's default value
   (nexus's SiPM board mask, for one): four more rows of the unified tables, at their stated accuracy. Above 1 rad the
@@ -56,13 +107,18 @@ now, and what to do.
   relative, far inside their Monte Carlo error (SBND's and MicroBooNE's TPB films sit in a holder of the liquid argon
   around them, which carries no surface of its own, so reading the light on the holder's face gave the same answer).
   SK's lost weight, light that reached a surface with no row, goes to 0.
+- The LAr detectors new in 0.2.2, measured with the MC gate against 0.2.1 (the same photons and seeds, 16 x 65536
+  per detector, arrivals): DUNE FD1 1x2x6 moves by -1.4e-4 in total (the flush film's relocation -1.5e-3, the step
+  just past the crossed face +1.4e-3; 61 of 7680 sensor-source cells), ICARUS by +8e-8 (2 of 5760 cells, from the
+  step past the crossed face); SBND by -5.6e-5 (487 of 4992 cells, the flush film); MicroBooNE, DUNE FD1, FD2 and
+  ND-LAr are unchanged bit for bit.
 - A run costs 1% to 6% more time (median 3%): a relocation past a face now reads that face's normal and the point's
   distance from it.
 - **A zero surface value past a full cut has no derivative.** Geant4's draw against REFLECTIVITY, then REFLECTIVITY +
   TRANSMITTANCE never passes 1, so at REFLECTIVITY 1 a TRANSMITTANCE of 0 can grow without changing anything; its
   derivative was the linear one (straight share +1, absorbed share -1) although the light did not change. NEXT-100's
-  four ground dielectric_dielectric surfaces (REFLECTIVITY and TRANSMITTANCE at Geant4's defaults) gave a
-  TRANSMITTANCE derivative of +0.065 on its 171.96 nm check against a finite difference of 0; it is 0 now. The same
+  ground dielectric_dielectric surfaces (REFLECTIVITY and TRANSMITTANCE at Geant4's defaults) gave a
+  TRANSMITTANCE derivative where a finite difference gave none; it is 0 now. The same
   holds for any chained Geant4 cut (the unified reflection constants too). No released detector's other surface is
   at such a point; values do not change.
 
@@ -71,6 +127,20 @@ now, and what to do.
 Each name below is gone in 0.2.2. Nothing else in the public surface changed, and no result moves: every removal is a
 knob with one legal value, a duplicate of another way in, or an internal detail that was reachable by accident. The
 seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit for bit.
+
+- **Reference products as release assets for the Geant4 and WCSim runs, and the scripts that made them.** The
+  products a recipe now makes (lumen's overlap toys, every g4ref and WCSim run of lumen-wc and lumen-tpc) are no longer
+  fetched: you build them (`python -m lumen.compare reference build`, below). `tools/g4ref/references.sh`, `run.sh`,
+  `runs.py`, `make_store.sh` and `overlap_toys.sh` are gone with their variables (`LUMEN_SITE_DATA`, `JOBSUB`,
+  `SLURM_ARGS`, `G4REF_TOOLS`, `G4REF_SRC`, `IMAGE`); g4ref's source moved to `src/lumen/compare/g4ref.cc`
+  (`tools/g4ref/build.sh` still builds it on its own). An overlaps entry names its toys' recipe (`"recipe":
+  "toy-{toy}"`) instead of a product. Fixed inputs no recipe can make (a few GDMLs, ANNIE's WCSim on Geant4 10.1.3,
+  the MC gate's records, the notebooks' events) stay products, fetched and sha256-checked as before.
+
+- **User-supplied reference products.** A manifest's product marked `"user_supplied"` (its value says how to make it)
+  has no release asset and no sha256: its user makes it into `<store>/<id>/`, and a check whose product is missing is
+  reported as skipped (`lumen.compare.references.ReferenceUnavailableError`), not failed; `tools/release_assets.py` never
+  packs one. lumen-tpc's LArSoft cross-check is one: nothing of LArSoft's run ships.
 
 - **`simulate(speed=)` and the module `lumen.speed`.** "fast" and "exact" were the same estimator in law, so the
   choice could only change which random numbers a run drew, never what it estimates; "fast" was the default. The
@@ -120,15 +190,111 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Changed
 
-- **A readout launch the device cannot place runs as its halves.** The readout's blocks of sensors are sized from the
-  device's free bytes (`lumen.readout.fill.plan`), but a block's scratch is one buffer, and free bytes between buffers
-  still in use are not one piece (JAX states no largest free piece). Hyper-K's outer detector charge check, on an A100
-  at `XLA_PYTHON_CLIENT_MEM_FRACTION=0.8`, raised RESOURCE_EXHAUSTED on its second source: a 25.31 GB scratch, 28.48 GB
-  free, the largest piece 25.22 GB. Before each block the run now asks the device for one buffer of the block's bytes
-  (`lumen.run.placeable`, freed at once); a block it cannot give runs as two halves (`lumen.readout.fill.halve`), down
-  to one sensor apart from the arrivals, and later runs of the detector plan their blocks within the larger half (a
-  refusal takes 10 s on an A100, the allocator's retries). Results are unchanged bit for bit: every sensor's cells are
-  the same adds into the same exact sums, whatever its block.
+- **The tutorial detector is converted into lumen's cache, not the working directory.** `example_tank.detector()`
+  (examples/example_tank.py) wrote `./lumen-examples/example_tank-<digest>.lumen` wherever it ran, so the tests that
+  load it (the physics tier's error and hook tests) left that directory in the checkout. Its default is now
+  `examples` under lumen's per-user cache root (`LUMEN_CACHE`, as lumen's own conversions); `LUMEN_EXAMPLES_OUT` still
+  sets it. `tests/unit/test_example_output.py` checks that the working directory is unchanged.
+- **The geometry check fails on a material or an optical surface that differs, not on a placement name alone.** A
+  point passes when lumen and Geant4 agree on its material and on the surfaces there (the skin surfaces of its logical
+  volume and the border surfaces naming its placement, `geometry.surfaces`); different placement names with the same
+  material and surfaces are counted (`placement_name_only`) and reported with an example
+  (`placement_name_example`). Such points lie where siblings of one material overlap by less than the contact
+  tolerance, which lumen treats as touching and the export writes as it is: 3 of 40,000 of ICARUS's, in its race
+  tracks' 0.5 and 2.5 um overlaps of the active volumes, failed the check before.
+
+- **The charge check runs as many photons as its reference, for every entry.** `photons_factor` defaulted to 2 and
+  lumen-tpc's manifest set 1 on each of its entries: one choice with two values. The default is 1 and no manifest sets
+  it; the argument (`charge.check(photons_factor=...)`, `--photons-factor`) stays for a quick run (the notebooks take
+  0.1, lumen's noise then in the errors). lumen-wc's checks run half the photons they did.
+
+- **The MC gate compares the working tree with a base ref, on the same GPU; nothing is stored.** `python -m
+  lumen.compare gate --package PKG [--base REF]` installs lumen at the base ref (default: the latest release tag) with
+  its own pinned dependencies (its own tallymap) into an isolated environment (`--envs`, `LUMEN_GATE_ENVS`, else
+  lumen's cache root; kept per commit), writes each `mc` entry's photons once from the gradients entry of the same
+  name, and runs both sides (each converting the detector with its own lumen) in one job on one device, compared bit
+  for bit as before. An `mc` entry names its detector and `keys`; the photon files, reference records and their
+  products, `--against`, `--roulette` and `--speed` of `gate`, and `tools/g4ref/mc_store.sh` are gone, and so is the
+  GPU-model pin. A change meant to alter outputs fails the gate by design, and its message says so and points at the
+  Geant4 charge and gradient checks. `tools/ci/gpu.sh` takes the base from `GATE_BASE`.
+
+- **Geant4 on an overlap-free export gates without a run on the original GDML.** A g4ref product's producer carries
+  the export's record whenever its GDML is `python -m lumen.compare export`'s output (`tools/g4ref/make_store.sh`);
+  `references.gated` gates on that record (`references.export`), with or without the original run, which an export
+  that rewrote nothing does not need.
+
+- **The charge check gates the arrival times.** Each source and band gets two timing rows, each at the ratio's level
+  (ALPHA over the check's sources and bands) and gated by the same rule as the ratio (Geant4 on the export gates; another simulation gates only where
+  there is none): "mean time lumen - reference" (lumen's mean over every arrival, with its Monte Carlo error from its photons'
+  moments, against the reference hits' mean; was reported with the reference's error only, over the time window) and
+  "arrival times agree" (Kolmogorov-Smirnov on the check's time nodes, lumen's sample its effective photons, Kish; was
+  reported with its detected weight as the sample size). On the 0.2.2 records' detectors every entry gated on Geant4
+  passes both. IWCD, gated on WCSim, failed the shape test on one source when WCSim ran on Geant4 10.3.3, whose light
+  speed in water differed from Geant4 10.7.4's (its times a uniform scale of g4ref's on the same sources): a reference
+  difference, not lumen's; WCSim now runs on 10.7.4 (above). `photons.detected` returns the total's second moment ("total_Q2"). A
+  comparison's summary (`charge.compare_band`, `event.compare(...)["summary"]`) holds the times as "mean_time" (its
+  `dt`, `dt_err`, `z`, `passed`) and "times" (the means, widths and KS); its top-level `dt`, `dt_err`, `ks_d` and `ks_p`
+  are gone.
+
+- **Detector files are `lumen-detector/7`: convert them again.** A detector's precision moved from `detector.json`'s
+  labels into its content (`volumes.json`, written only when float64), so it is in the content digest and a lumen that
+  does not know it refuses the file instead of loading a float64 detector in float32. A float32 detector converted
+  again has the content digest it had, so its calibrations still load; a float64 one (NEXT-100) has a new digest. The
+  sensor set keeps its own format line (`lumen-detector/6`), which is what keeps those digests. A WLS box thinner
+  than the band is no longer refused (`ImportRuleError` is gone): it makes its detector float64.
+- **float64's cost, measured:** 1.96 to 4.1 times float32's time on an A100 (it said about a quarter more)
+  (`lumen.load`'s docstring, known-limits).
+- **A GDML expression that fails in arithmetic is a `GDMLError` naming its attribute.** `1/0`, `exp(1000)`, `10^400`,
+  `sin(1, 2)`, `log(-1)` and an expression (or chain of defines) nested past Python's recursion limit raised Python's
+  own `ZeroDivisionError`, `OverflowError`, `TypeError`, `ValueError` or `RecursionError`, naming neither the element
+  nor the attribute. The reader now raises `GDMLError`, e.g. `box 'wbox' attribute x: '1/0' does not evaluate: float
+  division by zero`. Such a file was refused before too and still is; code that caught one of the Python errors from
+  `lumen.convert` or `lumen.gdml.reader.read` catches `GDMLError` (a `ValueError`) now. Fix the expression.
+- **A YAML detector file that gives one key twice in a mapping is refused.** PyYAML kept the last one silently, so
+  `solids: {T: {type: box, ...}, T: {type: orb, ...}}` read as one orb, and a section written twice in one file
+  (`solids:` ... `solids:`) lost the first. The YAML reader now raises `YAMLError` `<file>, line <n>: the key <key> is
+  given twice in one mapping`; a `<<` merge's keys may still be overridden. A file that converted before may now be
+  refused: keep one of the two entries (the one that was read is the last), or rename one.
+- **A source function's or response's parameter declared without a default can be set.** `@lumen.source(params={"m":
+  Param("", (0, 50))})` (or `@lumen.response`) gave a key that `parameters()` left out entirely, so `Params.set`
+  refused it as unknown and no run could be given it. `parameters()` now keeps its declaration (`info` works, it is
+  still not among the keys until set), `led.parameters(params).set("source/led/m", 4.0)` sets it, and `simulate` with
+  it unset raises `KeyError` `source 'led': source/led/m is declared without a default and not set: set it with
+  led.parameters(params).set('source/led/m', value)`; reading it from a `Params` unset raises `KeyError` `... is
+  declared without a default and not set`. Under `jax.jit` the first-use check no longer refuses such a source (it
+  draws its check at the first run with concrete values). Parameters with defaults, and every built-in source's, are
+  unchanged. Nothing to do; a key you could not set before, set now.
+- **`Detector.save_calibration` takes params with a source function's keys** (`FunctionSource.parameters`): it raised
+  `UnknownParamKey`; it now writes the detector's keys and leaves the source's out.
+- **One memory plan for a run (`lumen._memory`).** Every launch of a run is sized by one rule, from the bytes free on
+  the device (a GPU's limit less what JAX holds, else the host's available memory) and the bytes each part states: a
+  launch takes at most half of what is free beside the arrays the run keeps (its float32 cells, a launch's records).
+  The arrays kept between launches split the free bytes, and XLA asks for a launch's buffers as one piece: Hyper-K's
+  outer detector charge check on an A100 at `XLA_PYTHON_CLIENT_MEM_FRACTION=0.8` asked for 25.31 GB with 28.48 GB
+  free, the largest piece 25.22 GB. The readout's blocks of sensors are planned within half of what the launch's
+  records leave, so no block is tried and refused (a refusal took 10 s on an A100) and nothing is remembered between
+  runs. A readout runs in a power of two of blocks, each 1/n of its cells, so the plan and the launches it compiles
+  change only when the free memory changes by a factor of two (a plan that followed the free bytes compiled new
+  launches at every call). The deposit records' slots come from tallymap's statement of a Records launch's memory (`tm.max_cells`, with
+  `batch=` for the members of a `jax.vmap`), not from lumen's copy of tallymap's layout (a 2.4x factor measured on an
+  older tallymap, a key size, an integer-copy count). Under `jax.jit` or `jax.vmap` a run without `records=` takes half
+  the free memory for its records, not nearly all of it. The readout stages' blocks of sensors (`rows_map`) follow
+  the same rule. The readout's float32 cells are counted once (they were counted twice, "for a copy XLA makes"): the
+  run checks once that the free memory holds them twice, for the histograms built from them at its end. Results are
+  unchanged bit for bit (every sensor's cells are the same adds into the same exact sums, whatever its block). Removed
+  with it: `lumen.run.placeable`, `memory_limit`, `memory_statistics`, `slots_in`, `slot_bytes`, `record_bytes`,
+  `PEAK`, `KEY_BYTES`, `MAX_RECORDS` (now `MAX_SLOTS`: 2^30, the largest power of two tallymap's Records take),
+  `lumen.readout.fill.halve`, `lumen.readout.detection.free_memory` and `BLOCK_SHARE`.
+- **A CPU run's free memory is the machine's available memory, under a limit's cap only.** Without a cgroup memory
+  limit, the host's free memory was the RAM less the cgroup's usage, which counts page cache and every process of the
+  job: on GitHub's 16 GB runners (the unit tier in four workers, after the installs) that left no room for one
+  deposit record (`RecordsUnknown`). It is now the kernel's `MemAvailable` (page cache counted as available) and, under
+  the nearest cgroup limit (the process's own or an ancestor's, as a Slurm job's), no more than that limit less what
+  the cgroup holds and cannot reclaim (usage less inactive file cache).
+- **Docs: the roulette's default ε is 0.01** (`docs/explanation/known-limits.md` said 0.1; 0.01 since 0.2.0).
+- **Why the photon loop runs tallymap's step schedule, re-measured** on an A100 with tallymap 0.9.0 (the comment cited
+  L40S numbers from tallymap 0.6): against the item schedule, forward within 5 %, value and gradient up to 2.18x
+  faster (SK 2.18x, HK 1.89x, WCTE 1.56x). No result moves.
 - **The overlap-free export no longer refuses a mesh whose mother is not proved inside its own mother.** The
   placement check's mesh test counted every candidate of the mesh's mother holding a point of the mesh as a volume the
   mesh passes through, and a mother not proved inside its own mother (a containment the proofs cannot decide) has that
@@ -170,6 +336,56 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Added
 
+- **The NEXT toy's wavelength-shifting case compares arrival times.** Its Geant4 reference (`tests/data/next_toy`,
+  `tools/g4ref/next_toy.py reduce`, counts unchanged bit for bit) records each sensor group's mean time and time
+  histogram; the test gates both with the charge check's two time tests (`stats.mean_time_test`, `stats.times`).
+  `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). The case
+  is float64 by the rule above (its 1 um coating), and is gated so. Its reference's times are late (Known limits).
+
+- **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
+  A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
+  GDML or its overlap-free export, the source config, one seed per manifest. `reference build NAME` (in the lumen-sim
+  image: `tools/images/`, docs/howto/images.md) writes the inputs, compiles g4ref on first use, runs chunks of 100
+  events of 1000 photons (`--jobs`; `--chunks A-B` for a batch array) and reduces them into
+  `<LUMEN_DATA>/references/<name>-<key>/`, read-only once complete; the checks then find it, in either image. The key
+  hashes the recipe, its input files, the tool's source and the image's tool chain (`/opt/lumen-sim/toolchain.json`,
+  never the image digest). All 42 references of lumen, lumen-wc and lumen-tpc took 49.1 CPU-hours on AMD EPYC 7713
+  cores. A g4ref chunk is the same bit for bit when rerun, on another CPU model (EPYC 7713 and 7542), and however the
+  run is cut into chunks (1, 2 or 7). docs/howto/references.md.
+
+- **The lumen and lumen-sim images are published: `ghcr.io/omaralterkait/lumen` and `lumen-sim`, tagged with the
+  commit (`sha-<12 hex digits>`) and, for a release, its version.** `tools/images/lumen/Dockerfile` and `tools/images/lumen-sim/Dockerfile` (lumen-sim on lumen)
+  define them, in place of the Apptainer definitions `lumen.def` and `lumen-sim.def`, which are gone. Every input is
+  pinned: the base image by digest, Ubuntu's packages by an archive snapshot, every Python package by version,
+  tallymap and WCSim by commit, Geant4's and ROOT's tarballs by sha256. `.github/workflows/images.yml` builds
+  and pushes both for every pushed commit, lumen-sim on that commit's lumen by digest, builds a release tag as its
+  version (no `latest`; a published tag is never moved) and lists the digests in the run's summary. The OCI labels
+  `org.opencontainers.image.version` (the tag), `.revision` (the commit), `.source` and `.licenses` are set by the
+  image, not inherited from Ubuntu's. `/licenses` in each image holds the licenses of what it carries.
+  Apptainer users: `apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.2`. A reference's key hashes the
+  tool chain the image records, not the image, so the pulled image, its SIF and a local build give the same keys.
+  ANNIE's WCSim and LArSoft environments stay recipes only, never published. docs/howto/images.md.
+
+- **Geant4 events as a gated check: `python -m lumen.compare events NAME`, and events recipes.** A recipe may name an
+  `events` table (rows of particle, energy, vertex, direction and seed; `tools/g4ref/events.py table` writes one) in
+  place of `sources`: `reference build` runs each row as one g4ref particle-gun event with the recipe's flags and
+  extracts it (`lumen.compare.event.extract`), one chunk per row, keyed and stored as the photon references (a partial
+  one is usable). A manifest's `checks.events` entries name the detector, the events recipe, the `lights` and lumen's
+  `samples`; per light the check gates lumen / Geant4 pooled over the events, and per event the count, the mean arrival
+  time and the arrival-time distribution, each family at ALPHA over its tests (events x lights), by the rule
+  `references.gated` applies (g4ref on the export gates). docs/explanation/validation.md. `tools/g4ref/events.py run`
+  is gone: the recipe runs the events. SBND, 100 muons of 800 MeV and 100 electrons of 30 MeV on its export (the
+  detector file's LAr scintillation and Cherenkov light): lumen / Geant4 0.99996 +- 0.00047 in scintillation (late
+  fraction beyond 100 ns 0.7367 against 0.7368) and 0.99993 +- 0.00089 in Cherenkov light, every per-event test passing
+  (NVIDIA H200). A recipe's prepared inputs are written again when a file it names changes (its stamp held the names,
+  not the contents: an edited source config or events table was run as it was before).
+
+- **Validation of polarisation end to end, Mie scattering at detector scale and the CPU target's reverse mode.** A pile
+  of glass plates at Brewster's angle against the exact transmission with the polarisation carried through ten faces
+  (0.68274; 0.55595 if it were dropped at each); two 10 m Mie cubes (forward/backward Henyey-Greenstein, one
+  water-like), each slab's detected fraction and mean time against Geant4 10.7.4 (`tests/data/g4ref_mie_cube`, made by
+  `tools/g4ref/mie_cube.py`); `jax.grad` on the CPU target against its forward mode.
+
 - **`lumen.tools.toy_counts(model, space, x, *, seed)`**: one Poisson draw of the model's counts at `x`, its mean from
   `TRUTH_SEEDS` runs at the seeds `seed` .. `seed + TRUTH_SEEDS - 1`. This is the recipe `coverage` fits its toys from,
   so toy data never come from a seed the fit itself runs at; `coverage` calls it now, once per toy (each toy's truth is
@@ -178,9 +394,9 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   closer than the navigator's band (a coating thinner than a few bands at float32) takes zero-length steps between
   them until the stuck rule pushes it past both, so nothing in the layer (a WLS shift, an absorption) happens to it.
   The weight of the photons pushed, once per run of zero-length steps, is now counted (not a fate: the balance is
-  unchanged). It is 0 where every layer is resolved; above 0 the detector needs `precision="float64"`. Measured:
-  NEXT-100 pushes 0.052 of its light in float32 from the drift centre and 0.027 from the EL gap, none in float64; the
-  NEXT toy's `wls` case 0.33 in float32 and none in float64. The light itself, and every other output, is unchanged.
+  unchanged). It is 0 where every layer is resolved; above 0 the detector needs `precision="float64"`. Measured: the
+  NEXT toy's `wls` case pushes 0.33 in float32 and none in float64. The light itself, and every other output, is
+  unchanged.
 
 - **The GDML viewer**: `python -m lumen.viewer FILE.gdml` (or a package's `package:name`, or `--recipe FILE.py:NAME`)
   converts and loads the detector and serves a page with its geometry in 3D and what lumen built: the reading of
@@ -192,12 +408,11 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   coordinates and frames, CSG tables, roots and intervals, its tolerances, and the photon's position. The physics stays
   float32, and float32 stays the default. float32's tolerance at a decision is the band of the photon's ray, its
   start's coordinates plus the distance travelled, so a coating a few um thick at metres from the origin was stepped
-  over or mis-tracked by photons that came from far: NEXT-100's TPB left its S2 light 8 % low at the PMTs and 10 % at
-  the SiPMs against nexus. In float64 NEXT-100 agrees with nexus to 0.4 %, at +20 % (S1) and +19 % (S2) time on an
-  A100 against a float32 that tracks those coatings. Measured again against Geant4 11.3.0 on NEXT-100's own GDML
-  (`tools/g4ref`, 1e6 photons from each of four points in the active gas and one in the EL gap): in float64 Geant4
-  over lumen is 0.99 to 1.06 per sensor group, in float32 1.13 to 1.87, worst from the far end of the drift, where
-  the photons' paths are longest; float64 costs 5.4 times float32's time on an RTX 2080 Ti (WCTE, both speeds).
+  over or mis-tracked by photons that came from far: NEXT-100's TPB left its S2 light low at the PMTs and the SiPMs
+  against nexus. In float64 NEXT-100 agrees with nexus. Measured again against Geant4 11.3.0 on NEXT-100's own GDML
+  (`tools/g4ref`): in float64 Geant4 agrees with lumen per sensor group, in float32 it does not, worst from the far
+  end of the drift, where the photons' paths are longest; float64 costs 5.4 times float32's time on an RTX 2080 Ti
+  (WCTE, both speeds).
   float64 needs
   JAX's 64-bit mode (`JAX_ENABLE_X64=1`), and `load` refuses it otherwise; with the mode on, float32 runs are unchanged.
   The build cache keys a navigator by its precision (docs/dev/decisions.md, 29).
@@ -234,19 +449,16 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 
 ### Known limits
 
-- A layer thinner than a band where it is placed is not resolved in float32, flush or not, as before: the relocation
-  steps only ``RELOCATE_BANDS`` (a quarter band) past the face it crossed, so it never steps over a layer, but the
-  on-face rule still takes the two faces of a sub-band layer for one. Measured on the NEXT toy's coating (Geant4 /
-  lumen at the PMT): at 1.9 bands and above every version agrees to 1%; at one band lumen is 9% low (it was 5% low
-  in 0.2.1) and at 0.7 bands 10% low (0.2.1: 40% high); where the coating shifts the light, one band is 1.6x low
-  (0.2.1: 1.6x) and 0.7 bands 1.9x (0.2.1: 1.3x). float64 agrees with Geant4 to 2% at every thickness.
-- A flush film about two to three bands thick (the band is 9.5e-7 times the coordinate scale in m; a film thinner
-  than one band is already refused) can still be read as a zero-length crossing of its own far face, which reflects
-  the light at the holder instead of shifting it. Which way the float32 rounding falls decides it: at a 10 m
-  coordinate scale a 20 um film (2.1 bands) detects 6.3% less light than Geant4 and a 25 um film (2.6 bands) 2.6%
-  less, while 22, 28, 30, 40, 60, 80 and 120 um agree to 0.1%. Above three bands every case measured agrees to 0.1%.
+- A layer thinner than float32's contact tolerance (4 bands where it sits) is not resolved in float32: a WLS or
+  sensor one makes its detector float64 (above); any other is stepped over, which changed no validated observable of
+  the released detectors (docs/explanation/known-limits.md, "Thin layers": the origin dependence and the stuck push's
+  residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
+- In the NEXT toy's `wls` case the Geant4 reference is late by about 0.05 to 0.08 ns (PMT mean +0.055 ns, median
+  +0.084 ns): g4ref's post-reflection speed rule gives some photons that end in the gas TPB's speed after a glisur
+  refract-then-reflect at the coating. lumen agrees with the corrected reference within errors. The fix comes in
+  0.2.3, with the references regenerated.
 
 ### Faster
 
@@ -260,8 +472,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   nodes where it may lower the bound the leaf bounds already gave, the same grid bit for bit. The navigator's
   ownership proved one pose at a time and swept every mother's daughters twice: the poses of every pair of solids
   are proved together and the sweep runs once, the same ownership bit for bit. A cold first call (empty caches, 2^20
-  photons) on an A100 takes 79 s on SK (was 222 s), 69 s on IWCD (265 s), 102 s on HK (341 s) and 140 s on
-  NEXT-100 (170 s); on an RTX 2080 Ti 128 s on SK (was 511 s). The clearance grid is cached by content as before, so
+  photons) on an A100 takes 79 s on SK (was 222 s), 69 s on IWCD (265 s) and 102 s on HK (341 s); on an RTX 2080
+  Ti 128 s on SK (was 511 s). The clearance grid is cached by content as before, so
   a warm cache was already fast. `tools/ci/gpu.sh` sets JAX's persistent compilation cache unless set.
 - **Loading a detector of many placements**: a block of cells, a placement in each and a border per cell (a SuperFGD:
   each cube's core inside its drilled coating, fibers through the cubes), loaded in a time quadratic in its cells.
@@ -272,40 +484,35 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   solid. Loading is linear in the placements, and builds the same detector files, parts and navigator arrays. The
   full SuperFGD (192 x 56 x 192 cubes and their 58k fibers, 4.5 million volumes) converts in 18 min, loads in 6 min
   and builds its navigator in 4 min, in 21 GB of memory; a 24 x 16 x 24 block loads in 5 s (was 230 s).
-- **Holed solids in the ownership**: a large union with holes was placed as its pieces each minus every hole (the 61
-  pieces of NEXT-100's energy-plane copper plate, 181 leaves each), and a containment proof evaluated every hole of a
-  holed solid (NEXT-100's 60 PMTs against the plate's 180-leaf disc). A piece now keeps only the holes whose box meets
-  its own, and a proof only those meeting the other solid's box at that pose: the same solids and the same ownership.
-  NEXT-100 converts in 73 s and builds its float64 navigator in 66 s (were 18 min each).
+- **Holed solids in the ownership**: a large union with holes was placed as its pieces each minus every hole (the
+  pieces of NEXT-100's energy-plane copper plate), and a containment proof evaluated every hole of a holed solid
+  (NEXT-100's PMTs against the plate's disc). A piece now keeps only the holes whose box meets its own, and a proof
+  only those meeting the other solid's box at that pose: the same solids and the same ownership.
 - **Re-emission spectra**: a wavelength shift rebuilt its spectrum's sampler and densities from the spectrum table at
-  every re-emission, inside the photon loop (NEXT-100's TPB: 17 passes over its 119 knot intervals, held in each
-  thread's local memory). They are made once per run, outside the loop, with the step's other operands
+  every re-emission, inside the photon loop (NEXT-100's TPB: passes over its knot intervals, held in each thread's
+  local memory). They are made once per run, outside the loop, with the step's other operands
   (`Operands.emission`), and a re-emission looks them up: the same draws and weights to float32 rounding (a
-  normalisation's sum is rounded in another order). NEXT-100's S1 takes 12.7 us per photon on an A100 (was 13.5) and
-  its loop 0.7 kB of local memory per thread (was 4.7 kB). `lumen.media.spectra.density` still reads the two knots of
+  normalisation's sum is rounded in another order). `lumen.media.spectra.density` still reads the two knots of
   one energy's interval, so a source's wavelength draw inside the loop keeps no table of its own.
 - **The navigator's BVH walk**: a node's two children were each tested when the walk reached them, the farther pushed
-  whether or not the ray met its box: 42 % of the node visits of a NEXT-100 query in its gas volume (1340 daughters)
-  were boxes the ray missed, each reading three boxes. The children are now tested at their parent and only those the
+  whether or not the ray met its box: many of the node visits of a query in a volume of many daughters were boxes
+  the ray missed, each reading three boxes. The children are now tested at their parent and only those the
   ray meets within the best event so far go on, the stack keeping each entry's distance to drop it once a nearer
   event is found: the same candidates in the same order, the same outputs bit for bit (every query of the traced
-  states of NEXT-100, SK, WCTE and a tank). Per query on an A100: NEXT-100's gas volume 90 -> 79 ns (float32), SK
-  123 -> 113 ns, the tank 4.3 -> 3.4 ns.
+  states of NEXT-100, SK, WCTE and a tank). Per query on an A100: SK 123 -> 113 ns, the tank 4.3 -> 3.4 ns.
 - **The photon loop on tallymap v0.9.0**: its kernel's lanes in a warp take their steps together, and lumen no longer
   caps the kernel's registers (tallymap ignores the cap now). The same outputs bit for bit (the seven released detectors
   and NEXT-100, both loops). Per run on an A100, 2^20 photons: MicroBooNE 1.50x faster, ANNIE 1.39x, SBND 1.30x, SK
-  1.23x, WCTE 1.23x, IWCD 1.20x, HK 1.20x; NEXT-100 2.5 % slower.
+  1.23x, WCTE 1.23x, IWCD 1.20x, HK 1.20x.
 - **Relocation after a crossing**: going down into the daughter it had just found holding the ray, the walk tested
   that daughter's solid again, and going up out of a volume it searched that volume's daughters first. Neither is
-  done now: the same volumes, the same outputs bit for bit. Per query on an A100: NEXT-100 70 ns (was 82, float64)
-  and 33 ns (was 40, float32), SK 104 ns (was 112), WCTE 96 ns (was 105); NEXT-100's S1 takes 10.5 us per photon
-  (was 11.6).
+  done now: the same volumes, the same outputs bit for bit. Per query on an A100: SK 104 ns (was 112), WCTE 96 ns
+  (was 105).
 - **A solid's leaves along a ray**: the scan for a solid's next membership change computed every leaf's intervals
   along the ray again at each endpoint it passed, twice (for the next endpoint, then for the membership past it). It
   now computes those of its first 8 leaves once per scan and reads them where the window meets the leaf's box (a torus
   leaf, whose intervals depend on the window, is still solved per window): the same intervals, the same outputs bit
-  for bit. Per query on an A100: NEXT-100 61 ns (was 70, float64) and 30 ns (was 33, float32), SK 75 ns (was 104),
-  WCTE 62 ns (was 96); NEXT-100's S1 takes 9.6 us per photon (was 10.5).
+  for bit. Per query on an A100: SK 75 ns (was 104), WCTE 62 ns (was 96).
 - **A run's health sums**: each photon added its fates to the health's exact sums as it ended, while the other photons
   of its warp, mid-path, waited for those adds. The loop now returns each photon's fates and a launch of their own
   adds them: the same exact sums. Per photon on an A100: SK -16 %, WCTE -2 %.
@@ -320,14 +527,16 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
 - **The gradient check runs blocks of seeds per launch**: each seed ran its own `simulate`, so every seed paid the
   photon loop's tail and the call's host overhead. A seed is now a block of photons with its own keys, and as many
   blocks as fit one launch (`api.CHUNK` photons) run in one `simulate`: a central family's 288 calls become 14 (16
-  seeds). Per family: SK 117 -> 82 s on an RTX 2080 Ti and 83 -> 38 s on an A100, IWCD 152 -> 98 s (2080 Ti),
-  float64 NEXT-100 296 -> 128 s (A100) and 745 -> 515 s (2080 Ti). The statistics are those of independent seeds as
-  before, but the random streams change, so a family's recorded values move within their noise: the verdicts are the
-  same over the 43 families compared (SK, IWCD, NEXT-100).
+  seeds). Per family: SK 117 -> 82 s on an RTX 2080 Ti and 83 -> 38 s on an A100, IWCD 152 -> 98 s (2080 Ti). The
+  statistics are those of independent seeds as before, but the random streams change, so a family's recorded values
+  move within their noise: the verdicts are the same over the families compared (SK, IWCD, NEXT-100).
 
 ### Pinned
 
-- tallymap v0.9.0 (was v0.8.2).
+- tallymap v0.9.2 (0.2.1 pinned v0.8.1). 0.9.1's `tm.max_cells(batch=)` states the records' memory under
+  `jax.vmap` (the one memory plan, above), so lumen needs it; 0.9.2 no longer overstates a Records launch's fixed
+  memory on the CPU (xla backend: lumen's deposit record 876 MB stated, now 18 MB), which refused a run on a machine
+  with 1 to 2 GB free.
 
 ## 0.2.1 (2026-11-23)
 

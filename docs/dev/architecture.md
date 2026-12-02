@@ -21,7 +21,7 @@ It does three jobs:
 
 Built:
 - one Geant4-style navigator, with Geant4's overlap, facet and stuck rules;
-- one detector structure (`lumen.format`, schema `lumen-detector/6`) with GDML import and export (frozen as built),
+- one detector structure (`lumen.format`, schema `lumen-detector/7`) with GDML import and export (frozen as built),
   YAML in both directions; the tests build their toys (`toy_sphere`, `toy_cube`, `toy_tank`) with a builder of their
   own (`tests/unit/builder.py`);
 - Geant4's surface rule (border, then skin, then material default) over the Geant4 surface types (Surfaces);
@@ -121,8 +121,8 @@ src/lumen/
 The detectors' recipes live in their packages (lumen-wc, lumen-tpc).
 
 Line budgets count code lines only (no blanks, comments or docstrings). Outside `src/`: `tests/` (unit, physics,
-toys), `refs/` (reference production, never packaged), `docs/`, `tools/` (hooks, the readout transcription, the
-Geant4 runner `tools/g4ref`). The
+toys), `refs/` (reference production, never packaged), `docs/`, `tools/` (hooks, the readout transcription, g4ref's
+stand-alone build `tools/g4ref`, the image definitions `tools/images`). The
 repository map and where new code goes: `README.md` in this directory. Detector files,
 caches and reference outputs are not in the repo.
 
@@ -173,10 +173,10 @@ def hits_nll(eh, data); def waveform_nll(w, data)
 - Photons run in chunks with `first_id` offsets, photon i under `fold_in(key(seed), i)`, so every photon is the same
   whatever the chunk size. Within a launch the GPU's exact sums are order-independent; the chunks' results are added
   in float32 (`api._ADD`), so a run of several chunks differs from one launch by that rounding (up to about 3e-7 of a
-  cell). The chunk is a memory lever: by default at most 2^20 (`api.CHUNK`), halved until the rows fit half the
-  memory the readout's cells leave; a launch whose count pass reports more records than fit beside the readout's
-  smallest block (`api._record_room`) is refused before its fill (`run.records_limit`, through tallymap's count hook)
-  and, with the default chunk, run again at the size that fits; a given chunk is refused (MemoryError).
+  cell). The chunk is a memory lever: by default at most 2^20 (`api.CHUNK`), halved until the rows fit their
+  share of the memory beside the readout's cells (`lumen._memory`); a launch whose count is past the slots that fit
+  beside the readout's smallest block (`api._record_room`) is poisoned and, with the default chunk, run again at the
+  size that fits; a given chunk is refused (MemoryError).
 - **Errors from per-photon moments.** Beside each charge cell and each sensor's arrival the readout builds sum_i
   x_i^2, x_i photon i's adds to the cell summed over its records before the square (`Readout.moments`; in
   `run.rebuild` the record that first adds to a (photon, cell) sums the photon's later adds from its neighbouring
@@ -191,16 +191,17 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   read (`run.record_fields`). No histogram, grid or axis lives in the loop; its sums are the health. Every binned
   output (charge, time, overflow, arrivals, a records diagnostic) is built from the records by `run.rebuild`, one
   tallymap item per record into exact sums, per block of sensors (`readout.fill.plan`); each add is formed as the
-  loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Before launch
-  (`api._memory`) the device's memory (`run.memory_limit`) pays the rows in flight and the readout's float32 cells
-  (and a derivative's tangents) first. The records' slots are the launch's own count, from tallymap's count pass,
-  rounded up to a power of two (`run.capacity` None; the same on a GPU and on the host), so their memory follows the
-  light and the fill compiles once per power of two. Under an outer jax.jit or jax.vmap the count cannot reach the
-  host before the shapes are fixed, so the caller gives the number there (`simulate(records=)`, bounded by
-  `health.records` of the run with values; its power of two), and a traced launch without it is refused
-  (`run.RecordsUnknown`), never launched at a guess. A launch past given slots is poisoned and counted in
-  `health.records_dropped`. The readout's exact cells (tallymap's bytes of them, `tm.call_memory` / `tm.max_cells`) take what is left, and no more
-  than the device's free memory after the launch, in as many blocks of sensors as they need (`api._block_budget`).
+  loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Memory has one plan
+  (`lumen._memory`): every launch takes at most half of the device's free bytes beside the arrays the run keeps (the
+  readout's float32 cells, a launch's records), each part sized from the bytes it states (tallymap's for its launches:
+  `tm.max_cells` of a Records output, `tm.call_memory` of the readout's exact cells). Before launch (`api._free`) the
+  free bytes pay the readout's float32 cells (and a derivative's tangents) until they are made. A launch with values
+  starts at one slot per row, then at the counts' power of two (`run.capacity`), so the records' memory follows the
+  light; a launch past its slots is poisoned and run again at the count's power of two. Under an outer jax.jit or
+  jax.vmap the count cannot reach the host before the shapes are fixed: the slots are the most the launch's share
+  holds (or `simulate(records=)`'s power of two), and a launch past them is refused when it runs (`run.guard`). The
+  readout's exact cells take their share of what the launch's records leave, in as many blocks of sensors as they
+  need (`api._block_budget`, `readout.fill.plan`).
 - `max_vertices` (2^22) is a guard against a photon that cannot end, not a physics cut; it exists only on `run`, and
   a photon it stops is reported (`truncated`), never dropped.
 
@@ -222,7 +223,7 @@ None is the geometry's reach (`Model.reach`: the diagonal of the box holding eve
 
 ## The detector file
 
-### Layout and schema `lumen-detector/6`
+### Layout and schema `lumen-detector/7`
 
 Canonical JSON (sorted keys, one-space indent, shortest round-trip floats, one record per line) and one `.npy` per
 array, its sha256 in the manifest. The full world is kept; the detector volume is cut out at load. The files, the
@@ -377,11 +378,12 @@ with T a calibration key.
   (`BAND_FLOOR`, 1e-9 m) at every knot is bound opaque: Geant4 refracts the photon in and absorbs it within a length
   the navigator cannot resolve, and the navigator does not track inside a mesh. Elsewhere such a medium is tracked as
   Geant4 tracks it (decision 8).
-- **Thin WLS boxes are refused.** A box of a WLS material whose smallest dimension is below the band where it is placed
-  (`BAND_ULPS` float32 ulps of its largest coordinate plus `BAND_FLOOR`, `rules.navigation.band`; 0.5 um at 0.5 m, the
-  length below which two crossings are one) is refused at conversion; lumen lowers no film onto a surface. A recipe
-  makes such a film a volume the navigator resolves (SBND's TPB: lumen-tpc splits the CPA foil into a 25.4 um TPB
-  half, bulk WLS, and a vm2000 half keeping its skin; decision 9).
+- **A thin WLS or sensor volume makes the detector float64.** A WLS or sensor volume, any solid, whose wall (a float64
+  chord census of its solid, `geometry/walls.py`) is below float32's contact tolerance where it is placed (`K_ON`
+  bands at its largest coordinate) writes the detector file in float64 (`build/import_rules.thin_layers`; decision 29).
+  lumen lowers no film onto a surface: a recipe may still make a film a volume float32 resolves (SBND's TPB: lumen-tpc
+  splits the CPA foil into a 25.4 um TPB half, bulk WLS, and a vm2000 half keeping its skin; decision 9), which keeps
+  that detector float32.
 
 ## Photon state, step and estimator
 
@@ -639,10 +641,11 @@ branches in Python on a parameter value, never closes over a parameter array and
 | reference | charge, geometry, overlaps, export | ~1 min per detector |
 | gradients | the gradient check; the per-deposit replay against float64 at fixed random numbers | as measured |
 
-References are reduced products with sha256, read-only in the reference store under `LUMEN_DATA`, listed in
-`lumen/compare/references.json` (a detector package passes its own); the Geant4 runner and the reduction live
-in `tools/g4ref/`. Check outputs never overwrite reference
-products. The report is generated from the JSON records every `python -m lumen.compare` run writes.
+References are built by whoever runs the checks, from the recipes of `lumen/compare/references.json` (a detector
+package passes its own): `python -m lumen.compare reference build` in the lumen-sim image (`lumen/compare/recipes.py`:
+the key, the chunks, the reduction; g4ref's source is `lumen/compare/g4ref.cc`), read-only in the store under
+`LUMEN_DATA` once complete. A few fixed products (release assets, sha256-checked) remain where no recipe can run
+(ANNIE's WCSim on Geant4 10.1.3, the MC gate's records). Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
 
 ## Engineering
 

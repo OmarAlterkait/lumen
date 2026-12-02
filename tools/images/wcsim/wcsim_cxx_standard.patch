@@ -1,0 +1,14 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 838847c..ab5966b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -126,7 +126,8 @@ endif()
+ #########
+ 
+ if (CMAKE_COMPILER_IS_GNUCC AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER 4.7)
+-    set(CMAKE_CXX_FLAGS " ${CMAKE_CXX_FLAGS} -std=c++11 -Wno-overloaded-virtual")
++    # lumen-sim: the standard is CMAKE_CXX_STANDARD, set above from ROOT's (ROOT 6.26 needs C++14 or later)
++    set(CMAKE_CXX_FLAGS " ${CMAKE_CXX_FLAGS} -Wno-overloaded-virtual")
+ else()
+     set(CMAKE_CXX_FLAGS " ${CMAKE_CXX_FLAGS} -std=c++0x")
+ endif()

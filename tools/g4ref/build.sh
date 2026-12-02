@@ -9,6 +9,6 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=${1:-g4ref}
 # shellcheck disable=SC2046
-g++ -O2 -std=c++17 $(geant4-config --cflags | sed 's/-std=c++11//') -Wno-shadow -o "$OUT" "$HERE/g4ref.cc" \
+g++ -O2 -std=c++17 $(geant4-config --cflags | sed 's/-std=c++11//') -Wno-shadow -o "$OUT" "$HERE/../../src/lumen/compare/g4ref.cc" \
   $(geant4-config --libs) -lxerces-c
 "$OUT" --help | head -3

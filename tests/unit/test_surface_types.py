@@ -386,3 +386,31 @@ def test_the_types_with_constants_fixed_give_the_probabilities_they_replace():
             got = np.asarray(ev.probs)
             assert np.array_equal(got, want[:DETECT])
             assert np.array_equal(np.asarray(ev.detect), want[DETECT]), (kind.name, p0, got, want)
+
+
+def test_total_reflection_leaves_no_refraction_share():
+    """Past the critical angle the dielectric's F is 1 exactly, polarised or not, and the GLISUR facet's R is 1: a
+    refraction draw there (its direction is the mirror) would put the photon on the far side heading back. |r|^2 in
+    complex64 rounds to 1 - 3e-7 at some of these angles."""
+    from lumen.surfaces import facets, outcomes
+
+    n1, n2 = 1.5, 1.0
+    c_crit = math.sqrt(1.0 - (n2 / n1) ** 2)
+    cs = jnp.asarray(np.linspace(0.0, c_crit, 200_001)[:-1], F32)  # every angle past the critical one
+    cs = cs[outcomes.total_reflection(cs, F32(n1) / F32(n2))]
+    assert len(cs) > 199_000
+
+    def shares(c, pol):
+        s = jnp.sqrt(1.0 - c * c)
+        ctx = dict(lam=F32(400.0), wi=jnp.stack([s, F32(0.0), -c]), n=NZ, n1=F32(n1), n2=F32(n2))
+        if pol:
+            ctx.update(er=jnp.asarray([0.6, 0.8, 0.0], F32) * jnp.stack([c, F32(1.0), s]),
+                       ei=jnp.zeros(3, F32))  # fmt: skip
+        return full(types.DIELECTRIC, {}, ctx)[REFRACT]
+
+    for pol in (False, True):
+        assert float(jnp.max(jax.vmap(lambda c, p=pol: shares(c, p))(cs))) == 0.0
+    w0 = jax.vmap(lambda c: jnp.stack([jnp.sqrt(1.0 - c * c), F32(0.0), -c]))(cs)
+    er = jnp.broadcast_to(jnp.asarray([0.0, 1.0, 0.0], F32), w0.shape)
+    R = jax.vmap(lambda w, e: facets._interface(w, NZ, F32(n1), F32(n2), e, jnp.zeros(3, F32))[0])(w0, er)
+    assert float(jnp.min(R)) == 1.0
