@@ -137,8 +137,9 @@ def table(p: schema.Property, out: str):
 
 
 def index(p: schema.Property):
-    """Return a complex index's real part: its (law, parameters) for a table, its value for a constant."""
-    return table(p, "index") if is_table(p) else float(p.value)
+    """Return a complex index's real part (> 0, a metal's below 1): its (law, parameters) for a table, its value for
+    a constant."""  # noqa: D205, D209
+    return table(p, "real_index") if is_table(p) else float(p.value)
 
 
 def extinction(p: schema.Property):

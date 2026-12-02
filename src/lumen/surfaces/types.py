@@ -265,9 +265,10 @@ def _real(get, ctx, f):
 
 
 def _complex(get, ctx, f):
-    """Return a complex index (nr, nk) seen from a dielectric (Geant4's dielectric_metal with RINDEX and KINDEX: a
-    photocathode): its reflectance is the cut R, the reflection specular; the absorbed rest detected with eff. The
-    angular dependence of detection is the Fresnel transmission; a separate angular efficiency would count it twice."""  # noqa: D205, D209
+    """Return a complex index (nr, nk) seen from a dielectric (Geant4's dielectric_metal with REALRINDEX and
+    IMAGINARYRINDEX: a photocathode): its reflectance is the cut R, the reflection specular; the absorbed rest detected
+    with eff. The angular dependence of detection is the Fresnel transmission; a separate angular efficiency would
+    count it twice."""  # noqa: D205, D209
     amps = fresnel.amplitudes(cos_incidence(ctx), ctx["n1"], get("nr") + 1j * get("nk"))
     if is_polarised(ctx):
         fs_, fp_ = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"])
@@ -328,7 +329,7 @@ class Interaction:
         return f"Interaction({self.name})"
 
 
-_FRAC, _IDX = Param("", FRACTION), Param("", domains.INDEX)
+_FRAC, _IDX = Param("", FRACTION), Param("", domains.REAL_INDEX)
 _CUTS = {"R": _FRAC, "T": _FRAC, "eff": _FRAC}
 _ZERO = dict.fromkeys(("R", "T", "eff"), "zero")  # the cuts: each can zero an outcome's probability
 # Geant4's surface models (G4OpBoundaryProcess): no interface (dielectric_metal and frontpainted reflections), the two

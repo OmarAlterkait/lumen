@@ -55,7 +55,7 @@ class Param:
 
     def __post_init__(self):
         """Check the declaration; store the range, shape and default as hashable tuples of floats."""
-        lo, hi = (float(x) for x in self.range)
+        lo, hi = (x if isinstance(x, domains.Above) else float(x) for x in self.range)  # (an open end kept)
         if not lo <= hi:
             raise ValueError(f"Param: range {self.range} is not (lo, hi) with lo <= hi")
         object.__setattr__(self, "range", (lo, hi))

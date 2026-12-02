@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 import jax.numpy as jnp
 import numpy as np
 
+from lumen._core import domains
 from lumen.media import phase, spectra
 from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.rules.keys import PARAMS, SURFACE_KEYS
@@ -90,9 +91,11 @@ def gaps(part: Part) -> list[Gap]:
 
 # ------------------------------------------------------------------------------------------------- the ranges
 def grid(lo, hi, inner=(0.3,)):
-    """Return a grid over [lo, hi]: both edges (a finite stand-in for an infinite one) and interior points."""
+    """Return a grid over [lo, hi]: both edges (a finite stand-in for an infinite one) and interior points. An open
+    edge (``domains.Above``: a complex index's real part, n > 0) is no value of the range and is left out."""
     hi_ = 1e3 if math.isinf(hi) else hi
-    return tuple(sorted({float(lo), float(hi_), *(lo + f * (hi_ - lo) for f in inner)}))
+    edges = () if isinstance(lo, domains.Above) else (float(lo),)
+    return tuple(sorted({*edges, float(hi_), *(lo + f * (hi_ - lo) for f in inner)}))
 
 
 def column_range(name):
@@ -123,6 +126,8 @@ def surface_part(stype) -> Part:
     probability 0 are proposed)."""
     grids = {k: grid(*column_range(k)) for k in stype.params}
     base = {k: float(np.clip(0.3, *column_range(k))) for k in stype.params}
+    if "nr" in base:  # a complex index's real part index-matched to the contexts' n1 = 1: there nk alone reflects
+        base["nr"] = 1.0
     cont = [o for o in range(len(NAMES)) if CONT[o]]
     sup = np.zeros(len(NAMES), bool)
     sup[list(stype.outcomes)] = True
