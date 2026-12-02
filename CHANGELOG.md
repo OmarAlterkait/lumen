@@ -17,6 +17,11 @@ now, and what to do.
   SBND and MicroBooNE ones too, at their old energy), except the NEXT toy's `wls` reference. Its Geant4 PMT mean time
   goes from 9.996 to 9.939 ns (SiPMs 9.428 to 9.331 ns), counts within errors, and lumen against it is at z -0.36,
   -0.77, -1.33 (seeds 11, 101, 202; was -2.8 to -3.8). This was 0.2.2's known limit.
+- **lumen-sim's WCSim: the same speed rule.** `tools/images/wcsim/wcsim_photon_velocity.patch` ports g4ref's speed
+  reset into WCSim, and carried the old rule: on g4ref's glisur toy, 162 of 12,331 hits crossed the gas at the coat's
+  speed. It now carries the new one (0 of them). The patch's sha256 is part of lumen-sim's tool chain
+  (`/opt/lumen-sim/toolchain.json`), so the image built from it has a new tool-chain hash and the six `wcsim-*`
+  references have new keys: rebuilt with the patched WCSim, every one has the same hits as before, bit for bit.
 - **lumen-tpc: SBND's and MicroBooNE's sources at 9.686 eV.** `sbnd.cfg` and `microboone.cfg` ran 128 nm at 9.69 eV,
   0.0037 eV past LArSoft's table knot (9.68626 eV); every config now runs h c / 128 nm, 9.686 eV. Their four g4ref
   references (`sbnd-` and `microboone-g4ref-original`/`-export`) have new keys: counts within errors (-0.10 % to
