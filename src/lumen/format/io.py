@@ -234,7 +234,7 @@ class _Writer:
         """Return a table's rows; its vector fields written as one array each."""
         hints = field_types(t)
         for f in (f for f, h in hints.items() if _is_vector(h)):
-            self.array((name, f), np.array([getattr(r, f) for r in rows], np.float64).reshape(len(rows), -1))
+            self.array((name, f), np.array([getattr(r, f) for r in rows], np.float64))  # (n, its length); none: (0,)
         return [[self.encode(h, getattr(r, f), (name, i, f)) for f, h in hints.items() if not _is_vector(h)]
                 for i, r in enumerate(rows)]  # fmt: skip
 
