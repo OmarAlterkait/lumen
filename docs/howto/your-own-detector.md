@@ -301,10 +301,12 @@ build it where Geant4 10.7.4 with GDML is installed (`geant4-config` on the PATH
 tools/g4ref/build.sh /path/to/g4ref
 ```
 
-By default g4ref corrects two points where Geant4 10.7's own processes are wrong. It computes the mean number of
-Cherenkov photons per step exactly (`--cerenkov-count exact`); stock 10.7 assumes RINDEX rises with energy, which
-argon's does not. It also splits a step's scintillation photons between the fast and slow components binomially
-(`--scint-split binomial`). lumen does both the same way. `--geant4-stock` gives Geant4 10.7's own behaviour.
+By default g4ref corrects where Geant4 10.7's own processes and bookkeeping are wrong. For example, it computes the
+mean number of Cherenkov photons per step exactly (`--cerenkov-count exact`), where stock 10.7 assumes RINDEX rises
+with energy, which argon's does not. It also resets a photon's speed to its medium's after a boundary step, and
+lumen does the same. The full list, and the flags that restore Geant4's own behaviour, is in
+[the references how-to](references.md#what-g4ref-changes-from-geant4-1074). `--geant4-stock` restores Geant4's
+counting, but the speed reset and the revive stay on.
 
 **Charge.** Run g4ref and lumen on the same source, and compare the photons each sensor counts. With
 `--wcsim-hits`, g4ref counts a photon absorbed on its way into a sensor volume, which is what lumen's `border_into`

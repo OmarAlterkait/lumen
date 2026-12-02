@@ -1,19 +1,23 @@
 diff --git a/src/WCSimPhotonVelocity.cc b/src/WCSimPhotonVelocity.cc
 new file mode 100644
-index 0000000..559c125
+index 00000000..48cb0f72
 --- /dev/null
 +++ b/src/WCSimPhotonVelocity.cc
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,72 @@
 +// lumen-sim: g4ref's correction of Geant4 10.7's optical-photon speed after a boundary step (lumen's
 +// src/lumen/compare/g4ref.cc, its stepping action's fixVelocity block), ported unchanged.
 +//
 +// Geant4 10.7: after a reflection off a volume whose material has no GROUPVEL (no RINDEX), the zero-length step taken
 +// inside it gives the photon speed c, and OpBoundary (StepTooSmall, then SameMaterial/reflections) keeps proposing that
 +// speed in the medium it returns to. Reset the speed to the GROUPVEL of the medium the photon is now in. (Same for a
-+// Fresnel reflection off a medium with a different GROUPVEL.) The medium the photon continues in is the pre-step one
-+// after a reflection, the post-step one otherwise. A reflection where Geant4 relocated the photon into a volume that
-+// holds the point inside it (an overlapping sibling, at the exit of the one it was in): no zero-length step takes it
-+// back, it continues in that volume, so in its medium.
++// Fresnel reflection off a medium with a different GROUPVEL.) The medium the photon continues in is the post-step one
++// after a refraction; after a reflection, the side of the post-step point its final direction leaves to. A reflection
++// where Geant4 relocated the photon into a volume that holds the point inside it (an overlapping sibling, at the exit
++// of the one it was in): no zero-length step takes it back, it continues in that volume, so in its medium. A point on
++// the post-step volume's own surface: against that surface's outward normal, into the post-step medium, else back in
++// the pre-step one. Usually the pre-step one; but a ground (glisur) dielectric_dielectric facet loop that refracted,
++// swapped the media and then reflected ends beyond the surface with a reflection status, and the photon continues in
++// the post-step medium.
 +//
 +// The statuses are Geant4 10.7's set (WCSimOpBoundaryProcess's copy of G4OpBoundaryProcessStatus); WCSim's three
 +// CoatedDielectric statuses after Dichroic, which Geant4 10.7 has not, leave the speed as it is. In its own file:
@@ -51,8 +55,13 @@ index 0000000..559c125
 +    else if ((st >= FresnelReflection && st <= BackScattering) ||
 +             (st >= PolishedLumirrorAirReflection && st < Dichroic)) {
 +      const G4VTouchable* th = post->GetTouchable();
-+      G4ThreeVector local = th->GetHistory()->GetTopTransform().TransformPoint(post->GetPosition());
-+      cont = th->GetSolid()->Inside(local) == kInside ? post->GetMaterial() : pre->GetMaterial();
++      const G4AffineTransform& top = th->GetHistory()->GetTopTransform();
++      G4ThreeVector local = top.TransformPoint(post->GetPosition());
++      EInside where = th->GetSolid()->Inside(local);
++      bool into = where == kInside ||
++                  (where == kSurface && post->GetMomentumDirection().dot(
++                       top.Inverse().TransformAxis(th->GetSolid()->SurfaceNormal(local))) < 0.0);
++      cont = into ? post->GetMaterial() : pre->GetMaterial();
 +    }
 +  }
 +  if (cont) {
@@ -68,7 +77,7 @@ index 0000000..559c125
 +  }
 +}
 diff --git a/src/WCSimSteppingAction.cc b/src/WCSimSteppingAction.cc
-index c70a705..f4e8286 100644
+index c70a7058..f4e8286c 100644
 --- a/src/WCSimSteppingAction.cc
 +++ b/src/WCSimSteppingAction.cc
 @@ -32,8 +32,11 @@ WCSimSteppingAction::WCSimSteppingAction(WCSimRunAction *myRun, WCSimDetectorCon

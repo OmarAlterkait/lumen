@@ -35,6 +35,25 @@ declares it uses (g4ref: Geant4 and the compiler; WCSim: those, ROOT and WCSim's
 them and the key changes; a new lumen whose export writes the same GDML keeps the key and finds the reference built,
 and a new WCSim patch leaves every g4ref key as it was.
 
+## What g4ref changes from Geant4 10.7.4
+
+g4ref (`src/lumen/compare/g4ref.cc`) runs Geant4 10.7.4's optical physics, with five changes on by default. Every
+recipe in the manifests runs with them; lumen follows the same physics.
+
+| default | what Geant4 10.7.4 does | what g4ref does | Geant4's own |
+|---|---|---|---|
+| `--cerenkov-count exact` | G4Cerenkov's mean photon number assumes RINDEX rises with energy (argon's does not) | the Frank-Tamm integral, exact on every segment of the RINDEX table | `--cerenkov-count stock` |
+| `--scint-split binomial` | a step's fast photons are `int(YIELDRATIO N)` | the fast share is drawn Binomial(N, YIELDRATIO) | `--scint-split stock` |
+| `--nrefl-count before_hit` | (bookkeeping only) the reflection that ends a photon's first step in the sensor is counted | a hit's reflection count stops before the step that enters the sensor | `--nrefl-count stock` |
+| the speed reset | after a reflection off a volume without RINDEX the photon keeps speed c, and after a boundary step OpBoundary may leave it the speed of a medium it is not in | after every boundary step the photon's speed is the GROUPVEL of the medium it continues in: the post-step one after a refraction or transmission; after a reflection the pre-step one, or the post-step one when the photon ends inside the post-step volume (a relocation into an overlapping sibling) or leaves its surface into it (a glisur ground facet loop that refracted, swapped the media and then reflected) | `--no-fix-velocity` |
+| the revive | a step of under 1 um out of a volume without RINDEX into one with it is killed as NoRINDEX: an intersection-precision artefact after a reflection off a curved metal surface (1.4 % of WCTE's photons) | the photon continues in the volume it re-enters | `--no-revive` |
+
+`--geant4-stock` sets the first three to stock; `--geant4-stock --no-fix-velocity --no-revive` is Geant4 10.7.4's own.
+The rest are opt-in and change nothing unless given: `--birks`, `--scint-yield`, `--iscalc` (LArSoft's
+ISCalcCorrelated: `--iscalc-prescale`, `--iscalc-qproton`, `--iscalc-temperature` and `--iscalc-recombination`
+must all be given), `--wcsim-hits` (WCSim's hit definition in place of entry into a sensor volume) and
+`--wls-profile`. `g4ref --help` lists every option.
+
 ## Chunks: batch systems and partial references
 
 A run is cut into chunks of 100 Geant4 events of 1000 photons; chunk k of N runs the events k, k + N, ... of every
@@ -63,10 +82,11 @@ extracts it (`lumen.compare.event.extract`). Its reference holds the table, `<ro
 
 ## How long
 
-Measured on AMD EPYC 7713 cores, 32 per reference: all 42 references (lumen's 18 overlap toys, lumen-wc's 16,
-lumen-tpc's 8) took 49.1 CPU-hours, each one 15 seconds to 16 minutes of wall time. The largest: WCSim's Hyper-K OD (7.5
-CPU-hours), Hyper-K ID (6.3) and Hyper-K (5.8), DUNE FD1 1x2x6 (4.4), ANNIE's export (4.0); most g4ref references
-take under 2 CPU-hours. A chunk takes 2 to 140 seconds. The whole store (references and their inputs) is 1.7 GB.
+Measured on AMD EPYC 7713 cores, 32 per reference, for 0.2.3: all 45 references (lumen's 18 overlap toys, lumen-wc's
+16, lumen-tpc's 11) took 110 CPU-hours. SBND's events reference alone is 51.5 CPU-hours (1.9 hours of wall time); every
+other reference takes 1 to 16 minutes of wall time. The next largest: WCSim's Hyper-K OD (7.7 CPU-hours), Hyper-K ID
+(6.9), DUNE FD1 1x2x6 (5.8), ICARUS (5.5), Hyper-K (5.3) and ANNIE's export (4.8); the 18 toys take 0.05 CPU-hours
+together. The whole store (references and their inputs) is 2.5 GB.
 
 ## Determinism
 

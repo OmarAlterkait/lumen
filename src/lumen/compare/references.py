@@ -66,7 +66,8 @@ def spec(check: str, name: str, extra=()) -> dict:
     return found[0]
 
 
-REFERENCE_ENGINE = "g4ref"  # the producer of the references lumen follows: stock Geant4 (10.7.4) on the same GDML
+REFERENCE_ENGINE = "g4ref"  # the producer of the references lumen follows: Geant4 10.7.4 on the same GDML, with
+# g4ref's corrections (docs/howto/references.md, "What g4ref changes from Geant4 10.7.4")
 
 
 def _entry(pid: str, extra=()) -> dict:
