@@ -48,7 +48,8 @@ How to fill it in for your detector:
   the one to simulate.
 - **The sensor volumes.** One sensor group selects logical volumes, by name (`lv="PMT"`) or by a regular
   expression on the name (`lv_pattern=r"^PMT"`). Each placement of a selected volume becomes one sensor, numbered in
-  placement order. The names are as your GDML writes them, including any `0x...` suffix an exporter added. Sensors of
+  placement order. The names are stored without Geant4's pointer suffix an exporter adds (`PMT0x5902` as `PMT`), unless
+  two names of a kind strip to the same text: give them as the conversion report lists them. Sensors of
   one volume that differ by type are split into groups by a column of the id map (`where={"type": "coated"}`, with
   the recipe's `sensor_columns` giving that column): such groups count by one rule and each has a sensor model.
 - **The precision.** A detector whose WLS or sensor volumes are thinner than float32 resolves where they sit (a TPB

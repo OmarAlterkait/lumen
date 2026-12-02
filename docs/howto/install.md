@@ -72,7 +72,8 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 
 ## Compile time and photon counts
 
-The first run of a detector compiles its photon loop, which takes a few minutes. Later runs reuse the cache, in new
+The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 79 s with an empty cache
+and 40 s with a full one, on an A100-40GB. Later runs reuse the cache, in new
 processes too when JAX's persistent cache is set (`JAX_COMPILATION_CACHE_DIR`, above). Converting a detector with
 tens of thousands of sensors takes minutes, once. How many photons you need depends on the light per sensor; see [choosing the photon count](../tutorial/first-hour.md) in the tutorial, and check
 `Light.arrivals_error`.

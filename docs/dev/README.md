@@ -48,10 +48,18 @@ Where new things go:
 
 ```bash
 git clone https://github.com/OmarAlterkait/lumen.git && cd lumen
+git clone https://github.com/OmarAlterkait/lumen-wc.git ../lumen-wc        # the families, for tools/ci/gpu.sh
+git clone https://github.com/OmarAlterkait/lumen-tpc.git ../lumen-tpc
 python -m venv /path/to/envs/lumen-dev && source /path/to/envs/lumen-dev/bin/activate
-pip install -e ".[cuda,dev]"
+pip install -e ".[cuda,dev,plot]" jupyter nbclient nbformat ipykernel   # lumen, and what the families' notebooks and tests need
+pip install --no-deps -e ../lumen-wc -e ../lumen-tpc                    # the families, on this lumen
 pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
 ```
+
+Install the families with `--no-deps`. Each depends on lumen at its release tag (`lumen @
+git+https://github.com/OmarAlterkait/lumen.git@vX.Y.Z`), its only dependency, and pip meets that pin by replacing your
+editable lumen with the tag's, or, in the same call as `-e .`, refuses the two lumens (`ResolutionImpossible`).
+`python -c "import lumen; print(lumen.__file__)"` shows which lumen you have: it must be your clone's `src/lumen`.
 
 Keep caches off a small HOME: set `LUMEN_CACHE` (see `docs/howto/install.md`) and `PRE_COMMIT_HOME`.
 

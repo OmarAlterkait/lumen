@@ -15,6 +15,14 @@ now, and what to do.
   11-line "Jax plugin configuration error ... cuInit" traceback before every run. `import lumen` now drops that one
   message (every other JAX message is kept; a run that expects a GPU still raises `DeviceError`).
 
+### Docs
+
+- Corrected where the guides disagreed with lumen: a YAML `RINDEX` (and the other spectrum keys) must be a table
+  (a constant converts, then `lumen.load` refuses it); GDML names are stored without Geant4's `0x...` suffix; a
+  source's `source/<field>` keys exist after `source.parameters(det.params())`; references.json holds recipes,
+  not sha256 (a reference's key and MANIFEST.json record its inputs); the tutorial's times as measured on an A100.
+  docs/dev/README.md installs the families with `--no-deps`, so pip keeps your editable lumen.
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
