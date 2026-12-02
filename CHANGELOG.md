@@ -46,6 +46,21 @@ now, and what to do.
 - **lumen-wc: WCSim's Hyper-K ID reference runs the tuning its GDML was exported with.** `hkid.mac` named the Hyper-K
   FD tuning (OD Tyvek 0.95 and 0.87) while `hk_id.gdml` holds the IWCD tuning's (0.90); it names the IWCD tuning now.
   `wcsim-hk-id` has a new key; rebuilt, its hits are the same bit for bit (no ID source's light reaches the OD).
+- **A mesh volume is tracked as Geant4 tracks it.** The mesh absorbed-at-entry rule (a mesh volume's material bound
+  opaque when it absorbs within the band) is deleted: it dropped the Fresnel share at the mesh's face, bound every
+  other volume of that material opaque too, and depended on the recipe's detector volume. ANNIE's converted file has a
+  new content digest (StainlessSteel's optics are `geant4`, were `lumen:opaque`); its light is the same bit for bit
+  (arrivals and three derivatives, 16 seeds). The other 13 shipped detectors' digests do not change.
+- **Geometry lowering.** Two cousin volumes sharing a face are crossed together in a detector without any border
+  surface (the rule was gated on one existing anywhere); a photon leaving a detector volume placed in an assembly
+  enters the assembly's mother (Geant4 does not place an assembly; that skin was dropped); a small face of a solid far
+  from the origin is no longer dropped as collapsed (it is judged against its own longest chord), and a solid left
+  with fewer than four planes is refused; a sibling-order cycle is broken inside the cycle only; a float64 detector's
+  placement check runs at float64 (an overlap between the two contact tolerances was taken for a contact). No shipped
+  detector's digest changes.
+- **`lumen.tools.plot.pulls`** reads each key's own column (a scalar key after a vector key read the vector's), and
+  **`check_source`** is Pearson's chi2 with weighted-draw variances and pooled sparse cells: a cell the source never
+  draws into made the old (Neyman) check pass.
 
 ### Changed
 
@@ -67,6 +82,23 @@ now, and what to do.
   changes no image content, `toolchain.json` or reference key. Layers are cached in the registry for every
   branch and tag (they were cached per branch, and lumen-sim never hit), and a release tag's run no longer waits for
   its commit's branch run. Building lumen-sim yourself now takes `--build-arg TOOLCHAIN=...` (docs/howto/images.md).
+- **GDML expressions know the names Geant4's evaluator defines** (10.7.4's or 11.2's, CLHEP's setStdMath and
+  setSystemOfUnits; a file valid in either reads the same). 114 names lumen refused are read (volt, tesla, barn, ohm,
+  lux, metre, micron, year, ...). 19 names that neither Geant4 defines are now refused, as Geant4 refuses them:
+  c_light, dL, foot, ft, h_Planck, halfpi, hbar_Planck, hbarc, in, inch, l, meV, perCent, perMillion, perThousand,
+  percent, pi2, twopi, universe_mean_density; write their values out. No shipped GDML uses one. Every name lumen read
+  before keeps its value bit for bit.
+- **A GDML unit is Geant4's units table's, of the element's category**: matched exactly (no stripped spaces), and a
+  length in degrees or a density in mm is refused, as Geant4's reader refuses it (inline transform positions and
+  rotations stay unchecked, as in Geant4).
+- **A complex index's real part (`REALRINDEX`, G4_COMPLEX `nr`) is any n > 0**: a metal's n < 1 (aluminium, silver,
+  gold) was refused although Geant4 reads it. Its range is `(Open(0), inf)` (`lumen._core.domains.Open`).
+- **A float64 detector file is loaded in float64 only.** `lumen.load(..., precision="float32")` on a float64 file (a layer
+  float32 cannot resolve) warned and then stepped over the layer; it is refused, and `PrecisionWarning` is removed.
+  A float64 navigator needs JAX's 64-bit mode (`jax.config.update("jax_enable_x64", True)`); without it the arrays
+  were truncated to float32 silently.
+- **The exporter writes a YAML detector whose placements GDML numbers differently** (it refused it): the file is
+  written in GDML's order and reads back to the same volumes. A world-only detector file saves and reads back.
 
 ### Refused
 
@@ -84,6 +116,17 @@ now, and what to do.
   reaching 0 was accepted and timed its photons NaN. `SCINTILLATIONTIMECONSTANTi`, `SCINTILLATIONYIELDi` and
   `SCINTILLATIONCOMPONENTi` are declared non-negative (times in ns), refused at load and at `Params.set`: a negative
   decay time loaded and emitted before the deposit. Geant4 accepts both; no shipped detector has either.
+- **A run of no photons or a fractional count.** `simulate(samples=0)` returned an empty result and a fractional
+  `samples`, `chunk` or `events` was truncated; each is now a positive whole number, and a source with no rows is
+  refused.
+- **A reference draw for a function source with parameters** (`emit(..., reference=)`): the function draws at its
+  parameters' live values, so the weights were wrong.
+- **A complex index on a dielectric_dielectric surface without REFLECTIVITY**: Geant4 takes the cut reflectance from
+  the complex index, lumen took the plain Fresnel. No shipped detector has one; give REFLECTIVITY.
+- **A detector volume where no material has RINDEX** (e.g. RINDEX as a coldim-1 constant), at convert: Geant4 kills
+  every optical photon there. The error names the RINDEX lines left out.
+- **A tallymap count report that disagrees with itself** raises (it was retried with a bigger buffer); a wrapped
+  count still asks for one.
 
 ### Faster
 
@@ -104,6 +147,8 @@ now, and what to do.
 - **No CUDA traceback on a machine without a GPU.** With `lumen[cuda]` installed there, JAX's CUDA plugin logged an
   11-line "Jax plugin configuration error ... cuInit" traceback before every run. `import lumen` now drops that one
   message (every other JAX message is kept; a run that expects a GPU still raises `DeviceError`).
+- **`Params.explain` says "traced" for every key of a Params made inside a JAX transformation**: on a jit cache hit
+  the Params of a step's output carried the first call's layers and could be refused as a calibration.
 
 ### Docs
 
