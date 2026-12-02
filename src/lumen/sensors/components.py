@@ -7,8 +7,8 @@ so a value never recompiles and always carries its derivative. Times are in ns, 
 Time spread (TTS), per photoelectron:
   ``gaussian(sigma)``; ``emg(sigma, tau, shift)``: a Gaussian convolved with an exponential tail, shifted;
   ``table(pdf)``: a measured histogram on fixed bins, uniform within each bin.
-  ``cdf(p, x)`` / ``sf(p, x)``: the distribution of the arrival-to-photoelectron delay. ``support(ranges)`` is the
-  static time range the kernel can reach for any value inside its declared ranges.
+  ``cdf(p, x)`` / ``sf(p, x)`` / ``pdf(p, x)``: the distribution of the arrival-to-photoelectron delay and its
+  density. ``support(ranges)`` is the static time range the kernel can reach for any value inside its declared ranges.
 Delay (``delay``): a fixed-position delay table (a wavelength shifter's emission time), probabilities as values, one
   per cell of its own axes (a delay that depends on features of the deposit: wavelength bands, re-emission count).
 Time walk (``time_walk``): a per-hit shift and extra Gaussian spread against the hit's charge, linear in fixed
@@ -33,6 +33,7 @@ import functools
 from dataclasses import dataclass
 from typing import ClassVar
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import log_ndtr, ndtr
@@ -84,6 +85,15 @@ def component_sf(x, tau_d, tau_r, sigma):
     return jnp.where(tau_d > 0.0, phic + (_tail(x, s, tau_d) - _tail(x, s, tau_r)) / den, phic)
 
 
+def component_pdf(x, tau_d, sigma):
+    """Return the density (1/ns) at x of a prompt (tau_d = 0) or exponential (decay tau_d) component convolved with a
+    Gaussian of width sigma: the derivative of ``component_cdf`` (rise 0), formed in log space."""  # noqa: D205, D209
+    s = jnp.maximum(sigma, 1e-6)
+    gauss = jnp.exp(-0.5 * (x / s) ** 2) / (s * jnp.sqrt(2.0 * jnp.pi))
+    tz = jnp.where(tau_d > 0.0, tau_d, 1.0)
+    return jnp.where(tau_d > 0.0, _tail(x, s, tz) / tz**2, gauss)
+
+
 def _interp_cdf(x, edges, pdf):
     """Return the CDF at x of a histogram (masses ``pdf`` on fixed ``edges``, uniform within bins), normalised."""
     c = jnp.concatenate([jnp.zeros(1, pdf.dtype), jnp.cumsum(pdf)])
@@ -110,6 +120,10 @@ class GaussianTTS(Form):
     def sf(self, p, x):
         """Return the delay survival function at x."""
         return component_sf(x, 0.0, 0.0, p["sigma"])
+
+    def pdf(self, p, x):
+        """Return the delay density (1/ns) at x."""
+        return component_pdf(x, 0.0, p["sigma"])
 
     def widened(self, p, extra):
         """Return the values with an extra Gaussian spread ``extra`` (ns) added in quadrature."""
@@ -153,6 +167,10 @@ class EMGTTS(GaussianTTS):
         """Return the delay survival function at x."""
         return component_sf(x - p["shift"], p["tau"], 0.0, p["sigma"])
 
+    def pdf(self, p, x):
+        """Return the delay density (1/ns) at x."""
+        return component_pdf(x - p["shift"], p["tau"], p["sigma"])
+
     def moments(self, p):
         """Return (mean, variance) in ns, ns^2."""
         return p["shift"] + p["tau"], p["sigma"] ** 2 + p["tau"] ** 2
@@ -188,6 +206,12 @@ class TableTTS(Form):
     def sf(self, p, x):
         """Return the delay survival function at x."""
         return 1.0 - self.cdf(p, x)
+
+    def pdf(self, p, x):
+        """Return the delay density (1/ns) at x: the bin's mass over its width, 0 outside the edges."""
+        e = jnp.asarray(self.edges, jnp.float32)
+        dens = jnp.concatenate([jnp.zeros(1), p["pdf"] / (jnp.sum(p["pdf"]) * (e[1:] - e[:-1])), jnp.zeros(1)])
+        return dens[jnp.searchsorted(e, x, side="right")]
 
     def widened(self, p, extra):
         """Return the values unchanged: a table's shape is not widened (the time walk's spread is not applied)."""
@@ -373,9 +397,15 @@ class GaussExpCharge(Form):
         return (1.0 - w) * ndtr((q - self._peak(p)) / p["sigma"]) + w * expo
 
     def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe)."""
-        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
-        return c[..., 1:] - c[..., :-1]
+        """Return the masses on charge bins of the given edges (pe), each formed on its own side of the peak (no
+        difference of CDFs near 1: a tail bin's mass is accurate to its own size)."""  # noqa: D205, D209
+        w, tau = p["fraction"], jnp.maximum(p["tau"], 1e-6)
+        z = (jnp.asarray(edges, jnp.float32) - self._peak(p)) / p["sigma"]
+        za, zb = z[..., :-1], z[..., 1:]
+        gauss = jnp.where(za >= 0.0, ndtr(-za) - ndtr(-zb), ndtr(zb) - ndtr(za))
+        a, b = (jnp.maximum(jnp.asarray(x, jnp.float32), 0.0) for x in (edges[:-1], edges[1:]))
+        expo = jnp.exp(-a / tau) * -jnp.expm1(-(b - a) / tau)
+        return (1.0 - w) * gauss + w * expo
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""
@@ -408,9 +438,13 @@ class TableCharge(Form):
         return _interp_cdf(q, self.edges, p["pdf"])
 
     def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe)."""
-        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
-        return c[..., 1:] - c[..., :-1]
+        """Return the masses on charge bins of the given edges (pe): each table bin's share of each charge bin, summed
+        (no difference of CDFs near 1: a tail bin's mass is accurate to its own size)."""  # noqa: D205, D209
+        e = jnp.asarray(self.edges, jnp.float32)
+        lo, width = e[:-1], e[1:] - e[:-1]
+        x = jnp.asarray(edges, jnp.float32)[:, None] - lo  # (charge edges, table bins)
+        part = jnp.where(width > 0.0, jnp.clip(x / jnp.where(width > 0.0, width, 1.0), 0.0, 1.0), x >= 0.0)
+        return jnp.matmul(part[1:] - part[:-1], p["pdf"] / jnp.sum(p["pdf"]), precision=jax.lax.Precision.HIGHEST)
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""

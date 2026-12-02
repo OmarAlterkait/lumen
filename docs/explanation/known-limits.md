@@ -238,6 +238,24 @@ up to about 1e-3, about 10 times the error the cubic split alone gives. Not meas
 **The limit.** Hit likelihoods, and fits on them, carry this error where a window goes unrecorded. Integrating r over
 each piece of the piecewise-linear node mass would remove it; that changes likelihood values and is not in 0.2.
 
+## The hit likelihood's charge above the grid's range
+
+**What.** `hits_nll`'s charge density f(q | m) sums the windows of n photoelectrons. Those up to the value set's
+`charge_max_pe` are the SPE convolved n times on the charge grid, exact on the grid (in float32, to its own size); a
+larger window is the Gaussian of its compound charge. Above the grid's top (85.7 pe for the water Cherenkov sets) only
+those Gaussian windows contribute.
+
+**Measured** (against a float64 direct sum of the same SPE, threshold and noise, m = 0 to 63): on the grid, every
+shipped hits set agrees to 0.1 nats but SK's at large m and small q (m = 60, q = 0.3 pe: -35.7 against -51.1; its SPE
+puts 12 % of a photoelectron's charge below 0.1 pe, a Gaussian window does not). Above the top, Hyper-K's and IWCD's
+sets agree within 6 % of log f, ANNIE's and SBND's X-ARAPUCA within 1.5 %; WCTE's and SK's SPEs reach 6.3 and 19.7
+pe, so their small windows reach past the top: a 100 pe hit at m = 0.5 gets -284 against -174 (WCTE) and -262
+against -59 (SK).
+
+**The limit.** A hit far above what its window expects, or far below, is penalised as the Gaussian windows give it.
+f stays smooth in m and its tail has no round-off floor and no clamp. Raising a set's `charge_max_pe` tabulates more
+windows (cost: two products of that many N x N matrices per readout).
+
 ## Overlapping or protruding placements: a point has one owner
 
 **What.** Geant4 takes sibling volumes as disjoint and daughters as inside their mothers; where a detector's geometry

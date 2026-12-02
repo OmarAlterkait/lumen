@@ -755,6 +755,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `readout: expected lumen.readout.Histograms (or a light of one modelled group), got <light>` | `TypeError` | `lumen.readout.detection` |
 | `readout: sensor group <group> has no sensor model: give the group a value set (SensorGroup.values)` | `ValueError` | `lumen.readout.detection` |
 | `readout: the light holds the histograms of the sensor groups <groups>: give light.group(name)` | `TypeError` | `lumen.readout.detection` |
+| `readout: the light of sensor group <group> holds <shape> events (simulate(..., events=E)): give one event's, light.event(e)` | `ValueError` | `lumen.readout.detection` |
 | `sensor group <group>: no time histogram (readout 'pe'); simulate with a timed readout` | `ValueError` | `lumen.readout.detection` |
 | `the readout of one sensor needs <row_bytes> GB, over the <budget> GB free for it: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes)` | `MemoryError` | `lumen.readout.detection` |
 | `sample: the expected density of sensor(s) <tolist> of group <group> is negative beyond <NEGATIVE_SHARE> of its total (at most <max>): not a rounding of the time histogram's signed split` | `ValueError` | `lumen.readout.events` |
@@ -822,6 +823,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `value set <name>: <key>: <e>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: <t> has values of shape <shape> for its axes <name> of sizes <want>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: <what>.<k> names no axis (<feature>_<unit> knots or <feature>_edges_<unit> edges; features <BUILTIN>)` | `SensorValuesError` | `lumen.sensors.value_sets` |
+| `value set <name>: a waveform readout needs <k> > 0 (the variance where no light arrives), got <values>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: axis <name> is declared with two sets of knots or edges; an axis appears with one (tables sharing it multiply on its knots)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: delay form <get> is not one of ['table']` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: delay.edges_ns: at least two non-decreasing edges >= 0 (a zero-width bin is a point mass)` | `SensorValuesError` | `lumen.sensors.value_sets` |

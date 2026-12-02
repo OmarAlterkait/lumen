@@ -122,37 +122,58 @@ def test_emg_tts_closed_form():
     np.testing.assert_allclose(got, stats.exponnorm.cdf(x, 2.5 / 0.7, loc=-0.2, scale=0.7), atol=2e-6)
 
 
-def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
-    """Q of a window of 1 + Poisson(m) photoelectrons (it opens at one): mass 1, mean (1 + m) m1, variance
-    (m2 - m1^2) + m m2; a Gaussian SPE in closed form."""
-    m = toys.model(threshold=None)
-    p = toys.params(m)
-    v = values(rd.Histograms(charge=None, model=m, group="pmt"), p)
-    mu = jnp.asarray([0.0, 0.3, 2.0, 7.5])
-    qpdf = rd.hits.window_charge(m, v, mu)
+def _charge_model(**over):
+    """A toy with a Gaussian SPE (sigma 0.35 pe: windows of n pe are N(n, 0.35^2 n)), no threshold, no charge noise."""
+    fe = dict(toys.toy_set()["frontend"], charge_noise_pe=0.0)
+    m = toys.model(threshold=None, frontend=fe, charge=dict(form="gauss_exp", sigma_pe=0.35, fraction=0.0, tau_pe=0.5),
+                   **over)  # fmt: skip
+    v = values(rd.Histograms(charge=None, model=m, group="pmt"), toys.params(m))
+    return m, v
+
+
+def test_a_window_of_n_photoelectrons_is_the_spe_convolved_n_times():
+    """The tabulated windows of n = 1..J photoelectrons are the SPE's n-fold convolution (bin masses, closed form for a
+    Gaussian SPE), recorded when positive; their totals are the recording probabilities."""
+    m, v = _charge_model()
+    w = np.asarray(rd.hits.window_charges(m, v))
     q = rd.hits.charge_grid(m)[2]
-    m1, m2 = (float(x) for x in m.charge.moments(v["charge"]))
-    np.testing.assert_allclose(qpdf.sum(-1), 1.0, rtol=1e-5)
-    mean = (qpdf * q).sum(-1)
-    np.testing.assert_allclose(mean, (1 + mu) * m1, rtol=2e-4)
-    var = (m2 - m1 * m1) + mu * m2
-    np.testing.assert_allclose((qpdf * q**2).sum(-1), var + ((1 + mu) * m1) ** 2, rtol=2e-3)
-    g = toys.model(threshold=None, charge=dict(form="gauss_exp", sigma_pe=0.35, fraction=0.0, tau_pe=0.5))
-    vg = values(rd.Histograms(charge=None, model=g, group="pmt"), toys.params(g))
-    qg = rd.hits.window_charge(g, vg, mu)
-    n = np.arange(1, 60)
-    pois = stats.poisson.pmf(n[None, :] - 1, np.asarray(mu)[:, None])
-    dq = g.charge_step
-    want = (
-        pois[:, :, None]
-        * (
-            stats.norm.cdf(q + dq / 2, n[:, None], 0.35 * np.sqrt(n[:, None]))
-            - stats.norm.cdf(q - dq / 2, n[:, None], 0.35 * np.sqrt(n[:, None]))
-        )[None]
-    ).sum(1)
-    np.testing.assert_allclose(qg, want, atol=5e-6)
-    rec = np.asarray(rd.hits.recorded(m, v))  # no threshold, no noise: a window is recorded when its charge is > 0
+    n = np.arange(1, w.shape[0] + 1)[:, None]
+    dq = m.charge_step
+    s = 0.35 * np.sqrt(n)
+    want = (stats.norm.sf(q - dq / 2, n, s) - stats.norm.sf(q + dq / 2, n, s)) * (q > 0)
+    np.testing.assert_allclose(w, want, atol=1e-5)
+    n_neg = int(np.sum(q < 0))
+    spe = stats.norm.sf(q - dq / 2, 1, 0.35) - stats.norm.sf(q + dq / 2, 1, 0.35)
+    direct, c = [], spe  # the same bin masses convolved in float64 (binning widens a window by n dq^2 / 12)
+    for _ in range(w.shape[0]):
+        direct.append(c * (q > 0))
+        c = np.convolve(c, spe)[n_neg : n_neg + len(q)]
+    direct = np.array(direct)
+    tail = (q > n + 6 * s) & (direct > 1e-30)  # past 6 widths: each mass to its own size, no FFT round-off floor
+    np.testing.assert_allclose(w[tail], direct[tail], rtol=1e-3)
+    rec = w.sum(-1)
     np.testing.assert_allclose(float(rd.hits.record_probability(jnp.asarray(rec), 0.0)), rec[0], rtol=1e-6)
+
+
+def test_the_charge_density_is_the_window_sum_smooth_in_m_and_right_in_its_tail():
+    """log f(q | m) is log sum_n Pois(n - 1; m) N(q; n, 0.35^2 n) for a Gaussian SPE: in the bulk, in the tail (it was
+    the float32 FFT's round-off or a 1e-30 floor there, non-monotone in q) and past the grid; and continuous in m
+    (it stepped where it switched to a Gaussian, at 1 + m = half the grid's range)."""
+    m, v = _charge_model()
+    e = rd.expected_hits(toys.hist(m, n=50), toys.params(m))
+    q = np.array([0.5, 1.0, 3.0, 10.0, 20.0, 40.0, 80.0, 200.0])
+    n = np.arange(1, 3000)[:, None]
+    for mu in (0.5, 5.0, 40.0):
+        got = np.asarray(rd.hits._charge_logp(e, jnp.asarray(q, jnp.float32), jnp.full(len(q), mu, jnp.float32)))
+        lt = stats.poisson.logpmf(n - 1, mu) + stats.norm.logpdf(q, n, 0.35 * np.sqrt(n))
+        want = np.logaddexp.reduce(lt, 0)
+        np.testing.assert_allclose(got, want, atol=0.05, rtol=2e-3, err_msg=f"m = {mu}")
+    qf = jnp.linspace(3.0, 300.0, 600)
+    tail = np.asarray(rd.hits._charge_logp(e, qf, jnp.full(600, 0.5)))
+    assert np.isfinite(tail).all() and (np.diff(tail) < 0).all()
+    switch, near = 0.5 * m.charge_max - 1.0, jnp.asarray(q[q <= 40.0], jnp.float32)
+    lo, hi = (np.asarray(rd.hits._charge_logp(e, near, jnp.full(near.shape, switch + d))) for d in (-1e-3, 1e-3))
+    np.testing.assert_allclose(hi, lo, atol=0.02)
 
 
 def test_expected_waveform_delta_arrival():
@@ -403,3 +424,72 @@ def test_pe_of_a_light_is_every_sensor_s_and_the_public_names():
     np.testing.assert_allclose(np.asarray(rd.pe(light, p)), want, rtol=1e-6)
     assert "surfaces" not in lumen.__all__ and "Speed" not in lumen.__all__ and not hasattr(lumen, "Speed")
     assert {"Controls", "compare", "diagnostics", "sensors", "tools"} <= set(dir(lumen))
+
+
+@pytest.mark.parametrize("form", ["gaussian", "emg", "table"])
+def test_a_fitted_time_spread_recovers_the_true_one(form):
+    """hits_nll's time term is the spread's density: fitted to hits drawn from the true spread (one hit per sensor at
+    the spread's quantiles: the infinite-data limit), the width (a table's location) is the likelihood's minimum.
+
+    It was the mass of a 1 ns box about the hit, whose fit narrows the spread by the box: a 0.6 ns Gaussian or emg
+    width came back 0.525 (sqrt(0.6^2 - 1/12)), and this table's location 0.08 ns late.
+    """
+    t0, off, n = 20.0, 5.0, 400
+    u = (np.arange(n) + 0.5) / n
+    fe = dict(toys.toy_set()["frontend"], window_ns=0.0)  # one photoelectron per window: only the time term moves
+    if form == "table":
+        edges, pdf = [-0.4, -0.2, 0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.2], [0.05, 0.4, 0.25, 0.12, 0.08, 0.05, 0.03, 0.02]
+        tts, key, true, step = dict(form="table", edges_ns=edges, pdf=pdf), "t_offset", off, 0.02
+        lag = np.interp(u, np.r_[0.0, np.cumsum(pdf)] / sum(pdf), edges)
+    else:
+        tts = dict(form="gaussian", sigma_ns=0.6) if form == "gaussian" else dict(form="emg", sigma_ns=0.6, tau_ns=2.0,
+                                                                                  shift_ns=0.0)  # fmt: skip
+        key, true, step = "tts/sigma", 0.6, 0.025
+        lag = stats.norm.ppf(u, scale=0.6) if form == "gaussian" else stats.exponnorm.ppf(u, 2.0 / 0.6, scale=0.6)
+    m = toys.model(tts=tts, frontend=fe, time_walk=None)
+    ph = dict(sensor=np.arange(n), lam=np.full(n, 400.0), pos=np.repeat(toys.AXIS, n, 0), time=np.full(n, t0))
+    h = tg.from_photons(m, (0.0, 60.0), n, ph, group="pmt")
+    p = toys.params(m, n)
+    p["sensors/pmt/dark_rate"] = np.zeros(n, np.float32)  # a dark floor would pull the width in
+    data = rd.Hits.from_list(np.arange(n), t0 + off + lag, np.ones(n), n)
+
+    def nll(x):
+        q = dict(p)
+        q[f"sensors/pmt/{key}"] = np.full_like(p[f"sensors/pmt/{key}"], x)
+        return float(rd.hits_nll(rd.expected_hits(h, q), data))
+
+    at = nll(true)
+    assert at < nll(true - step) and at < nll(true + step)
+
+
+def test_every_readout_refuses_an_event_split_light_and_names_light_event():
+    """A light of simulate(..., events=E) holds a charge histogram per event: each readout refuses it with the remedy
+    (light.event(e)) instead of failing in an einsum; one event's light reads out."""
+    import types
+
+    m = toys.model()
+    h = toys.hist(m, n=200)
+    p = toys.params(m)
+    two = dataclasses.replace(h, charge=jnp.stack([h.charge, h.charge]))
+    light = types.SimpleNamespace(arrivals=np.zeros((2, 3), np.float32), groups={"pmt": two})
+    readouts = [lambda x: rd.pe(x, p), lambda x: rd.expected_hits(x, p), lambda x: rd.expected_waveform(x, p),
+                lambda x: rd.pe_density(x, p), lambda x: rd.sample(x, p, seed=0)]  # fmt: skip
+    for f in [*readouts, lambda x: rd.pe(light, p)]:
+        with pytest.raises(ValueError, match=r"light\.event\(e\)"):
+            f(two)
+    for f in readouts:
+        f(h)
+
+
+def test_the_waveform_variance_is_above_the_noise_where_no_light_arrives():
+    """The pulse folds of the density are non-negative (their FFT round-off is not): the variance is at least the
+    noise's, so waveform_nll is finite at a small noise; a waveform readout needs a noise > 0 (refused at load)."""
+    fe = dict(toys.toy_set()["frontend"], noise=1e-3)
+    m = toys.model(frontend=fe)
+    h = toys.hist(m, n=4000, t0=30.0, spread=2.0)
+    w = rd.expected_waveform(h, toys.params(m))
+    assert float(jnp.min(w.variance)) >= 0.999e-6
+    assert np.isfinite(float(rd.waveform_nll(w, w.mean)))
+    with pytest.raises(value_sets.SensorValuesError, match="frontend/noise > 0"):
+        toys.model(frontend=dict(fe, noise=0.0))
+    assert toys.model(readout="hits", frontend=dict(fe, noise=0.0)).readout == "hits"  # no waveform: no noise needed

@@ -37,7 +37,16 @@ FFT_ARRAYS = 8  # float32 arrays of an FFT's length one sensor's convolution hol
 
 
 def histograms(light) -> Histograms:
-    """Return the Histograms of a light: itself, or the one group's of a Light (``light.groups``)."""
+    """Return the Histograms of one event's light: itself, or the one group's of a Light (``light.groups``)."""
+    h = _group(light)
+    if h.charge is not None and h.charge.ndim != 1 + len(h.grid.axes):
+        raise ValueError(f"readout: the light of sensor group {h.group!r} holds {h.charge.shape[0]} events "
+                         "(simulate(..., events=E)): give one event's, light.event(e)")  # fmt: skip
+    return h
+
+
+def _group(light) -> Histograms:
+    """Return the Histograms of a light, with or without an event axis (``histograms``)."""
     groups = getattr(light, "groups", None)
     if groups and len(groups) > 1:
         raise TypeError(f"readout: the light holds the histograms of the sensor groups {list(groups)}: give "
@@ -95,6 +104,7 @@ def pe(light, params):
     n = jnp.shape(light.arrivals)[-1]
     out = jnp.zeros(n, jnp.float32)
     for h in (light.groups or {}).values():
+        h = histograms(h)
         ids = jnp.arange(n) if h.sensors is None else jnp.asarray(h.sensors, jnp.int32)
         out = out.at[ids].add(expected_pe(h, values(h, params)))
     return out
@@ -108,7 +118,7 @@ def pe_error(light):
     unbiased for i.i.d. photons); the error of the pe at other values is not kept: run at them, or compare seeds.
     """  # noqa: D205
     if isinstance(light, Histograms):
-        return histograms(light).pe_error
+        return _group(light).pe_error
     n = jnp.shape(light.arrivals)[-1]
     out = jnp.zeros(jnp.shape(light.arrivals), jnp.float32)
     for h in (light.groups or {}).values():

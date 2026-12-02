@@ -219,3 +219,31 @@ def test_an_unread_efficiency_under_a_sensor_model_is_recorded_not_warned(tmp_pa
     assert not [w for w in seen if "EFFICIENCY" in str(w.message)]
     notes = [s.note for k, s in det.parts.key_rows.items() if k[-1] == "eff" and s.column == "fixed"]
     assert notes and all("EFFICIENCY (0.5) is not read" in n for n in notes), notes
+
+
+def test_the_qe_check_reads_the_detection_off_axis_too(tmp_path):
+    """D <= A_n bounds the detection of every absorbed photon, not only at normal incidence: a CE rising off axis
+    (0.7 on axis, 1 at 30 deg) with a QE 1.3 times the tank's (0.325 at 380 nm) detects 0.325 at 30 deg above the
+    cathode's A_n 0.3, refused by the run's value check; it read the normal row only (0.23) and admitted it."""
+    import dataclasses
+    import json
+    import sys
+
+    from lumen.build import values
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+    import example_tank
+
+    d = json.loads((example_tank.DATA / "toy_pmt.json").read_text())
+    d["ce"] = dict(theta_deg=[0.0, 30.0, 60.0, 90.0], values=[0.7, 1.0, 1.0, 0.5])
+    (tmp_path / "ce.json").write_text(json.dumps(d))
+    text = example_tank.GDML.read_text().replace('values="1.5*eV 0.0 5.0*eV 0.0"', 'values="1.5*eV 0.7 5.0*eV 0.7"')
+    (tmp_path / "tank.gdml").write_text(text)
+    group = dataclasses.replace(example_tank.RECIPE.groups[0], values=str(tmp_path / "ce.json"))
+    recipe = dataclasses.replace(example_tank.RECIPE, groups=(group,))
+    det = lumen.load(lumen.convert(tmp_path / "tank.gdml", tmp_path / "tank.lumen", recipe=recipe))
+    p = det.params()
+    values.check(det, p)
+    values.check(det, p.scale("sensors/pmt/qe", 1.15))  # 0.2875 at 30 deg: below A_n
+    with pytest.raises(values.InvalidValue, match="absorptance there"):
+        values.check(det, p.scale("sensors/pmt/qe", 1.3))

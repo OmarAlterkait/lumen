@@ -5,7 +5,35 @@ now, and what to do.
 
 ## Unreleased
 
+### Results that change
+
+- **`hits_nll`'s hit time term is the time spread's density.** It was the light in a 1 ns box about each hit
+  (`t_window`, default 1 ns), which narrows any fitted time spread by the box: fitted to hits drawn from the shipped
+  value sets' own spreads (infinite-data limit), the TTS width came back -12.4 % (Hyper-K mPMT and OD tubes, sigma
+  0.6 ns), -11.0 % (WCTE), -6.1 % (IWCD), -5.0 % (Hyper-K 20" emg), -1.0 % (ANNIE R7081), -0.5 % (SK), and SBND
+  X-ARAPUCA's table spread 0.063 ns late; now -0.11 % on each (the finite quantile sample), -0.012 ns. Every hits
+  likelihood value moves: by a constant log(1 ns) and by the bias. `hits_nll` loses its `t_window` argument (a
+  script passing it fails: drop it); the three time-spread forms have a `pdf`.
+- **`hits_nll`'s charge density is an exact sum over the window's photoelectrons.** f(q | m) was one FFT per hit on the
+  charge grid, floored at 1e-30 and clipped at the grid's top, switching to one Gaussian at 1 + m = half the grid: its
+  tail was the FFT's float32 round-off (non-monotone: SK at m = 0.5 gave -69 at 55 pe and -19 at 64 pe) and it stepped
+  by up to 0.2 nats at the switch (every water Cherenkov set). Now the windows up to the grid's range are the SPE
+  convolved directly (no FFT, every value to its own size; the SPE masses too), each larger window the Gaussian of its
+  compound charge, summed in log space with Poisson weights: smooth in m, monotone in the tail, no floor, no clip; on
+  the grid it agrees with a float64 direct sum (docs/explanation/known-limits.md, "The hit likelihood's charge above
+  the grid's range"). `ExpectedHits` gains `windows`; `hits.window_charge` is replaced by `hits.window_charges`.
+
 ### Refused
+
+- **A readout of an event-split light.** `pe`, `expected_hits`, `expected_waveform`, `pe_density` and `sample` on a
+  light of `simulate(..., events=E)` failed in an einsum; they now say to read one event's, `light.event(e)`.
+  `pe_error` reads every event, as before.
+- **A waveform readout with no noise.** `frontend/noise` of a waveform readout is now > 0 (at load and at
+  `Params.set`): at 0 the variance where no light arrives was 0 or the FFT's round-off below it, and `waveform_nll`
+  NaN; the pulse folds are now held at 0 (a fold of non-negative density and kernel; below 0 only by round-off).
+- **A QE above the cathode's absorptance off axis.** The run's check D <= A_n read the detection at normal incidence
+  only; it now reads the largest over every axis but the wavelength (a CE rising off axis counts). No shipped set
+  changes (each is largest on axis).
 
 - **A group velocity of 0 and a negative scintillation time, share or spectrum.** GROUPVEL's range is now (0, c]
   (`lumen._core.domains.Open`: an end not admitted), one domain for the detector file and `Params.set`: a calibration

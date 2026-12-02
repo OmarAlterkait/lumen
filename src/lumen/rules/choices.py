@@ -35,11 +35,15 @@ exp(-x^2 / 2) = e^-98 (eps64 is reached at 8.5 sigma). The derivative nodes are 
 **Readout.** ``M_GRID`` (resolution): r(m), the probability that a window of 1 + Poisson(m) photoelectrons is
 recorded, is tabulated at m = 0 and ``M_GRID_POINTS`` points geometric in [1e-4, 1e4] and interpolated linearly in m:
 measured max |dr| 7.8e-4 (m < 40, threshold and ramp recorded vectors). ``Q_NEGATIVE`` (choice): the charge grid
-reaches this far below 0 pe; an SPE density below it is not represented. ``TIME_SPREAD_REACH`` (choice): a time
-spread's width (a TTS's ``sigma``) may move to between r and 1 / r times its value set's own (sourced) width; that
-range is derived, never declared, and the static time grid resolves its narrow end (``SensorValuesModel.grid``:
-nodes sigma r / 4 apart; its wide end sets the grid's reach). It trades the grid's nodes against how far a fit may
-move the width; a value outside it is refused.
+reaches this far below 0 pe; an SPE density below it is not represented. ``WINDOW_BAND`` (resolution): the charge
+density's windows larger than its tabulated ones are summed over this many window sizes about the sum's peak; the
+summand's width there is below sqrt(n) windows, so up to windows of 1e4 photoelectrons (``M_GRID``'s range) the
+band reaches past 5 widths on each side and the windows left out hold below 1e-6 of the sum; ``WINDOW_BISECTIONS``
+halves the search for that peak below float32's resolution over any window size to 2^24. ``TIME_SPREAD_REACH``
+(choice): a time spread's width (a TTS's ``sigma``) may move to between r and 1 / r times its value set's own (sourced)
+width; that range is derived, never declared, and the static time grid resolves its narrow end
+(``SensorValuesModel.grid``: nodes sigma r / 4 apart; its wide end sets the grid's reach). It trades the grid's nodes
+against how far a fit may move the width; a value outside it is refused.
 
 **Matched indices** (derived): ``INDEX_MATCH``, the relative index difference at or below which a GLISUR facet
 refraction keeps the photon's direction (Geant4's refraction between equal indices) and carries no density: its
@@ -106,6 +110,8 @@ SIGMA_MAX = math.exp(UNIFIED_TABLE["y0"] + UNIFIED_TABLE["dy"] * UNIFIED_TABLE["
 # readout
 M_GRID_POINTS = 383  # r(m)'s nodes in [1e-4, 1e4] (and m = 0)
 Q_NEGATIVE = 4.0  # pe: the charge grid reaches this far below 0
+WINDOW_BAND = 1024  # window sizes summed about the peak of the charge density's large-window part
+WINDOW_BISECTIONS = 48  # halvings of the search for that peak
 TIME_SPREAD_REACH = 0.5  # a time spread's width ranges over [r, 1 / r] times its value set's own
 
 # estimator

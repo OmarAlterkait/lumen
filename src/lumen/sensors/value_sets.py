@@ -41,7 +41,7 @@ from pathlib import Path
 
 import numpy as np
 
-from lumen._core.domains import FRACTION, POSITIVE
+from lumen._core.domains import FRACTION, POSITIVE, Open, admits
 from lumen.format.io import check_format
 from lumen.params import Param
 from lumen.readout.grid import Axis, GateError, Grid, cells, node_spacing
@@ -83,6 +83,8 @@ TABLES = ("qe", "ce", "acceptance")  # the acceptance tables a value set may giv
 DEFAULT_RANGES = {"qe": FRACTION, "ce": FRACTION, "acceptance": FRACTION, "efficiency": FRACTION,
                   "dark_rate": POSITIVE, "frontend/noise": POSITIVE, "frontend/window": POSITIVE,
                   "frontend/charge_noise": POSITIVE}  # fmt: skip
+# a waveform's noise is its variance's floor where no light arrives: 0 would leave log 0 in waveform_nll
+WAVEFORM_RANGES = {"frontend/noise": (Open(0.0), math.inf)}
 AXIS_UNITS = {"nm": lambda x: x, "deg": lambda x: x * np.pi / 180.0, "m": lambda x: x, "ns": lambda x: x}  # to the
 # feature's unit (degrees in the file, radians in the deposit)
 GRID_RANGES = ("t_offset",)  # declared ranges a value set must give (with every tts/ and pulse/ value but a width)
@@ -189,7 +191,8 @@ class SensorValuesModel:
         what, _, field = k.partition("/")
         form = getattr(self, what, None) if field else None  # a component's field: "<component>/<field>"
         inf = float("inf")
-        return tuple(self.ranges.get(k, getattr(form, "RANGES", {}).get(field, DEFAULT_RANGES.get(k, (-inf, inf)))))
+        default = (WAVEFORM_RANGES if self.readout == "waveform" else {}).get(k, DEFAULT_RANGES.get(k, (-inf, inf)))
+        return tuple(self.ranges.get(k, getattr(form, "RANGES", {}).get(field, default)))
 
     def grid(self, gate) -> Grid:
         """Return the static grid of the group's histograms for a readout gate (ns): the model's axes, and on a timed
@@ -273,6 +276,24 @@ class SensorValuesModel:
         acc = jnp.reshape(jax.vmap(one)(flat), shape) if axes else jnp.ones(shape, jnp.float32)
         eff = jnp.atleast_1d(f32(v["efficiency"]))[jnp.clip(sensor, 0, jnp.size(f32(v["efficiency"])) - 1)]
         return eff * acc
+
+    def peak_detection(self, v: dict, sensor, lam):
+        """Return the largest detection probability (``detection``) of photons at wavelengths ``lam`` over every other
+        axis (cathode angle, position, ...), per sensor: a photon's tables are a convex combination of the joint table's
+        cells (hat functions, bands), so the largest at a wavelength lies on a cell of the other axes."""  # noqa: D205, D209
+        import jax.numpy as jnp
+
+        f32 = lambda a: jnp.asarray(a, jnp.float32)  # noqa: E731
+        table = jnp.reshape(self.acceptance({t: f32(v[t]) for t, _ in self.tables}), [a.size for a in self.axes])
+        wl = next((i for i, a in enumerate(self.axes) if a.name == "wavelength"), None)
+        lam = f32(lam)
+        if wl is None:
+            peak = jnp.full(lam.shape, jnp.max(table))
+        else:
+            t = jnp.max(jnp.reshape(jnp.moveaxis(table, wl, 0), (self.axes[wl].size, -1)), -1)
+            peak = sum(jnp.where(i >= 0, w * t[jnp.maximum(i, 0)], 0.0) for i, w in self.axes[wl].cells(_Row(lam=lam)))
+        eff = jnp.atleast_1d(f32(v["efficiency"]))[jnp.clip(sensor, 0, jnp.size(f32(v["efficiency"])) - 1)]
+        return eff * peak
 
     def normal_rows(self, lam) -> dict:
         """Return deposit rows at wavelengths ``lam`` at normal incidence on the sensor's axis (pos on +z, the
@@ -473,6 +494,10 @@ def model_from_dict(d: dict) -> SensorValuesModel:
                      sampling=float(fe["sampling_ns"]), unit=fe["unit"], charge_step=float(fe["charge_step_pe"]),
                      charge_max=float(fe["charge_max_pe"]), values=values, ranges=ranges,
                      provenance=d["provenance"], units=units, **comps)  # fmt: skip
+    for k, (lo, hi) in (WAVEFORM_RANGES if model.readout == "waveform" else {}).items():
+        if not admits(np, np.asarray(values[k], np.float64), lo, hi):
+            raise SensorValuesError(f"value set {name!r}: a waveform readout needs {k} > 0 (the variance where no "
+                                    f"light arrives), got {values[k]}")  # fmt: skip
     if status == "unverified" or d["provenance"].get("warning"):
         warnings.warn(f"sensor values {name}: {d['provenance'].get('warning') or 'status unverified'}", stacklevel=3)
     return model
