@@ -398,3 +398,19 @@ on that box with `WLSABSLENGTH` 0 at 2 and 7 eV agrees with Geant4 at every ener
 sigma), at the zeros and beyond the table too.
 **Where.** `_core/domains.py` (`LENGTH`), `media/bulk.py` (`rate`, `validate`), `media/laws.py`, `tools/space.py`;
 `tests/unit/test_laws.py`, `tests/unit/test_validate.py`.
+
+## 31. A complex-index reflector keeps its own Fresnel state
+
+**Decision (0.2.3).** A complex-index reflector (`PHOTOCATHODE`: dielectric_metal with REALRINDEX and
+IMAGINARYRINDEX, no REFLECTIVITY) reflects the photon's Jones state with its complex amplitudes r_s and r_p. Geant4's
+polished DielectricMetal (`DoReflection`) applies the perfect mirror map to the state instead. This is a stated
+departure from matching Geant4 in distribution.
+**Why.** The reflectance is the same: lumen's against Geant4's GetReflectivity agrees to 5.5e-7 (float32) over 300
+random incidences, indices and states. The state differs: at n1 = 1.47 onto 2.9 + 1.6i at 50 deg the s share of the
+reflected light is 0.802 in lumen against 0.651 in Geant4. Averaged over the orientation of the next interface the two
+give the same light; at a parallel next interface (a cathode on a window) the next reflection is 23 to 29 % higher
+(relative). lumen's state is the one Fresnel's equations give for a metal, and Geant4 is not uniform itself (its unified
+non-polished branch projects the state onto TE or TM). No shipped detector has a complex-index surface. The strict
+alternative is one line (`types._complex` returning the mirror's amplitudes).
+**Where.** `surfaces/types.py` (`_complex`), `surfaces/polar.py` (conventions).
+**Revisit.** If a detector with a complex-index cathode behind a parallel window is validated against Geant4.

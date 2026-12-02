@@ -493,7 +493,8 @@ model maps each `opticalsurface` (type, model, finish) to one of them.
 | `transmitting(type)` | any dielectric_metal type above with TRANSMITTANCE: T straight on, as DielectricMetal draws it | |
 | GLISUR_METAL | dielectric_metal glisur ground (facet path), `eff` | SBND steel |
 | GLISUR_DIELECTRIC | dielectric_dielectric glisur ground: after the R / T cut the facet path, each facet reflecting or refracting with the Fresnel shares of the photon's state (DielectricDielectric), ending on either side (`SurfaceType.refracts`, `Outcome.far`); `eff` | NEXT-100's TPB coatings |
-| REFLECTOR (PAINTED with `eff` fixed at 0), PHOTOCATHODE, COUNTING | LArSoft reflector; complex-index metal (REALRINDEX + i IMAGINARYRINDEX, tables read at the wavelength); an `any_entry` group's sensors (every entry counted, no surface read) | MicroBooNE, SBND |
+| REFLECTOR (PAINTED with `eff` fixed at 0), COUNTING | LArSoft reflector; an `any_entry` group's sensors (every entry counted, no surface read) | MicroBooNE, SBND |
+| PHOTOCATHODE | complex-index metal (REALRINDEX + i IMAGINARYRINDEX, tables read at the wavelength; the real part any value > 0); its reflected polarisation is its own Fresnel amplitudes' (decision 31) | no shipped detector |
 
 One type per Geant4 reading: a sensor is the type with `eff` read from EFFICIENCY (default 0), a surface that is no
 sensor the same type with `eff` fixed at 0 (`types.no_detection`, named `<type>{eff=0}`). A table stays a table,
