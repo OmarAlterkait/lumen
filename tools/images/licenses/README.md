@@ -9,7 +9,7 @@
 | `wcsim/` (lumen-sim) | WCSim e2dc7a48 with lumen's patches, built into `/opt/wcsim` | MIT |
 
 The Geant4, ROOT and WCSim files are copied from the sources the image was built from. Their source is public at the
-pinned versions (`tools/images/lumen-sim/build.sh` in lumen names the tarballs, their sha256 and WCSim's commit;
+pinned versions (`tools/images/lumen-sim-toolchain/build.sh` in lumen names the tarballs, their sha256 and WCSim's commit;
 lumen's patches to WCSim are in `tools/images/wcsim/`).
 
 **CUDA.** CUDA, cuDNN, NVRTC and the other NVIDIA libraries come as NVIDIA's pip wheels (`nvidia-*-cu12`), the

@@ -3,6 +3,18 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Changed
+
+- **lumen-sim builds in minutes: Geant4, ROOT and WCSim are compiled in their own image, `lumen-sim-toolchain`.**
+  `tools/images/lumen-sim-toolchain/Dockerfile` compiles them (build.sh, moved there from `tools/images/lumen-sim/`)
+  on the same pinned Ubuntu, snapshot and packages as lumen; `.github/workflows/images.yml` tags it by a hash of its
+  inputs and builds it only when they change, and lumen-sim copies its `/opt` directories onto lumen. The images'
+  contents, `toolchain.json` and every reference key are unchanged. Layers are cached in the registry for every
+  branch and tag (they were cached per branch, and lumen-sim never hit), and a release tag's run no longer waits for
+  its commit's branch run. Building lumen-sim yourself now takes `--build-arg TOOLCHAIN=...` (docs/howto/images.md).
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
