@@ -1389,10 +1389,18 @@ class Stepping : public G4UserSteppingAction {
                (st >= PolishedLumirrorAirReflection && st != Dichroic)) {
         // A reflection where Geant4 relocated the photon into a volume that holds the point inside it (an
         // overlapping sibling, at the exit of the one it was in): no zero-length step takes it back, it continues
-        // in that volume, so in its medium. A point on the post-step volume's own surface: the usual return.
+        // in that volume, so in its medium. A point on the post-step volume's own surface: the side its final
+        // direction leaves to, against that surface's outward normal. Usually back into the pre-step medium; but a
+        // ground (glisur) dielectric_dielectric facet loop that refracted, swapped the media and then reflected ends
+        // beyond the surface with a reflection status, and the photon continues in the post-step medium.
         const G4VTouchable* th = post->GetTouchable();
-        G4ThreeVector local = th->GetHistory()->GetTopTransform().TransformPoint(post->GetPosition());
-        cont = th->GetSolid()->Inside(local) == kInside ? post->GetMaterial() : pre->GetMaterial();
+        const G4AffineTransform& top = th->GetHistory()->GetTopTransform();
+        G4ThreeVector local = top.TransformPoint(post->GetPosition());
+        EInside where = th->GetSolid()->Inside(local);
+        bool into = where == kInside ||
+                    (where == kSurface && post->GetMomentumDirection().dot(
+                         top.Inverse().TransformAxis(th->GetSolid()->SurfaceNormal(local))) < 0.0);
+        cont = into ? post->GetMaterial() : pre->GetMaterial();
       }
     }
     if (cont) {
