@@ -51,7 +51,8 @@ def _toy():
     (-0.4, 0, 0)) with medium 1 a Rayleigh-only medium (the jump's), and the surfaces' true distance."""
     sc = scene_mesh()
     nav = navigate.Navigator.from_scene(sc)
-    ray = SimpleNamespace(channels=[SimpleNamespace(name="rayleigh", emission=None, lobe=phase.RAYLEIGH)])
+    ray = SimpleNamespace(channels=[SimpleNamespace(name="rayleigh", emission=None, lobe=phase.RAYLEIGH)],
+                          absorption=None)  # fmt: skip
     other = SimpleNamespace(channels=[])
     optics = SimpleNamespace(medium_of=np.arange(8), media=[ray if m == 1 else other for m in range(8)],
                              media_names=[f"m{m}" for m in range(8)])  # fmt: skip
@@ -226,7 +227,8 @@ def test_the_clearance_bound_counts_only_the_volumes_the_navigator_can_be_in():
     c = clear.defs.index("C")
     assert arr.stats["transparent"] == 1 and c not in navigator_build.navigable(arr)
     assert len(navigator_build.navigable(plain.arrays)) == plain.n and len(navigator_build.navigable(arr)) == arr.n - 1
-    ray = SimpleNamespace(channels=[SimpleNamespace(name="rayleigh", emission=None, lobe=phase.RAYLEIGH)])
+    ray = SimpleNamespace(channels=[SimpleNamespace(name="rayleigh", emission=None, lobe=phase.RAYLEIGH)],
+                          absorption=None)  # fmt: skip
     other = SimpleNamespace(channels=[])
     optics = SimpleNamespace(medium_of=np.arange(8), media=[ray if m == 1 else other for m in range(8)],
                              media_names=[f"m{m}" for m in range(8)])  # fmt: skip
@@ -277,6 +279,28 @@ def test_the_grid_reads_the_rayleigh_length_as_built():
     optics = SimpleNamespace(media=[SimpleNamespace(channels=[SimpleNamespace(name="rayleigh")])], media_names=["W"])
     library = SimpleNamespace(media={"W": SimpleNamespace(params={"rayleigh": {"length": table}})})
     assert fastpath._shortest_rayleigh(optics, library, 0) == 20.0
+
+
+def test_no_grid_for_a_medium_whose_light_is_absorbed_before_the_smallest_jump():
+    """A medium absorbed within fewer scattering lengths than the smallest ball's R_0^2 scatterings gets no grid (the
+    WC detectors' Air: Rayleigh 1 mm, absorption 1e-11 m, built a 16.7M-node grid); the longest absorption length of a
+    table decides, and from R_0^2 Rayleigh lengths on the grid is built as without absorption."""
+    nav, (optics, library), _, _ = _toy()
+    ray = optics.media[1]
+    lim = fastpath.R_0**2 * LAM
+    for absl, built in ((1e-11, False), ({"energy": np.array([2.0, 3.0]), "value": np.array([1e-11, 0.99 * lim])},
+                                          False), (lim, True), (None, True)):  # fmt: skip
+        med = SimpleNamespace(channels=ray.channels, absorption=None if absl is None else object())
+        p = {"rayleigh": {"length": {"value": LAM}}}
+        if absl is not None:
+            p["absorption"] = absl if isinstance(absl, dict) else {"value": absl}
+        media = [med if m == 1 else o for m, o in enumerate(optics.media)]
+        opt = SimpleNamespace(medium_of=optics.medium_of, media=media, media_names=optics.media_names)
+        lib = SimpleNamespace(media={"m1": SimpleNamespace(params=p)})
+        jump = fastpath.prepare(SimpleNamespace(nav=nav), opt, lib)
+        assert (jump.media == (1,)) is built, (absl, jump.info)
+        if not built:
+            assert jump.info[0]["why"] == "absorbed before the smallest jump's scatterings"
 
 
 def test_the_clearance_bound_skips_only_terms_above_the_bound_so_far(monkeypatch):

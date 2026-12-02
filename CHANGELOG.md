@@ -3,6 +3,18 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Faster
+
+- **A first run of a water Cherenkov detector**: the diffusion jump built its clearance grid for every medium whose
+  only channel is Rayleigh scattering, whatever its absorption, so SK, WCTE, Hyper-K and IWCD each built a 16.7M-node
+  grid for Air (WCSim's Air: Rayleigh 1 mm, absorption 1e-11 m), where light is absorbed on entry and never scatters.
+  A medium whose longest absorption length is shorter than the smallest jump's R_0^2 = 16 Rayleigh lengths now gets
+  no grid (``fastpath.prepare`` records why). SK's cold model build takes 5.2 s (was 163.3 s); WCTE, HK and IWCD
+  compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and WCTE, two seeds,
+  on an H200); water and liquid argon keep their grids.
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
