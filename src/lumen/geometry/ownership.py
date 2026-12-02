@@ -374,7 +374,8 @@ def sibling_order(place, before, forced):
     The placement order (``place``, per unit), each unit moved ahead of the siblings it must precede: ``before`` (m, 2)
     pairs (first, second) -- a solid proved inside a sibling -- and ``forced`` (holed, filler) pairs -- a filler ahead
     of the solid whose hole it fills. A topological order, the lowest index first among the units free to go; a
-    cycle (the proofs are pairwise) is broken at its first placed.
+    cycle (the proofs are pairwise) is broken at its first placed, in a cycle no other waiting unit must precede (a
+    source of the waiting units' strongly connected components), so no edge into it is broken.
     """
     import heapq
 
@@ -392,8 +393,8 @@ def sibling_order(place, before, forced):
     pos = np.full(n, -1, np.int64)
     k = 0
     while k < n:
-        if not heap:  # a cycle: its first placed goes first
-            rest = np.flatnonzero(pos < 0)
+        if not heap:  # a cycle: the first placed of the source cycles goes first
+            rest = _source_cycles(np.flatnonzero(pos < 0), nxt)
             i = int(rest[np.argmin(place[rest])])
             deg[i] = 0
         else:
@@ -407,6 +408,45 @@ def sibling_order(place, before, forced):
             if deg[j] == 0 and pos[j] < 0:
                 heapq.heappush(heap, (int(place[j]), j))
     return pos
+
+
+def _source_cycles(waiting, nxt) -> np.ndarray:
+    """Return the units of the source components among ``waiting``'s strongly connected components (Tarjan's, without
+    recursion): those no edge from another waiting component enters."""  # noqa: D205, D209
+    wait = set(int(w) for w in waiting)
+    index, low, comp, stack, on, k = {}, {}, {}, [], set(), 0
+    for root in sorted(wait):
+        if root in index:
+            continue
+        work = [(root, iter([j for j in nxt[root] if j in wait]))]
+        index[root] = low[root] = k
+        k += 1
+        stack.append(root)
+        on.add(root)
+        while work:
+            v, it = work[-1]
+            w = next(it, None)
+            if w is None:
+                work.pop()
+                if work:
+                    low[work[-1][0]] = min(low[work[-1][0]], low[v])
+                if low[v] == index[v]:
+                    while True:
+                        u = stack.pop()
+                        on.discard(u)
+                        comp[u] = v
+                        if u == v:
+                            break
+            elif w not in index:
+                index[w] = low[w] = k
+                k += 1
+                stack.append(w)
+                on.add(w)
+                work.append((w, iter([j for j in nxt[w] if j in wait])))
+            elif w in on:
+                low[v] = min(low[v], index[w])
+    entered = {comp[b] for a in wait for b in nxt[a] if b in wait and comp[b] != comp[a]}
+    return np.array(sorted(u for u in wait if comp[u] not in entered), np.int64)
 
 
 def owners_of(proofs, pairs, forced):
