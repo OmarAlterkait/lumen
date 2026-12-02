@@ -94,6 +94,19 @@ def test_cousins_share_a_border_across_two_coincident_faces():
     assert kern(o, "In", "Coat")[1] == "surface:refl"
 
 
+def test_cousins_across_coincident_faces_cross_with_no_border_anywhere():
+    """Geant4 steps from In straight into Coat where their faces lie on Frame's and Hold's: the default interface,
+    with or without a border elsewhere in the detector. The "across" crossing was derived only when the detector
+    had a coincident border, so without one the pair had no surface and every photon making it was lost. (In is
+    LAr, a class of its own: in the world's class the pair is the world's, World -> Coat.)"""
+    t = tree(("World", "WorldLV", "Water", None), ("Hold", "HoldLV", "Steel", "World"),
+             ("Coat", "CoatLV", "Acrylic", "Hold"), ("Frame", "FrameLV", "Steel", "World"),
+             ("In", "InLV", "LAr", "Frame"))  # fmt: skip
+    o = compile_(t)
+    assert o.class_of["In"] != o.class_of["World"]
+    assert kern(o, "In", "Coat")[0] is types.DIELECTRIC and kern(o, "Coat", "In")[0] is types.DIELECTRIC
+
+
 def test_a_border_no_coincident_face_joins_is_refused():
     """The mask inside the board inside the gas, bordered to the world outside all of it: no chain of coincident
     faces reaches it, so no crossing can read the border and the optics refuse it.

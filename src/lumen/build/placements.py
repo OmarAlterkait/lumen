@@ -33,7 +33,7 @@ from lumen.geometry import navigate
 from lumen.geometry.csg import pick
 from lumen.rules import navigation as rules
 
-F32, I32 = jnp.float32, jnp.int32
+I32 = jnp.int32
 N_POINTS = 1000  # points per definition (kind x placement), spread over its instances
 N_MIN = 16  # ... at least this many per instance
 K_MAX = 4  # holders recorded per point
@@ -81,10 +81,11 @@ def _point(nav, P, u, iid, seed):  # noqa: N803 -- P the probe arrays
     D = nav.dev()
     key = jax.random.fold_in(jax.random.PRNGKey(seed), iid)
     k1, k2 = jax.random.split(key)
-    p = P["uc"][u] + (jax.random.uniform(k1, (3,), F32) * 2 - 1) * P["uh"][u]
-    dl = jax.random.normal(k2, (3,), F32)
+    F = nav.F
+    p = P["uc"][u] + (jax.random.uniform(k1, (3,), F) * 2 - 1) * P["uh"][u]
+    dl = jax.random.normal(k2, (3,), F)
     dl = dl / jnp.linalg.norm(dl)
-    Lr = F32(2.0) * jnp.linalg.norm(P["uh"][u]) + F32(1e-6)
+    Lr = F(2.0) * jnp.linalg.norm(P["uh"][u]) + F(1e-6)
     R_, t_ = D["R"][u], D["t"][u]
     return R_ @ (p - Lr * dl) + t_, R_ @ dl, Lr
 
@@ -93,16 +94,16 @@ def _sample(nav, P, u, iid, opts):  # noqa: N803 -- P the probe arrays
     """Return (ok, the point just inside volume u's surface) of point iid."""
     seed, tol_ = opts
     o, d, Lr = _point(nav, P, u, iid, seed)
-    h1, te, in1, _, _, _ = nav.first_change_in(u, o, d, F32(0.0), F32(2.0) * Lr)
-    h2, tx, _, _, _, _ = nav.first_change_in(u, o, d, te, F32(2.0) * Lr)
+    h1, te, in1, _, _, _ = nav.first_change_in(u, o, d, nav.F(0.0), nav.F(2.0) * Lr)
+    h2, tx, _, _, _, _ = nav.first_change_in(u, o, d, te, nav.F(2.0) * Lr)
     xe = o + te * d
-    res = rules.check_step_in(xe) if tol_ is None else tol_
+    res = rules.check_step_in(xe, nav.prec) if tol_ is None else tol_
     stp = jnp.minimum(2 * res, 0.5 * jnp.where(h2, tx - te, 4 * res))  # twice the step in: its neighbours one in
     xi = o + (te + stp) * d
     return h1 & in1 & nav.holds_point(u, xi), xi
 
 
-STEPS = jnp.asarray(np.vstack([np.zeros(3), np.eye(3), -np.eye(3)]), F32)  # a point and its six axis neighbours
+STEPS = np.vstack([np.zeros(3), np.eye(3), -np.eye(3)])  # a point and its six axis neighbours
 
 
 def _holds_all(nav, i, pts):
@@ -137,14 +138,14 @@ def _one(nav, P, opts):  # noqa: N803 -- P the probe arrays
     D = nav.dev()
     n = nav.n
     seed, kmax, tol = opts
-    tol_ = None if tol is None else F32(tol)
+    tol_ = None if tol is None else nav.F(tol)
 
     def one(u, iid):
         ok, xi = _sample(nav, P, u, iid, (seed, tol_))
         # a contact is no overlap: only a point deeper than the contact tolerance (the step in) inside u counts, its
         # six axis neighbours that far away inside too
-        res = rules.check_step_in(xi) if tol_ is None else tol_
-        pts = xi[None] + res * STEPS
+        res = rules.check_step_in(xi, nav.prec) if tol_ is None else tol_
+        pts = xi[None] + res * jnp.asarray(STEPS, nav.F)
         deep = pick(ok, lambda: _holds_all(nav, u, pts), lambda: jnp.bool_(False))
         pv = D["parent"][u]
         pc = jnp.minimum(pv, n - 1)
@@ -238,8 +239,8 @@ def _mesh_one(nav, P, seed, kmax):  # noqa: N803 -- P the probe arrays
     def one(c, iid):
         key = jax.random.fold_in(jax.random.PRNGKey(seed), iid)
         k1, k2 = jax.random.split(key)
-        k = D["cstart"][c] + jnp.minimum((jax.random.uniform(k1, (), F32) * D["cn"][c]).astype(I32), D["cn"][c] - 1)
-        u = jax.random.uniform(k2, (2,), F32)
+        k = D["cstart"][c] + jnp.minimum((jax.random.uniform(k1, (), nav.F) * D["cn"][c]).astype(I32), D["cn"][c] - 1)
+        u = jax.random.uniform(k2, (2,), nav.F)
         u = jnp.where(u[0] + u[1] > 1, 1 - u, u)
         p = D["V0"][k] + u[0] * (D["V1"][k] - D["V0"][k]) + u[1] * (D["V2"][k] - D["V0"][k])
         mv = P["cmoth"][c]
@@ -343,12 +344,18 @@ def conversion(df, sensor_set, backend="cpu"):
     out of their mother (they hold only what lies inside it) -- Geant4 run on the same GDML differs there;
     ``lumen.compare.ownership.export`` writes the GDML that agrees --, or meshes passing through volumes. A contact
     (a shared face within the contact tolerance) is no overlap. Run on the CPU (``backend``) so the report is the same
-    on every machine.
+    on every machine. A float64 detector (``df.precision``) is checked at float64, its contact tolerance float64's, in
+    JAX's 64-bit mode (``jax.experimental.enable_x64``) whatever the caller's.
     """
+    from contextlib import nullcontext
+
+    from jax.experimental import enable_x64
+
     loaded = lowering.lower(df, detector=df.detector_volume, sensors=sensor_set.is_sensor)
-    nav = navigate.Navigator.from_scene(lowering.split_unions(loaded.scene), cache=True)  # its ownership: kept for load
-    c = check(nav, backend=backend)
-    m = check_meshes(nav, backend=backend)
+    with enable_x64() if df.precision == "float64" else nullcontext():
+        nav = navigate.Navigator.from_scene(lowering.split_unions(loaded.scene), cache=True, precision=df.precision)
+        c = check(nav, backend=backend)  # (its ownership, at the file's precision: kept for load)
+        m = check_meshes(nav, backend=backend)
     own = Counter(_family(nav, *_owned(nav, a, b)) for a, b in np.asarray(c["pairs"]).reshape(-1, 2))
     prot = Counter(_head(nav, u) for u in c["protrude"])
     mesh = Counter((f"mesh {k}", _head(nav, v)) for (k, v) in m["pairs"])

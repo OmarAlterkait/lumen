@@ -6,8 +6,10 @@
 
 ``check_source`` draws ``n`` photons of a source function at its defaults (or ``params``), checks them as ``simulate``
 does at first use, and compares the weighted directions with ``exp(logpdf)`` (normalised over the sphere) in cells of
-equal solid angle, each cell's density by quadrature: a Pearson chi^2 against ``lumen.tools.stats.chi2_passes``. A
-medium model is checked at its first build (``lumen.models``).
+equal solid angle, each cell's density by quadrature: a Pearson chi^2 against ``lumen.tools.stats.chi2_passes``, each
+cell's variance its expected weight times the weights' sum(w^2) / sum(w), over the cells that expect at least
+``LOBE_MIN_EXPECTED`` draws, the others pooled into one term (a draw where the density is 0 everywhere fails). A medium
+model is checked at its first build (``lumen.models``).
 """
 
 from __future__ import annotations
@@ -20,6 +22,7 @@ import numpy as np
 
 from lumen._core.checks import check_lobe
 from lumen._core.errors import ModelError
+from lumen.rules.choices import LOBE_MIN_EXPECTED
 from lumen.tools import stats
 from lumen.tools.check import check_gradient
 from lumen.units import TWO_PI
@@ -73,11 +76,17 @@ def check_source(src, logpdf, *, n: int = 1 << 16, params=None, seed: int = 0) -
     d, w = np.asarray(ph.d, np.float64), np.asarray(ph.w, np.float64)
     b = _bins(d)
     obs = np.bincount(b, w, N_MU * N_PHI)
-    var = np.bincount(b, w * w, N_MU * N_PHI)
     expect = _cell_mass(logpdf) * w.sum()
-    ok = var > 0.0
-    ndf = max(int(ok.sum()) - 1, 1)
-    chi2 = float(np.sum((obs[ok] - expect[ok]) ** 2 / var[ok]) / ndf)
+    s = float((w * w).sum() / w.sum())  # one draw's weight, in effect: a cell's variance is its expectation times it
+    ok = expect >= LOBE_MIN_EXPECTED * s  # (Cochran's rule in draws); the rest pooled
+    terms = list((obs[ok] - expect[ok]) ** 2 / (expect[ok] * s))
+    rest_obs, rest_exp = float(obs[~ok].sum()), float(expect[~ok].sum())
+    if rest_exp > 0.0:
+        terms.append((rest_obs - rest_exp) ** 2 / (rest_exp * s))
+    elif rest_obs > 0.0:  # draws where the density is 0
+        terms.append(np.inf)
+    ndf = max(len(terms) - 1, 1)
+    chi2 = float(np.sum(terms) / ndf)
     return SourceReport(chi2, ndf, bool(stats.chi2_passes(chi2, ndf)))
 
 

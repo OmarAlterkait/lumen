@@ -196,12 +196,18 @@ def test_an_unsupported_solid_is_refused(tmp_path):
     _refused(tmp_path, dataclasses.replace(df, solids={**df.solids, "Tank": tw}), "no GDML spelling")
 
 
-def test_placements_no_gdml_order_can_hold_are_refused(tmp_path):
-    df = _df(tmp_path)  # the world's placement first, before the tank's: no document gives that order
+def test_placements_in_an_order_no_gdml_holds_export_with_each_volume_s_daughters(tmp_path):
+    """The world's placement first, before the tank's (a YAML detector's order): the GDML holds the volumes
+    daughters first, so the re-import numbers the placements otherwise, each volume's daughters the same."""
+    df = _df(tmp_path)
     pls = (df.placements[2], df.placements[0], df.placements[1])
     vols = {**df.volumes, "TankLV": dataclasses.replace(df.volumes["TankLV"], daughters=(1, 2)),
             "WorldLV": dataclasses.replace(df.volumes["WorldLV"], daughters=(0,))}  # fmt: skip
-    _refused(tmp_path, dataclasses.replace(df, placements=pls, volumes=vols), "not in an order")
+    df = dataclasses.replace(df, placements=pls, volumes=vols)
+    assert exporter.export(df, tmp_path / "x.gdml").lossless
+    back = importer.read_gdml(str(tmp_path / "x.gdml"))
+    assert {n: [back.placements[i].name for i in v.daughters] for n, v in back.volumes.items()} == {
+        n: [df.placements[i].name for i in v.daughters] for n, v in df.volumes.items()}  # fmt: skip
 
 
 def test_a_name_with_0x_is_warned(tmp_path):

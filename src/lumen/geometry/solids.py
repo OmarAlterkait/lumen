@@ -342,13 +342,15 @@ def polytope_from_faces(verts, faces):
         P = V[list(fc)]
         nrm = np.cross(P[2] - P[0], P[3] - P[1]) if len(P) >= 4 else np.cross(P[1] - P[0], P[2] - P[0])
         length = np.linalg.norm(nrm)
-        if length < DEGENERATE_FACE * max(1.0, np.abs(V).max() ** 2):
-            continue  # degenerate face (collapsed vertices)
+        if length <= DEGENERATE_FACE * np.max(np.linalg.norm(P[:, None] - P[None], axis=-1)) ** 2:
+            continue  # degenerate face (collapsed vertices), relative to the face's own size
         nrm = nrm / length
         h = float(np.dot(nrm, P.mean(axis=0)))
         if np.dot(nrm, cen) > h:
             nrm, h = -nrm, -h
         planes.append((nrm, h))
+    if len(planes) < 4:
+        raise ValueError(f"polytope_from_faces: {len(planes)} of its faces are not collapsed: no solid")
     tol = VERTEX_TOL * max(1.0, float(np.abs(V).max()))
     for nrm, h in planes:
         if np.max(V @ nrm - h) > tol:

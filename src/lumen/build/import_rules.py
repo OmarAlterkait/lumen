@@ -14,22 +14,18 @@
   translated content is). Keys with no single reading are refused (``TranslationRefused``), naming what to add or
   delete. A recipe's decision sees the source's keys as they are (it runs before the rules).
 
-The two rules below are what float32 tracking cannot resolve; each choice is recorded with ``origin="import"`` and a
-note.
+The rule below is what float32 tracking cannot resolve; it compares a length with the navigator's band at the volume's
+own coordinate scale: the largest |coordinate| of its solid's box over every world placement of it (``_scales``), as
+the navigator takes its band at a crossing's coordinates. A medium that absorbs within the band (ANNIE's steel mesh) is
+tracked as Geant4 tracks it: the photon reflects at its face (Fresnel) or refracts in and is absorbed on its first
+step, on a mesh as on any solid (decision 8).
 
-- **The band where a volume is.** Both rules compare a length with the navigator's band at the volume's own
-  coordinate scale: the largest |coordinate| of its solid's box over every world placement of it (``_scales``), as the
-  navigator takes its band at a crossing's coordinates.
-- **Absorbed at entry.** A mesh volume's material whose ABSLENGTH is below the band of every mesh volume of it at
-  every knot is bound opaque: Geant4 refracts a photon in and absorbs it
-  within that length, and lumen's navigator does not track inside a mesh (the facet rule). Its surfaces still apply.
-  Elsewhere such a medium is tracked as Geant4 tracks it (the photon refracts in and is absorbed on its first step).
 - **A thin layer makes the detector float64** (``thin_layers``, after the sensor set is known). A volume whose
   light matters inside it -- a WLS material's (WLSABSLENGTH) or a sensor's -- with a wall thinner than float32's
   contact tolerance where it is placed (``lumen.rules.navigation.contact``: K_ON bands, closer than which the
   navigator takes two faces for one and steps over the layer) is written with precision "float64", whatever its
   solid: its wall is a float64 chord census of the solid (``lumen.geometry.walls``), one per distinct solid.
-  ``lumen.load`` then uses float64; float32 asked for warns (``PrecisionWarning``). A recipe's float64 stays.
+  ``lumen.load`` then uses float64, and refuses float32. A recipe's float64 stays.
 
 The union split by leaf count is the navigator build's rule (``lumen.build.lowering.split_unions``).
 """
@@ -44,14 +40,12 @@ from lumen.build import lowering
 from lumen.format import schema
 from lumen.geometry import solids as so
 from lumen.rules import keys
-from lumen.rules.navigation import band, contact
-
-ORIGIN = "import"
+from lumen.rules.navigation import contact
 
 
 def apply(df: schema.DetectorFile) -> schema.DetectorFile:
     """Return the detector file with the general import rules applied (see the module docstring)."""
-    return absorbed_at_entry(geant4_10(df))
+    return geant4_10(df)
 
 
 def _detector_lvs(df):
@@ -92,30 +86,6 @@ def _scales(df, lvs) -> dict:
 
     walk(df.world, np.eye(3), np.zeros(3))
     return out
-
-
-def absorbed_at_entry(df: schema.DetectorFile) -> schema.DetectorFile:
-    """Bind opaque every mesh volume's material that absorbs within the band where its meshes are, at every knot."""
-    lvs = _detector_lvs(df)
-    mesh_lvs = [
-        lv for lv in sorted(lvs) if df.volumes[lv].solid and df.solids[df.volumes[lv].solid].type == "tessellated"
-    ]
-    scale = _scales(df, mesh_lvs) if mesh_lvs else {}
-    meshes = {df.volumes[lv].material for lv in mesh_lvs}
-    mats, rep = dict(df.materials), list(df.report)
-    for name in sorted(m for m in meshes if m in mats):
-        a, o = mats[name].properties.get("ABSLENGTH"), mats[name].optics
-        b = min(band(scale[lv]) for lv in mesh_lvs if df.volumes[lv].material == name)  # the finest band it is at
-        if a is None or o.name != "geant4" or float(np.max(a.value)) >= b:
-            continue
-        note = (
-            f"mesh material with ABSLENGTH < {b:.3g} m (the band where its meshes are) at every knot: absorbed at entry"
-        )
-        mats[name] = dataclasses.replace(
-            mats[name], optics=schema.OpticsModel("lumen:opaque", settings={}, origin=ORIGIN, note=note)
-        )
-        rep.append(f"import: material {name} bound opaque ({note})")
-    return dataclasses.replace(df, materials=mats, report=tuple(rep))
 
 
 def thin_layers(df: schema.DetectorFile, is_sensor=None) -> schema.DetectorFile:

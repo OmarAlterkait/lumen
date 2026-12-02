@@ -41,7 +41,8 @@ def _reader(tab, pk, r, lam):
 
     def get(c):
         if c not in tab.params:  # no row reads it as a parameter and the rows' constant is one: a literal
-            v = tab.consts[c][0]
+            a = np.asarray(tab.consts[c])
+            v = a[0] if a.shape[0] else np.zeros(a.shape[1:], a.dtype)  # (no rows: a value no crossing reads)
             return literal(v) if np.ndim(v) else F32(v)
         v = pk[c]
         if c not in tab.laws:

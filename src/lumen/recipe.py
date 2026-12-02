@@ -19,7 +19,7 @@ from dataclasses import KW_ONLY, dataclass
 from pathlib import Path
 
 from lumen.format import schema
-from lumen.format.check import check
+from lumen.format.check import StructureError, check
 from lumen.format.io import sha256_file
 from lumen.format.result import ImportResult
 from lumen.format.sensorsets import SensorGroup, SensorSet
@@ -121,7 +121,8 @@ def import_structure(df: schema.DetectorFile, sensor_set: SensorSet | None = Non
     ``sensor_columns(df, sensor_paths)`` gives the id-map columns from the sensors' paths (a recipe's; None: the
     set's own). A recipe (``Recipe.apply``) and the YAML reader finish here. The detector volume is closed as Geant4
     transports light (``lumen.build.binding.detector_volume_closed``): a recipe's that light leaves into a volume with
-    RINDEX grows to it, each step in the report.
+    RINDEX grows to it, each step in the report. A detector volume with no material Geant4 transports light in is
+    refused (``binding.refuse_dark``).
     """  # noqa: D205
     from lumen.build import binding, import_rules, lowering
 
@@ -130,6 +131,7 @@ def import_structure(df: schema.DetectorFile, sensor_set: SensorSet | None = Non
     closed, grown = binding.detector_volume_closed(df)
     if grown:
         df = dataclasses.replace(df, detector_volume=closed, report=tuple(df.report) + grown)
+    binding.refuse_dark(df, StructureError)
     sset = sensor_set or SensorSet(())
     df = import_rules.thin_layers(df, sset.is_sensor)  # the precision a thin WLS or sensor volume needs
     loaded = lowering.lower(df, detector=df.detector_volume, sensors=sset.is_sensor)

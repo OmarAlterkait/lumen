@@ -52,6 +52,36 @@ def test_geant4_complex_index_only_without_reflectivity():
     assert (one.params["nr"], one.params["nk"]) == (1.9, 1.6)
 
 
+def test_a_metal_s_complex_index_below_one_is_read_and_its_fresnel_kept():
+    """A metal's real index is below 1 (silver 0.13 + 2.0i): Geant4 reads any REALRINDEX, and lumen refused it at load
+    (its range was [1, inf], a dielectric's). The range is now (0, inf) for the key, its table law and the type's nr;
+    0 itself has no Fresnel amplitudes. The reflectance is the exact one."""
+    import jax.numpy as jnp
+
+    from lumen._core import domains
+    from lumen.media import laws
+    from lumen.params import Params
+    from lumen.rules.keys import PARAMS
+    from lumen.surfaces import fresnel
+
+    e = rules.geant4_sensor(surf(REALRINDEX=prop("REALRINDEX", [0.13, 0.5], E2),
+                                 IMAGINARYRINDEX=prop("IMAGINARYRINDEX", [2.0, 4.86], E2)))  # fmt: skip
+    assert e.surface_type is types.PHOTOCATHODE
+    law, tab = e.params["nr"]
+    laws.validate(law, tab)  # was: "index out of range ... allowed [1.0, inf]"
+    for lo_hi in (PARAMS["REALRINDEX"].range, types.G4_COMPLEX.params["nr"].range):
+        assert domains.admits(np, np.array([0.13, 0.95, 1.0, 3.0]), *lo_hi).all()
+        assert not domains.admits(np, np.array([0.0, -0.1, np.inf]), *lo_hi).any()
+    p = Params({"s/C/REALRINDEX": 1.5}, {"s/C/REALRINDEX": PARAMS["REALRINDEX"]}, {})
+    assert float(p.set("s/C/REALRINDEX", 0.13)["s/C/REALRINDEX"]) == np.float32(0.13)
+    with pytest.raises(ValueError, match="outside"):
+        p.set("s/C/REALRINDEX", 0.0)
+    for nr, nk in ((0.13, 2.0), (0.49, 4.86), (0.5, 0.0)):
+        exact = abs((1.33 - complex(nr, nk)) / (1.33 + complex(nr, nk))) ** 2
+        got = float(fresnel.unpolarised_absorbing_reflectance(jnp.float32(1.0), 1.33, nr, nk))
+        assert abs(got - exact) < 1e-5
+
+
 def test_geant4_finishes_and_types():
     g = rules.geant4_sensor(surf(finish="ground", value=0.5, EFFICIENCY=prop("EFFICIENCY", 1.0)))
     assert g.surface_type is types.GLISUR_METAL

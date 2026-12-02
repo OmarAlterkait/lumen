@@ -109,18 +109,18 @@ def crossing(v, pre, post, rel):
     return stype, origin, reason, side
 
 
-def coincident(inside_pb, inside_qb, rp, rq, across=False):
-    """Return "outward" / "inward" when p -> q via b is a coincident face, else None.
+def coincident(inside_pb, inside_qb, rp, rq):
+    """Return "outward" / "inward" / "across" when p -> q via b is a coincident face, else None.
 
     ``inside_pb``: p is a daughter of b; ``inside_qb``: q is; ``rp`` the relations of b to p met so far, ``rq`` those
-    of q to b. ``across`` (a detector with a border read across coincident faces): also "across", out of one volume and
-    into another across a face both share (cousins: p in b, b's face on its sibling's, q in that).
+    of q to b. "across": out of one volume and into another across a face both share (cousins: p in b, b's face on its
+    sibling's, q in that), where Geant4 steps from p straight into q.
     """
     if inside_pb and rq & set(OUTWARD) and rp & {"mother", "outward"}:
         return "outward"
     if inside_qb and rp & set(INWARD) and rq & {"daughter", "inward"}:
         return "inward"
-    if across and ((inside_qb and rp & {"outward", "across"}) or (inside_pb and rq & {"inward", "across"})):
+    if (inside_qb and rp & {"outward", "across"}) or (inside_pb and rq & {"inward", "across"}):
         return "across"
     return None
 

@@ -57,19 +57,27 @@ on the CPU (navigator face misses); on 0.6.2 it is, on the CPU and the GPU. tall
 `docs/dev/validation.md`.
 **Revisit.** When tallymap supports a newer jax and the cache check passes on it.
 
-## 8. Absorbed at entry, on meshes only
+## 8. Absorbed at entry, on meshes only (replaced, 0.2.3: a mesh is tracked as Geant4 tracks it)
 
-**Decision.** A mesh volume's material whose ABSLENGTH is below the band floor at every knot is bound opaque.
-Elsewhere such a medium is tracked as Geant4 tracks it.
-**Why.** Geant4 refracts the photon in and absorbs it within a length the navigator cannot resolve, and the navigator
-does not track inside a mesh. Applied to every volume, the rule bound the PMT interiors' Air in SK and ANNIE, whose
-builds then failed (measured).
-**Where.** `build/import_rules.py`.
+**Decision (0.2.3).** No import rule binds a material opaque. A medium whose ABSLENGTH is below the band, on a mesh as
+on any solid, is tracked as Geant4 tracks it: the photon reflects at its face (Fresnel) or refracts in and is absorbed
+on its first step. Until 0.2.2 a mesh volume's material absorbing within the band where its meshes are was bound
+opaque (`lumen:opaque`, origin "import").
+**Why.** The rule dropped the Fresnel share at the mesh's face (0.0387 at normal incidence, 0.054 at 45 deg, against a
+CSG box of the same material and Geant4), bound every other volume of the material opaque too (ANNIE's tank wall `WC`),
+and depended on whether the mesh was inside the recipe's detector volume before it was closed. Without it a mesh gives
+the CSG box's numbers exactly, and ANNIE, the one detector the rule fired on, gives bit-identical arrivals and
+derivatives (the MC gate's photons and keys, 16 seeds x 65,536 photons, 0.2.2 against 0.2.3 on one GPU). The 0.1 failure that led to it was the all-volumes version (the PMT interiors' Air).
+**Where.** `build/import_rules.py` (no rule); `build/binding.absorbed_at_entry` stays (it closes the detector volume).
 
-## 9. A WLS film is a volume the navigator resolves; a thinner one is refused
+## 9. A WLS film is a volume the navigator resolves (its refusal: replaced by 29's rule)
 
-**Decision (0.2, user 2026-11-19).** A box of a WLS material thinner than the float32 band where it is placed is
-refused at conversion; lumen lowers no film onto a surface (no layered surface, no `lumen:wls_film`). A recipe makes
+**Decision (0.2, user 2026-11-19; the refusal replaced in 0.2.2, the rule made to hold in 0.2.3).** A WLS or sensor
+volume thinner than float32 resolves where it is placed makes its detector float64 (decision 29's rule; until 0.2.2 a
+thin WLS box was refused at conversion), and nothing runs it in float32: `lumen.load(precision="float32")` on such a
+detector is refused (it warned, then ran the layer untracked), and a float64 navigator without JAX's 64-bit mode is
+refused where it is made (`geometry.navigate.Navigator`; its arrays would have become float32 on the device, silently).
+lumen lowers no film onto a surface (no layered surface, no `lumen:wls_film`). A recipe makes
 such a film a volume: SBND's 23 nm TPB on its CPA foil becomes the front half of the foil (25.4 um of TPB, bulk WLS
 with TPB's tables) on a 25.4 um vm2000 half that keeps the Surface_vm2000 skin (lumen-tpc, origin "recipe").
 **Why.** Below the band two crossings are one. The split slab is G4OpWLS's own law on the film (TPB absorbs the VUV
@@ -77,7 +85,8 @@ within ~1e-14 m and is index-matched to LAr; d/L ~2.5e-7 in the visible; WLSTIME
 volume by at most 0.2 ps of flight, ~50 um x tan(theta) laterally and ~1e-4 of side-face entries, and the slab is
 1.7 contact tolerances thick at a 4 m scale (tested: `tests/unit/test_navigator.py`). It removes the film lowering
 from six modules, the layered kernel branch and the photon's layer state.
-**Where.** `build/import_rules.py`, `rules.navigation.band`; lumen-tpc's SBND recipe.
+**Where.** `build/import_rules.py` (`thin_layers`), `api.load`, `geometry/navigate.py` (`rules.navigation.check_x64`),
+`rules.navigation.band`; lumen-tpc's SBND recipe.
 
 ## 10. The hit angle at the crossing point, in the sensor's own frame
 
@@ -341,7 +350,8 @@ own distance (4e7cff6). float32 stays the default: float64 changed no validated 
 (0.2 sigma in total charge at most, 2^22 photons) and costs 1.96 to 4.1 times their time on an A100.
 A recipe states the precision its detector needs (`Recipe(..., precision="float64")`), which is stored in the detector
 file and is what `load` uses when the caller passes none, so a detector that needs float64 is not loaded wrong by
-default; an explicit `precision=` wins over it, and float32 on such a detector warns once (`PrecisionWarning`).
+default; float32 asked for on such a detector is refused (0.2.3; it warned once, `PrecisionWarning`, and ran the
+layers untracked), and so is a float64 navigator without JAX's 64-bit mode (decision 9).
 **Why.** float32's band at a decision is that of the photon's ray, its start's largest coordinate plus the distance
 travelled (`geometry/navigate.py`, `geometry/csg.py`), so a coating a few bands thick where it sits is tracked or not
 depending on where each photon came from. Measured on a coating under a gas volume against exact float64 geometry,
@@ -398,3 +408,19 @@ on that box with `WLSABSLENGTH` 0 at 2 and 7 eV agrees with Geant4 at every ener
 sigma), at the zeros and beyond the table too.
 **Where.** `_core/domains.py` (`LENGTH`), `media/bulk.py` (`rate`, `validate`), `media/laws.py`, `tools/space.py`;
 `tests/unit/test_laws.py`, `tests/unit/test_validate.py`.
+
+## 31. A complex-index reflector keeps its own Fresnel state
+
+**Decision (0.2.3).** A complex-index reflector (`PHOTOCATHODE`: dielectric_metal with REALRINDEX and
+IMAGINARYRINDEX, no REFLECTIVITY) reflects the photon's Jones state with its complex amplitudes r_s and r_p. Geant4's
+polished DielectricMetal (`DoReflection`) applies the perfect mirror map to the state instead. This is a stated
+departure from matching Geant4 in distribution.
+**Why.** The reflectance is the same: lumen's against Geant4's GetReflectivity agrees to 5.5e-7 (float32) over 300
+random incidences, indices and states. The state differs: at n1 = 1.47 onto 2.9 + 1.6i at 50 deg the s share of the
+reflected light is 0.802 in lumen against 0.651 in Geant4. Averaged over the orientation of the next interface the two
+give the same light; at a parallel next interface (a cathode on a window) the next reflection is 23 to 29 % higher
+(relative). lumen's state is the one Fresnel's equations give for a metal, and Geant4 is not uniform itself (its unified
+non-polished branch projects the state onto TE or TM). No shipped detector has a complex-index surface. The strict
+alternative is one line (`types._complex` returning the mirror's amplitudes).
+**Where.** `surfaces/types.py` (`_complex`), `surfaces/polar.py` (conventions).
+**Revisit.** If a detector with a complex-index cathode behind a parallel window is validated against Geant4.

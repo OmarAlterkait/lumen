@@ -189,9 +189,9 @@ PARAMS = {
     "GROUPVEL": Param("", (0.0, C_VACUUM)), "RS_SCALE_FACTOR": POSITIVE,
     "ISOTHERMAL_COMPRESSIBILITY": POSITIVE, "SCINTILLATIONYIELD": POSITIVE,
     **dict.fromkeys(SCINTILLATION_KEYS["rises"], POSITIVE),
-    # a complex index (lumen.rules.optics.complex_index): its real part read through an index law, its imaginary part
+    # a complex index (lumen.rules.optics.complex_index): its real part > 0 (a metal's below 1), its imaginary part
     # an extinction (k >= 0)
-    "REALRINDEX": Param("", domains.INDEX), "IMAGINARYRINDEX": POSITIVE,
+    "REALRINDEX": Param("", domains.REAL_INDEX), "IMAGINARYRINDEX": POSITIVE,
     "sigma_alpha": Param("rad", (SIGMA_MIN, SIGMA_MAX)),  # unified's opticalsurface value
     "polish": Param("", (0.0, 1.0 - GLISUR_R_MIN)),  # glisur's opticalsurface value
     "entry_efficiency": FRACTION,  # a sensor group's efficiency on entry (its setting)

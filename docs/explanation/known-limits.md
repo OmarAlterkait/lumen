@@ -193,7 +193,7 @@ conversion, each WLS (WLSABSLENGTH) or sensor volume's solid, whatever its type,
 (`lumen.geometry.walls`: the median over fixed-seed chords of the wall crossed perpendicular to the entry face). A wall
 below float32's contact tolerance where the volume is placed (`K_ON` bands at its largest coordinate) writes the
 detector file with precision "float64" and a report line naming the volumes (`lumen.build.import_rules.thin_layers`).
-`lumen.load` uses it; `precision="float32"` asked for warns (`PrecisionWarning`). A recipe may state float64 too
+`lumen.load` uses it and refuses `precision="float32"`. A recipe may state float64 too
 (`Recipe(..., precision="float64")`).
 
 **Measured.** No released family detector is switched (thinnest WLS or sensor wall over the contact tolerance: SBND's

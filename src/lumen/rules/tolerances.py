@@ -37,7 +37,8 @@ count of operations; ``BAND_FLOOR`` is a choice (a point at the origin), not der
   instance boxes), ``LINEAR_REL``, ``TORUS_AXIAL``, ``PARALLEL``, ``SLOPE_REL`` (a coefficient this small relative
   to its scale is zero);
 - the solids' equality tests: ``FULL_PHI_TOL``, ``ANGLE_TOL`` (1.4 ulp of pi), ``CYLINDER_REL``, ``MERGE_REL``,
-  ``SHARE_TOL``, ``DEGENERATE_FACE`` (a few to a few thousand eps64 of the quantity compared); ``Z_TOL`` and
+  ``SHARE_TOL`` (a few to a few thousand eps64 of the quantity compared), ``DEGENERATE_FACE`` (45 eps64 of a face's
+  own size squared); ``Z_TOL`` and
   ``CONVEX_TOL`` are absolute (a length in m, an eigenvalue of an unnormalised A), below one eps64 ulp of a coordinate
   beyond 4.5 m, so an exact-equality test there; ``VERTEX_TOL``, ``TWIST_TOL``, ``HALF_TURN_MARGIN`` (1e-9: 4.5e6
   eps64) are choices of a decimal input's resolution, not float64 error bounds;
@@ -110,7 +111,7 @@ Z_TOL = 1e-15  # m: polycone / polyhedra sections thinner than this are dropped
 MERGE_REL = 1e-12  # relative: consecutive polycone sections affine to this are one section
 SHARE_TOL = 1e-12  # plane normals / quadric coefficients this close are the same surface (relative)
 CONVEX_TOL = 1e-15  # an eigenvalue of A above -this is non-negative (a convex quadric)
-DEGENERATE_FACE = 1e-14  # a face whose normal is this small (relative to the size squared) has collapsed
+DEGENERATE_FACE = 1e-14  # a face whose normal is at most this, relative to its longest chord squared, has collapsed
 VERTEX_TOL = 1e-9  # relative: a polytope vertex beyond a face plane by more than this is not convex
 TWIST_TOL = 1e-9  # m: an arb8 side face twisted by more than this is not planar
 HALF_TURN_MARGIN = 1e-9  # rad: a polyhedra side spans at most pi - this in its bounding radius

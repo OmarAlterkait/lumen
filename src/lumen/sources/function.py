@@ -151,8 +151,12 @@ class FunctionSource(Source):
     def emit(self, params, key, n: int, first_id=0, samples=None, *, reference=None):
         """Return photons ``first_id .. first_id + n - 1`` of the function's ``samples`` (default n) photons under
         ``key``: one draw of them all, so photon i is the same whatever the chunks. A tangent on a parameter that
-        moves the light (``MOVING``), or reaching the photons' x, d or lam, is refused. ``reference``: unused (the
-        function draws its photons from its own density)."""  # noqa: D205, D209
+        moves the light (``MOVING``), or reaching the photons' x, d or lam, is refused. A ``reference`` is refused
+        when the function has parameters: it draws its photons at their live values, never at a reference's."""  # noqa: D205, D209
+        if reference is not None and self.declared:
+            raise ValueError(f"source {self.name!r}: a function source draws its photons at its parameters' live "
+                             "values, so a reference= would not hold its draw fixed: run it without "
+                             "reference=")  # fmt: skip
         v = self.values(params)
         v = {k: refusing(f"source {self.name!r}: {k} {MOVES}")(a) if k in self.MOVING else a for k, a in v.items()}
         key = jax.random.key_data(key) if jnp.issubdtype(jnp.asarray(key).dtype, jax.dtypes.prng_key) else key
@@ -162,7 +166,7 @@ class FunctionSource(Source):
 
     def emitter(self, params, key, samples: int, *, reference=None):
         """Return ``rows(first_id, n)`` of one draw of all ``samples`` photons: the function is called once per run."""
-        whole = self.emit(params, key, samples, 0, samples)
+        whole = self.emit(params, key, samples, 0, samples, reference=reference)
         return lambda first_id, n: jax.tree_util.tree_map(
             lambda a: jnp.take(a, first_id + jnp.arange(n, dtype=jnp.int32), axis=0, mode="fill", fill_value=0), whole
         )

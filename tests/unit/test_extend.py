@@ -136,6 +136,20 @@ def test_a_source_function_is_called_once_per_run(monkeypatch):
     np.testing.assert_array_equal(np.concatenate([np.asarray(c.x) for c in chunks]), np.asarray(whole.x))
 
 
+def test_a_source_function_with_parameters_refuses_a_reference():
+    """It draws at its parameters' live values, so a reference= held nothing (photons bitwise those of any other
+    reference) and a finite difference at a seed was not the derivative: refused, at emit and through simulate."""
+    import jax
+
+    led = _led()
+    p = led.parameters()
+    with pytest.raises(ValueError, match="would not hold its draw fixed"):
+        led.emit(p, jax.random.PRNGKey(1), 64, reference=p.set("source/led/m", 5.0))
+    with pytest.raises(ValueError, match="would not hold its draw fixed"):
+        led.emitter(p, jax.random.PRNGKey(1), 64, reference=p)
+    led.emitter(p, jax.random.PRNGKey(1), 64)  # no reference: the draw at the live values, as before
+
+
 def test_a_source_function_refuses_what_it_cannot_differentiate():
     import jax
     import jax.numpy as jnp
@@ -420,6 +434,36 @@ def test_check_source_compares_the_draws_with_a_density():
     assert good.passes, good
     bad = check_source(led, logpdf=lambda d: 2.0 * jnp.log(jnp.clip(-d[2], 1e-12)))
     assert not bad.passes, bad
+
+
+def test_check_source_finds_a_hole_in_the_draws():
+    """An isotropic source dark in one cell (1/256 of the sphere, ~256 expected draws) against the isotropic density:
+    each cell's variance was its observed sum of w^2 (Neyman), so the empty cell left the chi^2 and the hole passed;
+    with the expected variance it fails. Without the hole it passes."""
+    import math
+
+    import jax
+    import jax.numpy as jnp
+
+    from lumen.tools.extend import check_source
+
+    def iso(hole):
+        @lumen.source(name=f"iso{int(hole)}")
+        def draw(v, key, n):
+            u = jax.random.uniform(key, (n, 2))
+            mu, phi = 2.0 * u[:, 0] - 1.0, 2.0 * math.pi * u[:, 1]
+            r = jnp.sqrt(jnp.clip(1.0 - mu * mu, 0.0, 1.0))
+            d = jnp.stack([r * jnp.cos(phi), r * jnp.sin(phi), mu], -1)
+            dark = hole & (mu < -1.0 + 2.0 / 16) & (phi < 2.0 * math.pi / 16)  # the first cell emits nothing
+            return lumen.Photons(x=jnp.zeros((n, 3)), d=d, t=jnp.zeros(n), lam=jnp.full(n, 420.0),
+                                 w=jnp.where(dark, 0.0, 1.0 / n))  # fmt: skip
+
+        return draw
+
+    flat = lambda d: jnp.float32(0.0)  # noqa: E731
+    assert check_source(iso(False), logpdf=flat).passes
+    holed = check_source(iso(True), logpdf=flat)
+    assert not holed.passes and holed.ndf == 255, holed
 
 
 def test_every_module_the_guide_names_resolves_after_a_bare_import():
