@@ -3,29 +3,27 @@
 # compilers (g4ref is compiled from lumen's source on first use, in the same container as lumen). Geant4's and ROOT's
 # tarballs are pinned by sha256, WCSim by commit, Ubuntu's packages by the lumen image's archive snapshot.
 # /opt/lumen-sim/toolchain.json identifies the tool chain; a reference's key hashes the parts of it the reference's tool
-# uses (lumen.compare.recipes), never the image. Build from the repository's root, on the lumen image
+# uses (lumen.compare.recipes), never the image. Geant4, ROOT and WCSim are compiled in their own image,
+# lumen-sim-toolchain (tools/images/lumen-sim-toolchain/), rebuilt only when its inputs change; this image copies their
+# /opt directories onto lumen. Build from the repository's root, on the lumen and toolchain images
 # (docs/howto/images.md):
 #
-#   docker build -f tools/images/lumen-sim/Dockerfile --build-arg LUMEN=lumen -t lumen-sim .
+#   docker build -f tools/images/lumen-sim/Dockerfile \
+#     --build-arg LUMEN=lumen --build-arg TOOLCHAIN=lumen-sim-toolchain -t lumen-sim .
 ARG LUMEN=lumen
+ARG TOOLCHAIN=lumen-sim-toolchain
 
-# lumen with what Geant4, ROOT and WCSim need to build and, for g4ref and WCSim's ROOT dictionary, to run
-FROM ${LUMEN} AS base
+FROM ${TOOLCHAIN} AS toolchain
+
+# lumen with what Geant4, ROOT and WCSim need to run and, for g4ref and WCSim's ROOT dictionary, to compile against
+FROM ${LUMEN}
 SHELL ["/bin/bash", "-euo", "pipefail", "-c"]
 RUN apt-install build-essential cmake libxerces-c-dev libexpat1-dev zlib1g-dev liblzma-dev libzstd-dev liblz4-dev \
     libxxhash-dev libpcre3-dev libfreetype6-dev libgsl-dev libtbb-dev
-
-FROM base AS build
-RUN apt-install curl
-COPY tools/images/wcsim/ /opt/src/wcsim-patches/
-COPY tools/images/lumen-sim/build.sh /opt/src/build.sh
-RUN bash /opt/src/build.sh
-
-FROM base
-COPY --from=build /opt/geant4 /opt/geant4
-COPY --from=build /opt/root /opt/root
-COPY --from=build /opt/wcsim /opt/wcsim
-COPY --from=build /opt/lumen-sim /opt/lumen-sim
+COPY --from=toolchain /opt/geant4 /opt/geant4
+COPY --from=toolchain /opt/root /opt/root
+COPY --from=toolchain /opt/wcsim /opt/wcsim
+COPY --from=toolchain /opt/lumen-sim /opt/lumen-sim
 RUN mv /opt/lumen-sim/licenses/* /licenses/ && rmdir /opt/lumen-sim/licenses
 
 ENV ROOTSYS=/opt/root \

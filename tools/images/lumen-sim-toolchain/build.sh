@@ -1,8 +1,8 @@
 #!/bin/bash
-# Build Geant4, ROOT and WCSim into /opt/{geant4,root,wcsim} from their pinned sources (lumen-sim/Dockerfile's build
-# stage, run in /opt/src with WCSim's patches in /opt/src/wcsim-patches), and write /opt/lumen-sim: toolchain.json (what
-# a reference's key hashes, lumen.compare.recipes), env.sh (the environment, as the Dockerfile's ENV sets it),
-# build-stats.json and the three projects' licenses.
+# Build Geant4, ROOT and WCSim into /opt/{geant4,root,wcsim} from their pinned sources (the build stage of
+# lumen-sim-toolchain/Dockerfile, run in /opt/src with WCSim's patches in /opt/src/wcsim-patches), and write
+# /opt/lumen-sim: toolchain.json (what a reference's key hashes, lumen.compare.recipes), env.sh (the environment, as
+# lumen-sim/Dockerfile's ENV sets it), build-stats.json and the three projects' licenses.
 set -euo pipefail
 G4=10.07.p04; G4_SHA=66bb263042af5e122034c29935b89908c45b85f30d2e9e3c454805b99a603e29
 ROOT=6.26.16; ROOT_SHA=5defb828d382649dc689440550f8241476a4071e0f0c6029697163baddb29e7b

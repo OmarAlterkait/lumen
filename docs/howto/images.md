@@ -65,24 +65,36 @@ Two reference environments are not published, and no image here holds them:
 Every input is pinned: the base image by digest, Ubuntu's packages by an archive snapshot (`UBUNTU_SNAPSHOT`,
 snapshot.ubuntu.com), every Python package by version (`tools/images/lumen/requirements.txt`, installed without
 resolving), tallymap and WCSim by commit, Geant4's and ROOT's source tarballs by sha256. The builds download all of
-these, so the build host needs the network. Build from the repository's root, `lumen` first, then `lumen-sim` on it:
+these, so the build host needs the network. Build from the repository's root: `lumen`, the tool chain
+(`lumen-sim-toolchain`: Geant4, ROOT and WCSim compiled on the same pinned Ubuntu, with the same packages), then
+`lumen-sim`, which copies the tool chain's `/opt` directories onto `lumen`:
 
 ```bash
 docker build -f tools/images/lumen/Dockerfile -t lumen .
-docker build -f tools/images/lumen-sim/Dockerfile --build-arg LUMEN=lumen -t lumen-sim .
+docker build -f tools/images/lumen-sim-toolchain/Dockerfile -t lumen-sim-toolchain .
+docker build -f tools/images/lumen-sim/Dockerfile --build-arg LUMEN=lumen --build-arg TOOLCHAIN=lumen-sim-toolchain \
+  -t lumen-sim .
 apptainer build lumen-sim.sif docker-daemon://lumen-sim:latest        # a SIF of it, if you want one
 ```
 
-`lumen` takes minutes; `lumen-sim` compiles Geant4, ROOT and WCSim (15 minutes on 64 cores; expect hours on a few)
-and needs about 5 GB of disk for the three build trees. `LUMEN` names the lumen image to build on: the published one
-by digest (`--build-arg LUMEN=ghcr.io/omaralterkait/lumen@sha256:<digest>`) gives lumen-sim the same base as the
-release's.
+`lumen` and `lumen-sim` take minutes; the tool chain compiles Geant4, ROOT and WCSim (15 minutes on 64 cores; 50 to 80
+minutes on GitHub's 4-core runners) and needs about 5 GB of disk for the three build trees. `LUMEN` and `TOOLCHAIN` name
+the images to build on: the published ones by digest (`--build-arg LUMEN=ghcr.io/omaralterkait/lumen@sha256:<digest>`,
+`TOOLCHAIN=ghcr.io/omaralterkait/lumen-sim-toolchain@sha256:<digest>`) skip the compilation and give lumen-sim the same
+contents as the release's.
 
 The workflow `.github/workflows/images.yml` runs on every push (and by hand): it builds `lumen` and pushes it as
-`sha-<commit>` (a `vX.Y.Z` tag: as `X.Y.Z`), builds `lumen-sim` on that `lumen` by digest and pushes it likewise,
-and lists both digests in the run's summary. The tag is passed to the build as `IMAGE_VERSION` and the commit as
-`IMAGE_REVISION`, for the labels; a local build without them is labelled `unversioned`. A tag already published for
-the same commit is not rebuilt; one published for another commit is refused.
+`sha-<commit>` (a `vX.Y.Z` tag: as `X.Y.Z`), builds `lumen-sim` from that `lumen` and the tool chain (by digest) and
+pushes it likewise, and lists both digests in the run's summary. The tool chain is built only when its inputs change
+(`tools/images/lumen-sim-toolchain/`, `tools/images/wcsim/`, `tools/images/apt-install.sh`): its image is tagged `in-<16
+hex digits of their hash>`, and a run whose inputs already have an image uses it. `lumen-sim` is built with `docker
+buildx bake` (`tools/images/docker-bake.hcl`) on lumen's build steps rather than on the pushed `lumen` image, whose
+digest changes with every commit's labels: lumen's steps come from the cache, so `lumen-sim`'s own steps are cached too,
+and the workflow checks that the `lumen-sim` it pushes starts with exactly the pushed `lumen`'s layers. Layers are
+cached in the registry (`ghcr.io/omaralterkait/lumen-buildcache`), for every branch and tag. A release tag's run does
+not wait for the branch run of its commit. The tag is passed to the build as `IMAGE_VERSION` and the commit as
+`IMAGE_REVISION`, for the labels; a local build without them is labelled `unversioned`. A tag already published for the
+same commit is not rebuilt; one published for another commit is refused.
 
 ## Sizes and build times
 
@@ -94,3 +106,7 @@ compressed):
 | SIF file | 3.58 GB | 4.87 GB |
 | build | 2 min 53 s | 14 min 36 s (Geant4 171 s, ROOT 523 s, WCSim 29 s) |
 | installed on top of `lumen` | | Geant4 1.4 GB (with its datasets), ROOT 314 MB, WCSim 35 MB |
+
+On GitHub's 4-core runners (`images` workflow), a push that changes the tool chain's inputs takes 1 h 14 min, the tool
+chain's compilation 60 min of it (Geant4, ROOT, WCSim); a push that changes neither the tool chain's nor lumen's inputs
+takes 1 min 5 s, every step cached (`lumen-sim` copies the tool chain's directories onto `lumen`).

@@ -59,6 +59,14 @@ now, and what to do.
   change (each recipe as merged is the same bytes).
 - **docs/howto/references.md lists what g4ref changes from Geant4 10.7.4**: its five defaults and the flags that
   restore Geant4's own. g4ref.cc names no internal labels.
+- **lumen-sim builds in minutes: Geant4, ROOT and WCSim are compiled in their own image, `lumen-sim-toolchain`.**
+  `tools/images/lumen-sim-toolchain/Dockerfile` compiles them (build.sh, moved there from `tools/images/lumen-sim/`)
+  on the same pinned Ubuntu, snapshot and packages as lumen; `.github/workflows/images.yml` tags it by a hash of its
+  inputs and builds it only when they change, and lumen-sim copies its `/opt` directories onto lumen (built with
+  `docker buildx bake` on lumen's cached build steps, `tools/images/docker-bake.hcl`, so its own steps are cached). The move
+  changes no image content, `toolchain.json` or reference key. Layers are cached in the registry for every
+  branch and tag (they were cached per branch, and lumen-sim never hit), and a release tag's run no longer waits for
+  its commit's branch run. Building lumen-sim yourself now takes `--build-arg TOOLCHAIN=...` (docs/howto/images.md).
 
 ### Refused
 
