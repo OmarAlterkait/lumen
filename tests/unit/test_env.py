@@ -156,13 +156,27 @@ def test_the_version_is_the_source_tree_s_not_another_install_s(monkeypatch):
     assert v != "9.9.9" and (v == "0.0.0" or v[0].isdigit()), v
 
 
-def _host(monkeypatch, tmp_path, cgroup: str, files: dict, available_gb: float):
-    """Point lumen._env at a fake /proc/self/cgroup, cgroup tree and /proc/meminfo; {relative path: text}."""
+def _host(monkeypatch, tmp_path, cgroup: str, files: dict, available_gb: float, slurm: dict | None = None,
+          resident_gb: float = 0.5):  # fmt: skip
+    """Point lumen._env at a fake /proc/self/cgroup, cgroup tree, /proc/meminfo, /proc/self/status and Slurm's memory
+    variables (``slurm``, none by default); {relative path: text}."""
     from lumen import _env
 
     tmp_path.mkdir(parents=True, exist_ok=True)
     (tmp_path / "self_cgroup").write_text(cgroup)
     (tmp_path / "meminfo").write_text(f"MemTotal: 16000000 kB\nMemAvailable: {int(available_gb * 1e9 / 1024)} kB\n")
+    (tmp_path / "status").write_text(f"Name: python\nVmRSS: {int(resident_gb * 1e9 / 1024)} kB\n")
+    for var in (
+        "SLURM_MEM_PER_NODE",
+        "SLURM_MEM_PER_CPU",
+        "SLURM_CPUS_ON_NODE",
+        "SLURM_MEM_PER_GPU",
+        "SLURM_GPUS_ON_NODE",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    for var, value in (slurm or {}).items():
+        monkeypatch.setenv(var, value)
+    monkeypatch.setattr(_env, "PROC_STATUS", tmp_path / "status", raising=False)  # (lumen 0.2.3 read it in place)
     for rel, text in files.items():
         f = tmp_path / "cg" / rel
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -203,3 +217,31 @@ def test_host_memory_finds_the_nearest_limit_above_the_process_and_reclaims_its_
                 {"memory/job_8/memory.limit_in_bytes": "9223372036854771712\n",
                  "memory/job_8/memory.usage_in_bytes": f"{int(15 * g)}\n"}, 6.0)  # fmt: skip
     assert env.host_memory() == 16 * g and env.host_available() == pytest.approx(6 * g, rel=1e-6)
+
+
+def test_a_slurm_job_s_memory_is_its_limit_where_no_cgroup_is_visible(monkeypatch, tmp_path):
+    """A container that mounts its own /sys has no cgroup filesystem (an empty /sys/fs/cgroup), while the job's cgroup
+    limit is enforced outside it: the limit is Slurm's request (per node, or per CPU or per GPU times those on the
+    node, in MB) less this process's resident memory, not the node's MemAvailable. A visible limited cgroup wins; a
+    request of 0 (the whole node) and no request are no limit."""
+    g, mib = 1e9, 2.0**20
+    job = "0::/system.slice/slurmstepd.scope/job_7/step_batch/user/task_0\n"
+    env = _host(monkeypatch, tmp_path / "node", job, {}, 1500.0, {"SLURM_MEM_PER_NODE": "8192"})
+    assert env.host_memory() == 8192 * mib
+    assert env.host_available() == pytest.approx(8192 * mib - 0.5 * g, rel=1e-6)
+    assert "SLURM_MEM_PER_NODE" in env.host_note()
+    env = _host(monkeypatch, tmp_path / "cpu", job, {}, 1500.0,
+                {"SLURM_MEM_PER_CPU": "2048", "SLURM_CPUS_ON_NODE": "4"}, resident_gb=1.0)  # fmt: skip
+    assert env.host_available() == pytest.approx(8192 * mib - 1.0 * g, rel=1e-6)
+    env = _host(monkeypatch, tmp_path / "gpu", job, {}, 1500.0,
+                {"SLURM_MEM_PER_GPU": "4096", "SLURM_GPUS_ON_NODE": "2"})  # fmt: skip
+    assert env.host_memory() == 8192 * mib
+    env = _host(monkeypatch, tmp_path / "all", job, {}, 1500.0, {"SLURM_MEM_PER_NODE": "0"})
+    assert env.host_available() == pytest.approx(1500 * g, rel=1e-6)
+    env = _host(monkeypatch, tmp_path / "none", job, {}, 1500.0)
+    assert env.host_available() == pytest.approx(1500 * g, rel=1e-6)
+    seen = "system.slice/slurmstepd.scope/job_7"
+    env = _host(monkeypatch, tmp_path / "seen", job, {f"{seen}/memory.max": f"{int(4 * g)}\n",
+                                                       f"{seen}/memory.current": f"{int(1 * g)}\n"},
+                1500.0, {"SLURM_MEM_PER_NODE": "8192"})  # fmt: skip
+    assert env.host_memory() == 4 * g and env.host_available() == pytest.approx(3 * g, rel=1e-6)

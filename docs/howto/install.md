@@ -85,3 +85,15 @@ lumen's runs must fit in it. Derivatives take the most: several tangents batched
 keep the photon state once per tangent. lumen checks a run's memory before the launch and raises `MemoryError` when it
 does not fit; on a small card, raise `XLA_PYTHON_CLIENT_MEM_FRACTION` (for example to 0.8) or use fewer samples per
 run.
+
+## Host memory
+
+On the CPU (and for the xla backend where JAX runs on the CPU) a run's memory is the machine's available memory
+(`MemAvailable`), and under a memory limit no more than the limit less what is held against it. The limit is read from
+the process's cgroup (a batch job's, or a container's); where no cgroup with a limit is visible, from the batch
+system: Slurm's `SLURM_MEM_PER_NODE`, or `SLURM_MEM_PER_CPU` or `SLURM_MEM_PER_GPU` times the CPUs or GPUs on the
+node, less this process's resident memory. A container such as `apptainer exec` mounts its own `/sys` without the
+cgroup filesystem, so inside one under Slurm the job's limit comes from those variables; `--cleanenv` removes them,
+and then lumen sees no limit and plans for the whole machine (bind the host's `/sys/fs/cgroup` into the container,
+`-B /sys/fs/cgroup`, to give it the cgroup's own numbers). A run that does not fit the memory it sees is planned in
+smaller launches, or raises `MemoryError`; one planned beyond a limit lumen cannot see is killed by the system.

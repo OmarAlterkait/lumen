@@ -3,6 +3,19 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Fixed
+
+- **A CPU run inside a container under Slurm sees the job's memory limit.** `apptainer exec` mounts its own `/sys`
+  without the cgroup filesystem, so lumen found no cgroup limit and planned a CPU run against the whole machine's
+  available memory (an 8 GB job read 1579 GB). A run whose plan followed that (the readout in one block, the record
+  slots of a run under `jax.jit`) was killed by the job's limit instead of running in smaller launches. Where no
+  limited cgroup is visible, the limit is now Slurm's memory request for the node (`SLURM_MEM_PER_NODE`, or
+  `SLURM_MEM_PER_CPU` / `SLURM_MEM_PER_GPU` times the CPUs / GPUs on the node) less the process's resident memory;
+  a visible cgroup limit is used as before, and without either nothing is capped. `apptainer exec --cleanenv` removes
+  Slurm's variables: bind `-B /sys/fs/cgroup` there (docs/howto/install.md, "Host memory").
+
 ## 0.2.3 - 2026-12-02
 
 ### Results that change

@@ -192,8 +192,10 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   output (charge, time, overflow, arrivals, a records diagnostic) is built from the records by `run.rebuild`, one
   tallymap item per record into exact sums, per block of sensors (`readout.fill.plan`); each add is formed as the
   loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Memory has one plan
-  (`lumen._memory`): every launch takes at most half of the device's free bytes beside the arrays the run keeps (the
-  readout's float32 cells, a launch's records), each part sized from the bytes it states (tallymap's for its launches:
+  (`lumen._memory`): every launch takes at most half of the device's free bytes (a GPU's limit less JAX's use; on the
+  CPU the host's `MemAvailable`, capped by a known memory limit: the nearest limited cgroup, else Slurm's memory
+  request where a container hides the cgroup filesystem, `lumen._env.host_available`) beside the arrays the run keeps
+  (the readout's float32 cells, a launch's records), each part sized from the bytes it states (tallymap's for its launches:
   `tm.max_cells` of a Records output, `tm.call_memory` of the readout's exact cells). Before launch (`api._free`) the
   free bytes pay the readout's float32 cells (and a derivative's tangents) until they are made. A launch with values
   starts at one slot per row, then at the counts' power of two (`run.capacity`), so the records' memory follows the
