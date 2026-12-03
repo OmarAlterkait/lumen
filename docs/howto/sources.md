@@ -1,8 +1,10 @@
 # Light sources
 
 A source says where the light starts, in which direction, when and at what wavelength. `lumen.simulate(det, source,
-...)` takes any of the sources below. Every field is a parameter under `source/<field>`, so you can set it through
-`params` or differentiate with respect to it (trace it: a tangent on `source/position`). Units are m, ns and nm.
+...)` takes any of the sources below. Every field is a parameter under `source/<field>` once the source has added
+its fields to the detector's: `params = lamp.parameters(det.params())`, then `params.set("source/n_photons", 4e5)` and
+`lumen.simulate(det, lamp, params, ...)`. A field can carry a derivative (trace it), except where the light starts (the
+position: below). Units are m, ns and nm.
 
 `n_photons` (or the physics of the source: a track's length, a deposited energy) is how much light the source emits.
 `samples` in `simulate` is how many Monte Carlo photons stand for it; the results are expectations, so doubling

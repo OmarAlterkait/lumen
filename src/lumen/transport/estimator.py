@@ -13,8 +13,9 @@ positive wherever such a live density can be positive and the reference is not: 
 (``lumen.surfaces.types.Interaction.defensive``; c uniform over its outcomes of reference probability 0), GLISUR's
 facet (``lumen.surfaces.facets.covered``; c the shell), a bulk lobe's choice (``lumen.lobes.Lobe.defensive``: Mie's two
 lobes), a scintillation component and a spectrum interval (``lumen.sources``, ``lumen.media.spectra.covered``). When
-such a parameter is keyed (decided by structure, never by a value or a tangent: ``edge_rows``; a source's and a
-spectrum's shares are always parameters) the part is drawn from (1 - e) p_ref + e c over the event's whole
+such a parameter is keyed (decided by structure, never by a value or a tangent: ``edge_rows``; a source's component
+and spectrum shares always; a step dump's step choice only for Cherenkov steps dark below threshold,
+``lumen.sources.steps``) the part is drawn from (1 - e) p_ref + e c over the event's whole
 distribution (a surface's absorption included), e = ``DEFENSIVE_SHARE``, and from p_ref where nothing is covered at the
 reference (e is not paid). The live weight multiplies p_live / q; the reference weight carries the total of the weights
 drawn from (a surface's continuing share, the covering share e / (1 - e) included): the roulette keeps a photon with

@@ -9,9 +9,10 @@ the measured charge.
 
 The likelihood of a sensor's hits (t_k, q_k), k = 1..K in time order, with tau_k = t_k - walk shift(q_k):
 
-    L = prod_k [ rho~(tau_k) dt  f(q_k | m_k)  exp(-Lambda_r(e_{k-1}, tau_k)) ]  exp(-Lambda_r(e_K, g1))
+    L = prod_k [ rho~(tau_k)  f(q_k | m_k)  exp(-Lambda_r(e_{k-1}, tau_k)) ]  exp(-Lambda_r(e_K, g1))
 
-- rho~ the intensity with the time spread widened by the walk's spread at q_k; dt = ``t_window``, a constant;
+- rho~ the intensity (photoelectrons per ns: the node masses through the time spread's density, widened by the walk's
+  spread at q_k, plus the dark rate);
 - m_k = Lambda(tau_k, tau_k + W), the expected other photoelectrons in the window: the window holds 1 + Poisson(m_k)
   photoelectrons, so its measured charge has the density f(q | m) of that compound sum (SPE charges, the threshold,
   the noise, q > 0), whose total r(m) is the probability the window is recorded;
@@ -54,8 +55,7 @@ from lumen.readout.grid import check_sensors
 from lumen.rules.choices import M_GRID_POINTS, Q_NEGATIVE
 from lumen.units import S_PER_NS, TWO_PI
 
-T_WINDOW = 1.0  # ns: the width a hit's time density is taken over (a constant of the likelihood)
-FLOOR = 1e-30
+FLOOR = 1e-30  # a float32 log(0) guard: inert wherever the dark rate (or the light) is above 0
 # float32 arrays of the time nodes one sensor's (one hit's) light holds: the recorded share's cumulative sums and the
 # windows' light through the spread's CDF and survival function (``_record_share``, ``_lambda_r``, ``_mass``)
 SENSOR_ARRAYS = 32
@@ -210,6 +210,13 @@ def _dark(e: ExpectedHits, rows, a, b):
     return rate * jnp.maximum(jnp.minimum(b, g1) - jnp.maximum(a, g0), 0.0)
 
 
+def _dark_rate(e: ExpectedHits, rows, t):
+    """Return the dark photoelectrons per ns of sensors ``rows`` at times t: the rate inside the gate, 0 outside."""
+    g0, g1 = e.hist.gate
+    rate = jnp.broadcast_to(jnp.asarray(e.values["dark_rate"]) * S_PER_NS, e.pe.shape)[rows]
+    return jnp.where((t >= g0) & (t <= g1), rate, 0.0)
+
+
 def _record_share(e: ExpectedHits):
     """Return (the node cells' edges + offset (S, nt + 1), their light Hd (S, nt), dark included, and r (S, nt)).
 
@@ -318,7 +325,7 @@ def _charge_logp(e: ExpectedHits, q, m):
     return jnp.where(big, gauss, jnp.log(dens))
 
 
-def hits_nll(e: ExpectedHits, data: Hits, t_window: float = T_WINDOW):
+def hits_nll(e: ExpectedHits, data: Hits):
     """Return the negative log-likelihood of a measured hit list under the expected hits (the module docstring)."""
     h, m, v = e.hist, e.hist.model, e.values
     g0, g1 = h.gate
@@ -351,14 +358,13 @@ def hits_nll(e: ExpectedHits, data: Hits, t_window: float = T_WINDOW):
         k, tau, start, q, last, extra = (jax.lax.dynamic_slice_in_dim(x, i, b) for x in per)
         eb, rows = _restrict(e, 0, b, rows=k), jnp.arange(b)
         sh = _record_share(eb)
-        lo, hi = tau - 0.5 * t_window, tau + 0.5 * t_window
         gap = _lambda_r(eb, sh, rows, start, tau, cdf, sf)  # no recorded opening before the hit's photoelectron
         tail = jnp.where(last, _lambda_r(eb, sh, rows, tau + W, jnp.full_like(tau, g1), cdf, sf), 0.0)
         Hm, tt = _rows(eb, rows)
         T0 = jnp.broadcast_to(eb.values["t_offset"], eb.pe.shape)[rows]
         pt = m.tts.widened(v["tts"], jnp.reshape(extra, (-1, 1)))
-        dens = _mass(Hm, tt, T0, lo, hi, lambda x: m.tts.cdf(pt, x), lambda x: m.tts.sf(pt, x))
-        dens = jnp.maximum(dens + _dark(eb, rows, lo, hi), FLOOR)
+        dens = jnp.sum(Hm * m.tts.pdf(pt, tau[:, None] - tt - T0[:, None]), -1) + _dark_rate(eb, rows, tau)
+        dens = jnp.maximum(dens, FLOOR)
         extra_pe = _mass(Hm, tt, T0, tau, tau + W, cdf, sf) + _dark(eb, rows, tau, tau + W)
         return -jnp.log(dens) - _charge_logp(e, q, extra_pe) + gap + tail
 

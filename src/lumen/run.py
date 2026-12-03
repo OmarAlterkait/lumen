@@ -67,6 +67,8 @@ from lumen.transport import state
 from lumen.transport.item import HEALTH, fates, start_photon
 from lumen.transport.step import Operands, step
 
+_env.tallymap_cache()  # tallymap's kernels (every one lumen compiles is tm.vmap's, here) under lumen's cache root
+
 MAX_VERTICES = 1 << 22  # the guard (vertices per photon), not a physics cut
 BACKENDS = ("auto", "cpu", "xla")  # lumen's backend names
 # tallymap's name of its kernel backend (exact sums, one thread per photon), compiled for the device JAX places the
@@ -298,8 +300,6 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
     n = rows.x.shape[0]
     name = resolve_backend(backend)[0]
     kernel = name == KERNEL
-    if kernel:
-        _env.tallymap_cache()  # tallymap's kernels under lumen's cache root, not tallymap's own default in HOME
     shapes = {PUSHED: (1, True)}  # (cells, exact) of each sum: health.pushed's, the diagnostics'
     for dg in diagnostics:
         shapes |= dg.outputs()
@@ -441,8 +441,6 @@ def _rebuild(static, rec, n, weights):
     readout, backend, part = static
     readout = readout()
     name = resolve_backend(backend)[0]
-    if name == KERNEL:
-        _env.tallymap_cache()
     mine = set(_moment_names(readout, rec, weights))
     outputs = {k: tm.Sum((cells,), fixed_point=exact) for k, (cells, exact) in readout.outputs().items()
                if (k in mine) == (part == "moments")}  # fmt: skip
@@ -652,11 +650,15 @@ def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:
     """Return (whether a launch with values overflowed its ``slots``, the slots its records need: None when no count
     the slots can hold reports it). tallymap's ``appended`` is exact up to 2^31 - 1 and saturates there (int64 under
     x64), and ``records_dropped`` counts what the slots missed: a drop and a count past the slots are each an
-    overflow, and a need past ``MAX_SLOTS`` is none a launch can have."""  # noqa: D205, D209
+    overflow, and a need past ``MAX_SLOTS`` is none a launch can have. A drop within a count the slots hold is
+    tallymap contradicting itself: refused (RuntimeError), never guessed at."""  # noqa: D205, D209
     a, d = int(appended), int(dropped)
-    if a <= slots and a >= 0 and d == 0:
+    if 0 <= a <= slots:
+        if d:
+            raise RuntimeError(f"tallymap reports {d} deposit records dropped by a launch that appended {a}, within "
+                               f"its {slots} slots: the counts disagree (a tallymap bug; report it)")  # fmt: skip
         return False, slots
-    if a < 0 or a <= slots or a > MAX_SLOTS:  # (a drop the count does not show): no size holds it
+    if a < 0 or a > MAX_SLOTS:  # a wrapped count, or more than any launch holds: no size is known
         return True, None
     return True, pow2(a)
 

@@ -52,6 +52,36 @@ def test_geant4_complex_index_only_without_reflectivity():
     assert (one.params["nr"], one.params["nk"]) == (1.9, 1.6)
 
 
+def test_a_metal_s_complex_index_below_one_is_read_and_its_fresnel_kept():
+    """A metal's real index is below 1 (silver 0.13 + 2.0i): Geant4 reads any REALRINDEX, and lumen refused it at load
+    (its range was [1, inf], a dielectric's). The range is now (0, inf) for the key, its table law and the type's nr;
+    0 itself has no Fresnel amplitudes. The reflectance is the exact one."""
+    import jax.numpy as jnp
+
+    from lumen._core import domains
+    from lumen.media import laws
+    from lumen.params import Params
+    from lumen.rules.keys import PARAMS
+    from lumen.surfaces import fresnel
+
+    e = rules.geant4_sensor(surf(REALRINDEX=prop("REALRINDEX", [0.13, 0.5], E2),
+                                 IMAGINARYRINDEX=prop("IMAGINARYRINDEX", [2.0, 4.86], E2)))  # fmt: skip
+    assert e.surface_type is types.PHOTOCATHODE
+    law, tab = e.params["nr"]
+    laws.validate(law, tab)  # was: "index out of range ... allowed [1.0, inf]"
+    for lo_hi in (PARAMS["REALRINDEX"].range, types.G4_COMPLEX.params["nr"].range):
+        assert domains.admits(np, np.array([0.13, 0.95, 1.0, 3.0]), *lo_hi).all()
+        assert not domains.admits(np, np.array([0.0, -0.1, np.inf]), *lo_hi).any()
+    p = Params({"s/C/REALRINDEX": 1.5}, {"s/C/REALRINDEX": PARAMS["REALRINDEX"]}, {})
+    assert float(p.set("s/C/REALRINDEX", 0.13)["s/C/REALRINDEX"]) == np.float32(0.13)
+    with pytest.raises(ValueError, match="outside"):
+        p.set("s/C/REALRINDEX", 0.0)
+    for nr, nk in ((0.13, 2.0), (0.49, 4.86), (0.5, 0.0)):
+        exact = abs((1.33 - complex(nr, nk)) / (1.33 + complex(nr, nk))) ** 2
+        got = float(fresnel.unpolarised_absorbing_reflectance(jnp.float32(1.0), 1.33, nr, nk))
+        assert abs(got - exact) < 1e-5
+
+
 def test_geant4_finishes_and_types():
     g = rules.geant4_sensor(surf(finish="ground", value=0.5, EFFICIENCY=prop("EFFICIENCY", 1.0)))
     assert g.surface_type is types.GLISUR_METAL
@@ -219,3 +249,31 @@ def test_an_unread_efficiency_under_a_sensor_model_is_recorded_not_warned(tmp_pa
     assert not [w for w in seen if "EFFICIENCY" in str(w.message)]
     notes = [s.note for k, s in det.parts.key_rows.items() if k[-1] == "eff" and s.column == "fixed"]
     assert notes and all("EFFICIENCY (0.5) is not read" in n for n in notes), notes
+
+
+def test_the_qe_check_reads_the_detection_off_axis_too(tmp_path):
+    """D <= A_n bounds the detection of every absorbed photon, not only at normal incidence: a CE rising off axis
+    (0.7 on axis, 1 at 30 deg) with a QE 1.3 times the tank's (0.325 at 380 nm) detects 0.325 at 30 deg above the
+    cathode's A_n 0.3, refused by the run's value check; it read the normal row only (0.23) and admitted it."""
+    import dataclasses
+    import json
+    import sys
+
+    from lumen.build import values
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
+    import example_tank
+
+    d = json.loads((example_tank.DATA / "toy_pmt.json").read_text())
+    d["ce"] = dict(theta_deg=[0.0, 30.0, 60.0, 90.0], values=[0.7, 1.0, 1.0, 0.5])
+    (tmp_path / "ce.json").write_text(json.dumps(d))
+    text = example_tank.GDML.read_text().replace('values="1.5*eV 0.0 5.0*eV 0.0"', 'values="1.5*eV 0.7 5.0*eV 0.7"')
+    (tmp_path / "tank.gdml").write_text(text)
+    group = dataclasses.replace(example_tank.RECIPE.groups[0], values=str(tmp_path / "ce.json"))
+    recipe = dataclasses.replace(example_tank.RECIPE, groups=(group,))
+    det = lumen.load(lumen.convert(tmp_path / "tank.gdml", tmp_path / "tank.lumen", recipe=recipe))
+    p = det.params()
+    values.check(det, p)
+    values.check(det, p.scale("sensors/pmt/qe", 1.15))  # 0.2875 at 30 deg: below A_n
+    with pytest.raises(values.InvalidValue, match="absorptance there"):
+        values.check(det, p.scale("sensors/pmt/qe", 1.3))

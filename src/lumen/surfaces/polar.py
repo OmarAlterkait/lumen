@@ -17,6 +17,11 @@ Conventions, against Geant4 10.7.4 (G4Cerenkov, G4Scintillation, G4OpWLS, G4OpRa
   dielectric facet path) is reflected or refracted with other shares at the later facets. For unpolarised light the
   first event's law is the same, and the facet paths agree with Geant4's (``tests/unit/test_g4_boundary.py``).
 - A reflector without a complex index is the perfect mirror -E + 2 (E . n) n (``MIRROR``); a backscatter gives -E.
+- A complex-index reflector (``PHOTOCATHODE``: REALRINDEX + i IMAGINARYRINDEX) reflects with its complex r_s, r_p, as
+  a metal does; Geant4's polished DielectricMetal applies the mirror map (DoReflection) instead. The share reflected is
+  the same; the reflected state differs where both parts are present, so the next interface's share does too where it
+  lies parallel (+23 to +29 % relative at the next reflection, measured; equal averaged over its orientation). A
+  deliberate departure from matching Geant4 (docs/dev/decisions.md, 31).
 - Lambertian transmission and re-emission are unpolarised.
 """
 

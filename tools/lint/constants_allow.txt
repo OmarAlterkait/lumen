@@ -100,7 +100,8 @@ gdml/importer.py | _stored | 10.0 | 2 | structural | a decimal shift's base
 gdml/lexical.py | <module> | 300 | 1 | choice | no stated reason in place
 gdml/reader.py | GDMLDocument._facets | 5 | 1 | structural | GDML facet vertex count (triangular 3, quadrangular 4)
 gdml/reader.py | GDMLDocument._facets | 4 | 1 | structural | GDML facet vertex count (triangular 3, quadrangular 4)
-gdml/units.py | <module> | * | 60 | published | CLHEP SystemOfUnits.h values (cited in the module docstring)
+gdml/units.py | <module> | * | 99 | published | CLHEP SystemOfUnits.h values and Geant4 10.7.4 G4UnitsTable (cited in the module docstring)
+gdml/units.py | _evaluator_units | * | 33 | published | CLHEP setSystemOfUnits.cc (Geant4 11.2), transcribed line for line
 geometry/bvh.py | <module> | 16 | 1 | choice | stated in place: SAH bins per axis
 geometry/bvh.py | <module> | 8 | 1 | choice | stated in place: a rotation shared by at least this many daughters (or by all) may be a frame group
 geometry/bvh.py | <module> | 4.0 | 1 | choice | stated in place: ... when its daughters' world boxes are at least this times their own (summed surface areas)
@@ -181,6 +182,8 @@ rules/optics.py | _rayleigh_length_f32 | 3.0 | 1 | structural | exact math (Rayl
 sensors/components.py | <module> | 8.0 | 1 | choice | stated in place: Gaussian widths a time kernel reaches: below 1e-15 of its mass lies beyond
 sensors/components.py | component_cdf | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | component_sf | 1e-06 | 1 | choice | no stated reason in place
+sensors/components.py | component_pdf | 1e-06 | 1 | choice | the width floor of component_cdf (the same kernel)
+sensors/components.py | component_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/components.py | TableTTS.moments | 12.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | no stated reason in place
 sensors/components.py | <module> | 3.0 | 1 | structural | exact math (cubic B-spline pieces)

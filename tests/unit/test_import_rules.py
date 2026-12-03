@@ -26,8 +26,9 @@ def convert(tmp_path, text):
 
 def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp_path):
     """A 20 nm WLS box (its wall below float32's contact tolerance where it is placed) is converted in float64, the
-    report naming it, and loading it in float32 warns; the 25.4 um slab (SBND's split TPB) stays float32, tracked as a
-    volume, its material Geant4's (bulk WLS), the foil keeping its skin."""
+    report naming it, and loading it in float32 is refused (it warned, and ran the layer untracked); the 25.4 um slab
+    (SBND's split TPB) stays float32, tracked as a volume, its material Geant4's (bulk WLS), the foil keeping its
+    skin."""
     from lumen.format import io
 
     src = _write(tmp_path, "thin", film_gdml(HOLDERS[:2], film=2e-5))
@@ -35,13 +36,25 @@ def test_a_wls_film_thinner_than_float32_resolves_makes_the_detector_float64(tmp
     df = io.read(path)
     assert df.precision == "float64"
     assert any("precision float64" in r and "FilmLV" in r for r in df.report), df.report
-    with pytest.warns(lumen.api.PrecisionWarning):
+    with pytest.raises(ValueError, match="asks for precision 'float64'.*would not be tracked"):
         lumen.load(path, precision="float32")
     det = convert(tmp_path, film_gdml(HOLDERS))
     assert det.file.precision == "float32" and det.precision == "float32"
     assert det.file.materials["Shifter"].optics.name == "geant4"
     assert [k.surface for k in det.file.skins if k.volume == "FoilLV"] == ["paint"]
     assert [c.name for c in det.parts.library.media["Shifter"].medium.channels] == ["wls"]
+
+
+def test_a_float64_detector_s_placements_are_checked_at_float64(tmp_path):
+    """The thin film makes the detector float64; its two counting slabs overlap by 100 nm, deeper than float64's
+    contact tolerance there (4e-9 m) and within float32's (3.4e-6 m). The placement check ran at float32 whatever
+    the file's precision, so it took the overlap for a contact and reported none."""
+    from lumen.format import io
+
+    text = film_gdml(HOLDERS[:2], film=2e-5).replace('x="0" y="700"', 'x="0" y="-690.0001"')
+    df = io.read(lumen.convert(_write(tmp_path, "overlap", text), tmp_path / "overlap.lumen", recipe=RECIPE))
+    assert df.precision == "float64"
+    assert any("Slab1LV owned by Slab0LV" in r for r in df.report), [r for r in df.report if "placement" in r]
 
 
 def _write(tmp_path, name, text):
@@ -107,25 +120,27 @@ def _mesh_toy(df, absorption):
     return dataclasses.replace(df, materials=mats, solids=solids, meshes={**df.meshes, "b": tris})
 
 
-@pytest.mark.parametrize(("absorption", "opaque"), [(1e-11, True), (1e-6, False)])
-def test_a_mesh_material_absorbing_within_the_band_where_it_is_is_bound_opaque(tmp_path_factory, absorption, opaque):
-    df = import_rules.absorbed_at_entry(_mesh_toy(read_toy(tmp_path_factory), absorption))
-    o = df.materials["Steel"].optics
-    assert (o.name == "lumen:opaque" and o.origin == "import") is opaque
-    assert df.materials["Liq"].optics.name == "geant4"  # a box: tracked
+@pytest.mark.parametrize("absorption", [1e-11, 1e-6])
+def test_a_mesh_material_absorbing_within_the_band_is_tracked_as_geant4_tracks_it(tmp_path_factory, absorption):
+    """No import rule binds a mesh's material opaque: it dropped the Fresnel reflection at the mesh's face (a CSG box
+    of the same material kept it), and every other volume of that material turned opaque too (ANNIE's tank wall)."""
+    df = import_rules.apply(_mesh_toy(read_toy(tmp_path_factory), absorption))
+    assert df.materials["Steel"].optics.name == "geant4" and df.materials["Liq"].optics.name == "geant4"
+    assert not any("bound opaque" in r for r in df.report)
 
 
-@pytest.mark.parametrize(("absorption", "opaque"), [(1e-11, True), (1e-6, False)])
-def test_an_opaque_material_offers_no_light_to_sources(tmp_path_factory, absorption, opaque):
-    """A mesh holds no point: light born in an opaque mesh started outside it and reflected off its face (ANNIE's
-    steel frame). Its RINDEX is no parameter, so a Cherenkov source in it is refused and an event's steps in it are
-    left out."""
+@pytest.mark.parametrize("opaque", [True, False])
+def test_an_opaque_material_offers_no_light_to_sources(tmp_path_factory, opaque):
+    """A material bound opaque (``lumen:opaque``) has no RINDEX parameter, so a Cherenkov source in it is refused and
+    an event's steps in it are left out."""
     from lumen.build import spec
 
-    toy = _mesh_toy(read_toy(tmp_path_factory), absorption)
+    toy = _mesh_toy(read_toy(tmp_path_factory), 1e-11)
     n = schema.Property("RINDEX", np.array([1.33, 1.34]), energy=np.array([1.0, 20.0]))
     steel = dataclasses.replace(toy.materials["Steel"], properties={**toy.materials["Steel"].properties, "RINDEX": n})
-    df = import_rules.absorbed_at_entry(dataclasses.replace(toy, materials={**toy.materials, "Steel": steel}))
+    if opaque:
+        steel = dataclasses.replace(steel, optics=schema.OpticsModel("lumen:opaque", settings={}, origin="recipe"))
+    df = dataclasses.replace(toy, materials={**toy.materials, "Steel": steel})
     assert ("materials/Steel/RINDEX" not in spec.detector_values(df, {})[0]) is opaque
 
 

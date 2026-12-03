@@ -117,3 +117,32 @@ def test_one_input_pipeline_makes_a_recipe_from_the_gdml_as_converted(tmp_path):
     assert seen[0].name == "d.gdml"
     with pytest.raises(inputs.InputError, match="pkg records no sha256"):
         expected(tmp_path / "other.json")
+
+
+def test_a_package_ships_an_input_other_than_a_gdml_as_it_is(tmp_path):
+    """An input a package ships beside its GDMLs (a channel map, a transcription), listed in SOURCES.json with its
+    sha256, is read where it ships and checked; the same file anywhere else, or with other bytes, is refused."""
+    import hashlib
+    import json
+
+    from lumen import inputs
+
+    gdml_dir, refs = tmp_path / "gdml", tmp_path / "pkg" / "references.json"
+    gdml_dir.mkdir()
+    refs.parent.mkdir()
+    refs.write_text(json.dumps({"products": {}}))
+    (gdml_dir / "map.json").write_text("{}")
+    (gdml_dir / "d.gdml").write_text("<gdml/>")
+    files = {name: {"url": f"upstream {name}", "sha256": hashlib.sha256((gdml_dir / name).read_bytes()).hexdigest()}
+             for name in ("map.json", "d.gdml")}  # fmt: skip
+    (gdml_dir / "SOURCES.json").write_text(json.dumps({"files": files}))
+    prepare, expected = inputs.package(refs, gdml_dir)
+    assert expected(gdml_dir / "map.json") == (files["map.json"]["sha256"], "upstream map.json")
+    with prepare("recipe", gdml_dir / "d.gdml", {"map": gdml_dir / "map.json"}) as (r, _, made):
+        assert r == "recipe" and made == {"map": gdml_dir / "map.json"}
+    with pytest.raises(inputs.InputError, match="records no sha256"):
+        expected(tmp_path / "map.json")
+    (gdml_dir / "map.json").write_text("{ }")
+    given = {"map": gdml_dir / "map.json"}
+    with pytest.raises(inputs.InputError, match="not the expected"), prepare("recipe", gdml_dir / "d.gdml", given):
+        pass

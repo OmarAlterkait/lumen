@@ -324,7 +324,7 @@ importer (`gdml/importer.py`, then a recipe), the YAML reader (`format/yaml.py`:
 decisions) and the tests' builder (`tests/unit/builder.py`) all end in `format.check`, the import rules and the sensor ids
 (`recipe.import_structure`), and `convert` saves the result. YAML maps the records one to one (exact both ways); it is
 never what `load` reads (25-30x slower than the JSON). A built detector exported to GDML reads back with the same
-geometry and values.
+geometry and values (the global placement numbering can differ: a GDML holds each volume's daughters together).
 
 **Recipe:** the detector volume, sensor groups, an id remap, extra tables GDML lacks (recorded with `origin`), the
 recorded films (Surfaces), shipped calibrations; typed fields only.
@@ -374,10 +374,8 @@ with T a calibration key.
 - **Geant4-10 scintillation keys are translated** to Geant4 11's, checked against Geant4 10.7.4's reading of the
   original (recorded in the report and `provenance["translations"]`); keys with no single reading are refused.
 - `split_unions` by a leaf-count rule (16 leaves).
-- **Absorbed at entry, on meshes only** (recorded with origin "import"). A mesh volume's material whose ABSLENGTH is below the band floor
-  (`BAND_FLOOR`, 1e-9 m) at every knot is bound opaque: Geant4 refracts the photon in and absorbs it within a length
-  the navigator cannot resolve, and the navigator does not track inside a mesh. Elsewhere such a medium is tracked as
-  Geant4 tracks it (decision 8).
+- No rule binds a material opaque: a medium absorbing within the band, on a mesh as on any solid, is tracked as
+  Geant4 tracks it (decision 8, replaced in 0.2.3).
 - **A thin WLS or sensor volume makes the detector float64.** A WLS or sensor volume, any solid, whose wall (a float64
   chord census of its solid, `geometry/walls.py`) is below float32's contact tolerance where it is placed (`K_ON`
   bands at its largest coordinate) writes the detector file in float64 (`build/import_rules.thin_layers`; decision 29).
@@ -425,7 +423,9 @@ draw at the reference fail to cover the live density (role "zero": a share that 
 (`Interaction.defensive`; uniform over the outcomes of reference probability 0), GLISUR's facet (the shell,
 `facets.covered`), Mie's lobe choice (`Lobe.defensive`, `Lobe.cover`), a scintillation component and a spectrum's
 knot intervals without mass (`spectra.covered`). When such a parameter is keyed (the detector's structure:
-`api._edge_rows`, never a tangent, a value or a user option; a source's shares and spectra always) the part is drawn
+`api._edge_rows`, never a tangent, a value or a user option; a source's component and spectrum shares always; a step
+dump's step choice only for Cherenkov steps dark below threshold: a step of zero deposit, charge or length is never
+drawn) the part is drawn
 from (1 - e) p_ref + e c, e = `DEFENSIVE_SHARE`, and from p_ref where nothing is covered. The live weight is p/q (0
 in value at a covered draw, dp/q in derivative: a value at the domain's edge gets its one-sided derivative); the
 reference weight carries q / q, so the roulette keeps the photons that carry the derivative. A photon of weight 0
@@ -493,7 +493,8 @@ model maps each `opticalsurface` (type, model, finish) to one of them.
 | `transmitting(type)` | any dielectric_metal type above with TRANSMITTANCE: T straight on, as DielectricMetal draws it | |
 | GLISUR_METAL | dielectric_metal glisur ground (facet path), `eff` | SBND steel |
 | GLISUR_DIELECTRIC | dielectric_dielectric glisur ground: after the R / T cut the facet path, each facet reflecting or refracting with the Fresnel shares of the photon's state (DielectricDielectric), ending on either side (`SurfaceType.refracts`, `Outcome.far`); `eff` | NEXT-100's TPB coatings |
-| REFLECTOR (PAINTED with `eff` fixed at 0), PHOTOCATHODE, COUNTING | LArSoft reflector; complex-index metal (REALRINDEX + i IMAGINARYRINDEX, tables read at the wavelength); an `any_entry` group's sensors (every entry counted, no surface read) | MicroBooNE, SBND |
+| REFLECTOR (PAINTED with `eff` fixed at 0), COUNTING | LArSoft reflector; an `any_entry` group's sensors (every entry counted, no surface read) | MicroBooNE, SBND |
+| PHOTOCATHODE | complex-index metal (REALRINDEX + i IMAGINARYRINDEX, tables read at the wavelength; the real part any value > 0); its reflected polarisation is its own Fresnel amplitudes' (decision 31) | no shipped detector |
 
 One type per Geant4 reading: a sensor is the type with `eff` read from EFFICIENCY (default 0), a surface that is no
 sensor the same type with `eff` fixed at 0 (`types.no_detection`, named `<type>{eff=0}`). A table stays a table,

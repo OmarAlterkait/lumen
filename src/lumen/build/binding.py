@@ -68,18 +68,11 @@ def outside_volume(df) -> str | None:
 
     Leaving the detector placement D, Geant4 (G4OpBoundaryProcess::PostStepDoIt) looks up the border (D, X), then the
     skin of D, then the skin of X, where X is the volume the photon enters: a sibling of D whose solid holds D in a
-    hole (``_encloses``: every face of D touches it), otherwise D's mother. None when the detector volume is the world
-    (the detector volume selects one placement: ``lumen.build.lowering.find_detector``).
+    hole (``_encloses``: every face of D touches it), otherwise D's mother, the first that is not an assembly
+    (``_outside_chain``). None when the detector volume is the world (the detector volume selects one placement:
+    ``lumen.build.lowering.find_detector``).
     """
-    if df.detector_volume == df.world:
-        return None
-    chains = schema.placements_of(df, df.detector_volume)
-    assert len(chains) == 1, (df.detector_volume, len(chains))  # find_detector refuses any other count
-    i = chains[0][-1]
-    d = df.placements[i]
-    sibs = [df.placements[j] for j in df.volumes[d.mother].daughters if j != i]
-    enclosing = [q for q in sibs if _encloses(df, q, d)]
-    return enclosing[0].volume if len(enclosing) == 1 else d.mother
+    return None if df.detector_volume == df.world else _outside_chain(df)[1]
 
 
 def _outside_chain(df) -> tuple[tuple[int, ...], str]:
@@ -100,6 +93,24 @@ def transporting(df, lv) -> bool:
     entering it is killed, NoRINDEX: G4OpBoundaryProcess 10.7.4)."""  # noqa: D205, D209
     m = df.volumes[lv].material
     return m is not None and "RINDEX" in df.materials[m].properties
+
+
+def refuse_dark(df, error=ValueError) -> None:
+    """Refuse (raising ``error``) a detector volume in which Geant4 transports no optical photon: no material in it has
+    RINDEX (``transporting``), so every photon is killed where it is born (NoRINDEX). A RINDEX the reader left out
+    (given as a constant, which no process reads) is named."""  # noqa: D205, D209
+    lvs, stack = set(), [schema.detector_lv(df)]
+    while stack:
+        lv = stack.pop()
+        if lv not in lvs:
+            lvs.add(lv)
+            stack += [df.placements[i].volume for i in df.volumes[lv].daughters]
+    if any(transporting(df, lv) for lv in lvs):
+        return
+    left = [r for r in df.report if ".RINDEX: left out" in r]
+    why = f": {'; '.join(left)}: give RINDEX as a table (coldim 2)" if left else ""
+    raise error(f"no material in the detector volume {df.detector_volume!r} has RINDEX: Geant4 kills every optical "
+                f"photon there (NoRINDEX){why}")  # fmt: skip
 
 
 ABSORBED_AT_ENTRY = BAND_FLOOR  # m: an ABSLENGTH below the smallest band absorbs a photon on its first step in

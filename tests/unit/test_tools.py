@@ -304,3 +304,25 @@ def test_a_fit_to_a_monte_carlo_model_is_unbiased_and_its_errors_cover(p0):
 def test_two_equal_seeds_are_refused(p0):
     with pytest.raises(ValueError, match="two independent runs"):
         tools.fit(model, tools.Space(p0, [SA]), np.ones(6), seeds=(3, 3))
+
+
+def test_the_pulls_plot_reads_each_scalar_key_s_own_column():
+    """A vector key (3 entries) ahead of a scalar key: the scalar's pulls are column 3, not column 0 (the panel showed
+    the vector's first entry under the scalar's name, and its coverage)."""
+    from types import SimpleNamespace
+
+    import matplotlib as mpl
+
+    mpl.use("Agg")
+    from lumen.tools import plot
+
+    t = 40
+    pulls = np.zeros((t, 4))
+    pulls[:, 3] = 3.5  # the scalar key's fits, all 3.5 sigma off
+    cov = SimpleNamespace(pulls=pulls, covered=np.array([1.0, 1.0, 1.0, 0.0]))
+    fig = plot.pulls(cov, SimpleNamespace(keys=("qe_per_sensor", "abs_length"), sizes=(3, 1)))
+    (ax,) = fig.axes
+    assert ax.get_title().startswith("abs_length\ncovered 0.00")
+    heights = [p.get_height() for p in ax.patches]
+    centre = [p.get_x() + p.get_width() / 2 for p in ax.patches]
+    assert centre[int(np.argmax(heights))] > 3.0  # the bar of the 3.5 sigma pulls

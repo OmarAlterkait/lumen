@@ -45,7 +45,7 @@ import numpy as np
 
 from lumen.format import solids as catalogue
 from lumen.gdml.lexical import BIG_EXPONENT, LONG_LITERAL, NUMBER, SKIP_LITERALS, TINY
-from lumen.gdml.units import UNITS, is_literal
+from lumen.gdml.units import UNIT_TABLE, UNITS, is_literal
 from lumen.units import ENERGY_EV, LENGTH_M, MM_PER_M, exact
 
 
@@ -106,13 +106,13 @@ class Evaluator:
     """
 
     def __init__(self):
-        self.raw = {}  # name -> (expression, unit expression or None)
+        self.raw = {}  # name -> (expression, its unit's value or None)
         self.cache = {}
         self.matrices = {}  # name -> (coldim, [floats]) normalised
         self.busy = set()
 
     def define(self, name, expr, unit=None):
-        """Record a define (evaluated when first used)."""
+        """Record a define (evaluated when first used), times ``unit`` (a value, or None)."""
         self.raw[name] = (expr, unit)
 
     def lookup(self, name):
@@ -126,8 +126,8 @@ class Evaluator:
             try:
                 expr, unit = self.raw[name]
                 v = self.eval(expr)
-                if unit:
-                    v *= self.eval(unit)
+                if unit is not None:
+                    v *= unit
             finally:
                 self.busy.discard(name)
             self.cache[name] = v
@@ -411,25 +411,42 @@ class GDMLDocument:
             raise GDMLError(f"{what}: {s!r} is expected to have an integer value (G4GDMLEvaluator::EvaluateInteger)")
         return int(v)
 
-    def length(self, text, unit, what):
+    def unit(self, name, category, what):
+        """Return a unit attribute's value in Geant4's internal units: a name of Geant4's units table, looked up
+        exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any)."""  # noqa: D205, D209
+        if name not in UNIT_TABLE:
+            raise GDMLError(f"gdml {self.path}: {what}: unit {name!r} is not a name in Geant4's units table (an "
+                            "attribute holds a unit's name, not an expression): Geant4 refuses it "
+                            "(InvalidUnit)")  # fmt: skip
+        cat, value = UNIT_TABLE[name]
+        if category is not None and cat != category:
+            raise GDMLError(f"gdml {self.path}: {what}: unit {name!r} is a unit of {cat.lower()}, not of "
+                            f"{category.lower()}: Geant4 refuses it (\"Invalid unit\")")  # fmt: skip
+        return value
+
+    def length(self, text, unit, what, category="Length"):
         """Return a length in m: exact for a plain literal in a decimal unit, else Geant4's value / 1000 once."""
-        unit = "mm" if unit is None else unit.strip()
+        unit = "mm" if unit is None else unit
+        scale = self.unit(unit, category, what)
         if is_literal(text) and unit in LENGTH_M:
             return exact(text, LENGTH_M[unit])
-        return self.num(text, what) * self.num(unit, what) / MM_PER_M
+        return self.num(text, what) * scale / MM_PER_M
 
-    def angle(self, text, unit, what):
+    def angle(self, text, unit, what, category="Angle"):
         """Return an angle in rad, as Geant4 computes it."""
-        return self.num(text, what) * self.num("rad" if unit is None else unit, what)
+        return self.num(text, what) * self.unit("rad" if unit is None else unit, category, what)
 
-    def vec(self, el, kind):
-        """Return a position (m), rotation (rad) or scale element's three values."""
+    def vec(self, el, kind, checked=True):
+        """Return a position (m), rotation (rad) or scale element's three values. The unit's category is checked in a
+        ``<define>`` (G4GDMLReadDefine::PositionRead, RotationRead), not inline (``checked`` False: VectorRead)."""  # noqa: D205, D209
         what = f"{tag(el)} {el.get('name')!r}"
         if kind == "scale":
             return tuple(self.num(el.get(a, "1"), what) for a in ("x", "y", "z"))
         if kind == "rotation":
-            return tuple(self.angle(el.get(a, "0"), el.get("unit"), what) for a in ("x", "y", "z"))
-        return tuple(self.length(el.get(a, "0"), el.get("unit"), what) for a in ("x", "y", "z"))
+            cat = "Angle" if checked else None
+            return tuple(self.angle(el.get(a, "0"), el.get("unit"), what, cat) for a in ("x", "y", "z"))
+        cat = "Length" if checked else None
+        return tuple(self.length(el.get(a, "0"), el.get("unit"), what, cat) for a in ("x", "y", "z"))
 
     def transform(self, parent, pos=("position", "positionref"), rot=("rotation", "rotationref"),
                   scale=("scale", "scaleref")):  # fmt: skip
@@ -442,9 +459,9 @@ class GDMLDocument:
         for c in parent:
             tg = tag(c)
             if tg == pos[0]:
-                t = self.vec(c, "position")
+                t = self.vec(c, "position", checked=False)
             elif tg == rot[0]:
-                r = self.vec(c, "rotation")
+                r = self.vec(c, "rotation", checked=False)
             elif scale and tg == scale[0]:
                 sc = self.vec(c, "scale")
             elif tg in tables:
@@ -559,7 +576,8 @@ class GDMLDocument:
             if tg in ("constant", "variable"):
                 self.ev.define(nm, el.get("value"))
             elif tg == "quantity":
-                self.ev.define(nm, el.get("value"), el.get("unit"))
+                unit = el.get("unit")  # G4GDMLReadDefine::QuantityRead: any category
+                self.ev.define(nm, el.get("value"), None if unit is None else self.unit(unit, None, f"quantity {nm!r}"))
             elif tg == "expression":
                 self.ev.define(nm, el.text or "0")
             elif tg == "matrix":
@@ -619,11 +637,12 @@ class GDMLDocument:
         """Return the molar mass of an <atom> in g/mol: a literal in g/mole exactly, else Geant4's value / (g/mole)."""
         if atom is None:
             return None
-        unit = atom.get("unit", "g/mole").replace(" ", "")
+        unit = atom.get("unit", "g/mole")
+        scale = self.unit(unit, "Molar mass", "atom")
         if unit in ("g/mole", "g/mol") and is_literal(atom.get("value")):
             return float(atom.get("value"))
         g_mol = UNITS["g"] / UNITS["mole"]
-        return self.num(atom.get("value"), "atom") * self.num(unit, "atom unit") / g_mol
+        return self.num(atom.get("value"), "atom") * scale / g_mol
 
     def _material(self, el):
         nm = el.get("name")
@@ -636,11 +655,11 @@ class GDMLDocument:
             elif ct in ("D", "Dref"):
                 m.density_g_cm3 = self._density(c, what)
             elif ct == "T":
-                m.temperature = self.num(c.get("value"), what) * self.num(c.get("unit", "K"), what)
+                m.temperature = self.num(c.get("value"), what) * self.unit(c.get("unit", "K"), "Temperature", what)
             elif ct == "P":
-                m.pressure = self._quantity(c, "pascal", PASCAL_PA, what)
+                m.pressure = self._quantity(c, "pascal", PASCAL_PA, "Pressure", what)
             elif ct == "MEE":
-                m.mee_ev = self._quantity(c, "eV", ENERGY_EV, what)
+                m.mee_ev = self._quantity(c, "eV", ENERGY_EV, "Energy", what)
             elif ct == "atom":
                 m.molar_mass_g_mol = self._atom(c)
             elif ct == "fraction":
@@ -651,25 +670,27 @@ class GDMLDocument:
             m.z = self.num(el.get("Z"), what)
         return m
 
-    def _quantity(self, c, to, factors, what):
+    def _quantity(self, c, to, factors, category, what):
         """Return a <P> or <MEE> value in the unit ``to`` (its default unit in Geant4).
 
         ``factors`` gives the units that are exact decimal multiples of ``to``: a plain literal in one of them is
         scaled exactly (one rounding); anything else is Geant4's value (G4GDMLReadMaterials::PRead, MEERead: the value
         times its unit) divided by ``to`` once.
         """
-        unit, text = c.get("unit", to).strip(), c.get("value")
+        unit, text = c.get("unit", to), c.get("value")
+        scale = self.unit(unit, category, what)
         if unit in factors and is_literal(text):
             return exact(text, factors[unit])
-        return self.num(text, what) * self.num(unit, what) / UNITS[to]
+        return self.num(text, what) * scale / UNITS[to]
 
     def _density(self, c, what):
         if tag(c) == "Dref":
             return self.num(c.get("ref"), what) / (UNITS["g"] / UNITS["cm3"])
         unit = c.get("unit", "g/cm3")
-        if unit.replace(" ", "") == "g/cm3" and is_literal(c.get("value")):
+        scale = self.unit(unit, "Volumic Mass", what)
+        if unit == "g/cm3" and is_literal(c.get("value")):
             return float(c.get("value"))
-        return self.num(c.get("value"), what) * self.num(unit, what) / (UNITS["g"] / UNITS["cm3"])
+        return self.num(c.get("value"), what) * scale / (UNITS["g"] / UNITS["cm3"])
 
     def read_solids(self, sec):
         """Read a <solids> section (optical surfaces live there too)."""
@@ -763,7 +784,7 @@ class GDMLDocument:
             if r not in self.positions:
                 raise GDMLError(f"{what}: vertex {r!r} is not defined")
         if s.type == "tet":
-            s.tet = (refs, self.num(el.get("lunit", "mm"), f"{what} lunit"))
+            s.tet = (refs, self.unit(el.get("lunit", "mm"), "Length", f"{what} lunit"))
             return
         for c in el:
             ct = tag(c)
@@ -837,3 +858,6 @@ class GDMLDocument:
 def read(path) -> GDMLDocument:
     """Read a GDML file as Geant4 reads it (see the module docstring); what Geant4 refuses is a GDMLError."""
     return GDMLDocument(path).parse()
+
+
+__all__ = ["GDMLDocument", "GDMLError", "read"]

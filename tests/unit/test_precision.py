@@ -31,7 +31,7 @@ from nav_toys import defn, locate, make_scene, nav_of, query
 from test_skin_sensors import SKIN, SLAB
 
 import lumen
-from lumen.geometry import solids
+from lumen.geometry import navigate, solids
 from lumen.rules import navigation
 
 F32 = np.float32
@@ -146,6 +146,18 @@ def test_a_float64_navigator_holds_float64_arrays_and_its_band_is_its_floor(x64)
     assert nav.host["t"].dtype == np.float64 and nav.host["R"].dtype == np.float64
     assert nav.E.tables.T["c"].dtype == np.float64 and nav.E.tables.T["h"].dtype == np.float64
     assert abs(float(navigation.band(1.4, nav.prec)) - navigation.BAND_FLOOR) < 1e-14
+
+
+def test_a_float64_navigator_is_refused_without_64_bit_mode():
+    """Its arrays would be made float32 on the device (``dev``: no dtype given), silently, with float64's band; JAX
+    warned only at the first query. load and simulate refused it; the Navigator itself now does (a cache hit builds
+    no arrays, so the check is at construction)."""
+    with enable_x64():
+        arrays = nav_of(_coating(1.4, 3.5e-6), "float64").arrays
+    with pytest.raises(ValueError, match='Navigator: precision="float64" needs JAX\'s 64-bit mode'):
+        navigate.Navigator(arrays)
+    with enable_x64():
+        assert navigate.Navigator(arrays).prec is navigation.FLOAT64
 
 
 def _converted(tmp_path, slab=SLAB):
@@ -287,11 +299,7 @@ def test_through_simulate_a_scattering_medium_at_speed_fast(tmp_path):
 
 def test_a_recipe_states_the_precision_its_detector_needs(tmp_path, x64):
     """A recipe's ``precision`` is stored in the detector file, and ``lumen.load`` uses it when the caller passes
-    none; an explicit precision wins over it, and float32 on a float64 detector warns once per call site (Python's
-    own warning filter, no cache of lumen's own)."""
-    import warnings
-
-    from lumen import api
+    none; float32 asked for on a float64 detector is refused (it warned and ran the layers untracked)."""
     from lumen.format import io
     from lumen.format.sensorsets import SensorGroup
     from lumen.recipe import Recipe
@@ -302,9 +310,6 @@ def test_a_recipe_states_the_precision_its_detector_needs(tmp_path, x64):
     path = lumen.convert(tmp_path / "slab.gdml", tmp_path / "slab64.lumen", recipe=recipe)
     assert io.read(path).precision == "float64"
     assert lumen.load(path).precision == "float64"  # the file's, no argument given
-    with warnings.catch_warnings(record=True) as said:
-        warnings.simplefilter("default")
-        for _ in range(2):  # the argument wins, and the warning is said once from one place
-            assert lumen.load(path, precision="float32").precision == "float32"
-    only = [w for w in said if issubclass(w.category, api.PrecisionWarning)]
-    assert len(only) == 1 and "loaded as 'float32'" in str(only[0].message), [str(w.message) for w in said]
+    assert lumen.load(path, precision="float64").precision == "float64"
+    with pytest.raises(ValueError, match="slab64: its detector file asks for precision 'float64'"):
+        lumen.load(path, precision="float32")

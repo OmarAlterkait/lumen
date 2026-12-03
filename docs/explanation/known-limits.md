@@ -142,6 +142,38 @@ near the reference, so a run whose live values move far from a held reference ne
 
 A fit that moves such a value far should redraw at the new values (a reference per iteration, the default).
 
+A `@lumen.source` function with parameters draws its photons at their live values, never at a reference's, so its
+draw cannot be held fixed: `simulate(..., reference=)` with such a source is refused (`ValueError: source <name>: a
+function source draws its photons at its parameters' live values, so a reference= would not hold its draw fixed`).
+Run it without `reference=`. A function source without parameters, and every built-in source, takes a reference.
+
+## A step dump's derivative in a step's own deposit
+
+A step dump (`ScintillationSteps`, `CherenkovSteps`, an event's steps) chooses the step each photon comes from in
+proportion to the steps' light at the reference. A step of reference light 0 because its `edep`, charge or length is 0
+is never drawn, so the derivative of the light at it is 0. That is right for a derivative in a light yield, a Birks
+parameter or a charge (q^2 has slope 0 at q = 0), but a tangent on that step's own `edep` has a slope that is not 0,
+and lumen gives 0 for it. Steps dark only because they are below the Cherenkov threshold are covered (a share of the
+draws is kept for them). To differentiate in a step's deposit, give it a small positive `edep` at the reference.
+
+## A complex-index reflector's polarisation
+
+**What.** A complex-index reflector (dielectric_metal with REALRINDEX and IMAGINARYRINDEX and no REFLECTIVITY, a
+photocathode) reflects as much light as Geant4's (lumen's reflectance against Geant4's GetReflectivity: within 5.5e-7,
+in float32, over 300 random incidences, indices and states), but leaves the photon in another polarisation: lumen
+applies Fresnel's complex amplitudes r_s and r_p to the photon's state, Geant4's polished DielectricMetal the perfect
+mirror's. At n1 = 1.47 onto 2.9 + 1.6i at 50 deg the s share of the reflected light is 0.802 in lumen against 0.651
+in Geant4.
+
+**Why.** lumen's state is the one Fresnel's equations give for a metal, and Geant4 does not apply one rule itself (its
+unified non-polished branch projects the state onto TE or TM). This is a deliberate departure from Geant4
+([decision 31](../dev/decisions.md)).
+
+**How large.** Averaged over the orientation of the next surface the light is the same. At a next surface parallel
+to the reflector (a cathode behind a window) the next reflection is 23 to 29 % (relative) higher in lumen.
+
+**Who is affected.** None of the shipped detectors has a complex-index surface.
+
 ## Light lost where an opaque volume overlaps a transparent one
 
 **What.** Where a volume of a medium without RINDEX (steel, say) overlaps a transparent one, a photon leaving the
@@ -193,7 +225,7 @@ conversion, each WLS (WLSABSLENGTH) or sensor volume's solid, whatever its type,
 (`lumen.geometry.walls`: the median over fixed-seed chords of the wall crossed perpendicular to the entry face). A wall
 below float32's contact tolerance where the volume is placed (`K_ON` bands at its largest coordinate) writes the
 detector file with precision "float64" and a report line naming the volumes (`lumen.build.import_rules.thin_layers`).
-`lumen.load` uses it; `precision="float32"` asked for warns (`PrecisionWarning`). A recipe may state float64 too
+`lumen.load` uses it and refuses `precision="float32"`. A recipe may state float64 too
 (`Recipe(..., precision="float64")`).
 
 **Measured.** No released family detector is switched (thinnest WLS or sensor wall over the contact tolerance: SBND's
@@ -237,6 +269,40 @@ up to about 1e-3, about 10 times the error the cubic split alone gives. Not meas
 
 **The limit.** Hit likelihoods, and fits on them, carry this error where a window goes unrecorded. Integrating r over
 each piece of the piecewise-linear node mass would remove it; that changes likelihood values and is not in 0.2.
+
+## The hit likelihood's charge tail
+
+**What.** `hits_nll`'s charge density f(q | m) is one float32 FFT per hit on the value set's charge grid, with three
+known faults in its tail, to be fixed in a later release:
+
+- **The FFT's round-off floor.** Where the true density is below about 1e-8 of the window's peak, the value is
+  round-off: log f between about -17 and -24, or the 1e-30 floor (-69.1). Against a float64 direct sum: WCTE at
+  m = 0.5, q = 100 pe gives -18.3 against -174.4; Hyper-K R14374 -19.0 against -302.3. Above about -15 the shipped sets
+  agree to 0.05 nats (SK, WCTE, Hyper-K R14374, ANNIE R7081, SBND X-ARAPUCA; m = 0.1 to 30).
+- **The switch step.** At 1 + m = charge_max_pe / 2 (m = 31 on the shipped sets) the window becomes one Gaussian:
+  log f steps by up to 0.17 nats within 10 pe of the window's mean (SK; 0.04 to 0.08 on the others) and by up to
+  tens of nats in the tails, where the floor meets the Gaussian.
+- **The grid top.** A charge above the grid's top (85.7 pe on the water Cherenkov sets) is read at the top: SK at
+  m = 0.5, q = 100 pe gives -69.1 against -58.6.
+
+**The limit.** A hit far from what its window expects gets a likelihood set by round-off, the switch or the top, not
+by the spectrum. A grid sized from the data removes the top and the switch but not the floor, at 3x to 5x the cost.
+
+## The comparisons' test at a loose level with fewer seeds than outputs
+
+**What.** `stats.mean_test` refers the largest |score| over its outputs to the largest |N(0, R)|, R the outputs'
+correlation estimated from the seeds. With K seeds R has rank at most K - 1: when the outputs are more than that and
+nearly independent, the simulated null is the largest of fewer effective normals than the outputs hold, so the test
+rejects slightly more often than its level.
+
+**Measured** (paired; size over the level, 6000 runs at 0.05, 40000 at 0.00135): independent outputs, 16 seeds x 42
+outputs: 1.16 (+-0.06) at 0.05, 0.72 (+-0.14) at 0.00135; 64 x 42: 1.07 and 0.76. The unit test's layout (20 groups' Q
+and Tw, nearly the same light, and the totals), 16 x 42: 1.04 and 0.96; 64 x 42: 0.96 and 0.67.
+
+**The limit.** Only at loose levels: at the gates' levels (ALPHA / tests, at most 0.00135) the measured size is at
+most the level. Sidak's bound, valid for any correlation, needs no estimate of R but
+counts a group's Q and Tw twice (0.33 to 0.50 of the level on that layout); refusing seeds <= outputs would refuse the
+gradient check's value test (16 seeds x 42 outputs) and the MC gate (16 x 21). Neither is taken.
 
 ## Overlapping or protruding placements: a point has one owner
 

@@ -55,7 +55,7 @@ class Param:
 
     def __post_init__(self):
         """Check the declaration; store the range, shape and default as hashable tuples of floats."""
-        lo, hi = (float(x) for x in self.range)
+        lo, hi = (x if isinstance(x, domains.Open) else float(x) for x in self.range)  # an Open end stays open
         if not lo <= hi:
             raise ValueError(f"Param: range {self.range} is not (lo, hi) with lo <= hi")
         object.__setattr__(self, "range", (lo, hi))
@@ -151,7 +151,8 @@ class Params(Mapping):
         return self._spec[key]
 
     def explain(self, key) -> str:
-        """Return which layer a key's value came from."""
+        """Return which layer a key's value came from: "traced" for a Params inside a JAX transformation or returned
+        by one (``jax.jit``: its layers are not tracked through the trace)."""  # noqa: D205, D209
         self[key]
         return self._layers[key]
 
@@ -243,7 +244,11 @@ def _flatten(p: Params):
 
 def _unflatten(aux, leaves):
     keys, spec, layers = aux
-    return Params(dict(zip(keys, leaves, strict=True)), dict(spec), dict(layers.layers))
+    leaves = tuple(leaves)
+    # inside a trace the layers are those of the call that traced first (a cache hit shares its treedef), so a value
+    # that went through a transformation says "traced" there and in what the trace returns
+    layers = dict.fromkeys(keys, "traced") if traced(leaves) else dict(layers.layers)
+    return Params(dict(zip(keys, leaves, strict=True)), dict(spec), layers)
 
 
 jax.tree_util.register_pytree_node(Params, _flatten, _unflatten)

@@ -19,7 +19,6 @@ import dataclasses
 import functools
 import json
 import math
-import warnings
 import weakref
 from dataclasses import dataclass
 from pathlib import Path
@@ -305,24 +304,11 @@ def _is_yaml(source) -> bool:
     return all(p.suffix in (".yaml", ".yml") or p.is_dir() for p in paths)
 
 
-def _check_x64(what: str, precision: str, asked: str = ""):
-    """Refuse a float64 navigator while JAX's 64-bit mode is off: its arrays would be truncated to float32 with float64
-    tolerances. ``asked`` names where the precision came from when the caller did not pass it."""  # noqa: D205, D209
-    if precision == "float64" and not jax.config.jax_enable_x64:
-        raise ValueError(f'{what}: precision="float64"{asked} needs JAX\'s 64-bit mode, which is off: set '
-                         'JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) '
-                         "before any JAX array is made")  # fmt: skip
-
-
-class PrecisionWarning(UserWarning):
-    """A detector is loaded at another precision than its detector file asks for (``load``)."""
-
-
-def _warn_precision(name: str, want: str, got: str) -> None:
-    warnings.warn(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
-                  f"thinner than float32 resolves: its report says which) and it is loaded as {got!r}: the layers it "
-                  f"needs {want} for are not tracked (docs/explanation/known-limits.md)",
-                  PrecisionWarning, stacklevel=3)  # fmt: skip
+def _refuse_precision(name: str, want: str, got: str) -> None:
+    raise ValueError(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
+                     f"thinner than float32 resolves: its report says which); loaded as {got!r} the layers it "
+                     f"needs {want} for would not be tracked: load it in {want} "
+                     "(docs/explanation/known-limits.md)")  # fmt: skip
 
 
 def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, responses=(),
@@ -348,9 +334,9 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     needs JAX's 64-bit mode, on before any array is made
     (``JAX_ENABLE_X64=1``, or ``jax.config.update("jax_enable_x64", True)``). Left out, the detector file's own
     precision is used: float64 where its recipe states it (``lumen.recipe.Recipe``) or a WLS or sensor volume is
-    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". Passing it wins over the
-    file's, and loading such a detector in float32 warns (``PrecisionWarning``): that is the detector lumen gets
-    wrong in float32.
+    thinner than float32 resolves (``lumen.build.import_rules.thin_layers``), else "float32". A float32 detector may
+    be loaded in float64; a float64 one is refused in float32 (ValueError): that is the detector lumen gets wrong in
+    float32.
     """
     from lumen.build import build
     from lumen.build import values as value_checks
@@ -362,9 +348,12 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     models = _part_models(parts or {})
     df = _with_models(io.read(path), models)
     prec = navigation.precision(df.precision if precision is None else precision)
-    if precision is not None and df.precision == "float64" and prec.name != "float64":
-        _warn_precision(df.name, df.precision, prec.name)
-    _check_x64("load", prec.name, "" if precision is not None else f" ({df.name}'s recipe asks for it)")
+    if df.precision == "float64" and prec.name != "float64":
+        _refuse_precision(df.name, df.precision, prec.name)
+    asked = "" if precision is not None else (f" ({df.name}'s detector file asks for it: its recipe, or a WLS or "
+                                              "sensor volume thinner than float32 resolves; its report says "
+                                              "which)")  # fmt: skip
+    navigation.check_x64("load", prec.name, asked)
     values = [m for m in models.values() if isinstance(m, MediumModel)]
     sset = sensorsets.read(path)
     columns = json.loads((path / sensorsets.IDS).read_text())
@@ -684,9 +673,10 @@ def _model(det, local: tuple = (), analog=False, jump: bool = False):
     the rows of the detector's edge rule (``_edge_rows``)."""  # noqa: D205, D209
     from lumen.build import tracked
     from lumen.geometry import reach
+    from lumen.rules import navigation
     from lumen.transport import step as steps
 
-    _check_x64("simulate", det.precision)
+    navigation.check_x64("simulate", det.precision)
     models = _MODELS.setdefault(det.parts, {})
     k = (local, analog, jump, det.precision)
     if k not in models:
@@ -943,7 +933,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         ``params`` moves, the light at a seed is a smooth function of ``params`` (a finite difference of it is the
         derivative at the reference); its expectation is the light at ``params``. At
         ``reference=params`` the light is the default run's, exactly. Its derivative is never taken. A source's
-        spectrum must lie inside the reference's support (``lumen.build.values``).
+        spectrum must lie inside the reference's support (``lumen.build.values``). A ``@lumen.source`` function with
+        parameters draws at their live values, so a reference with one is refused.
     records : int, optional
         An optional override: the most deposit records a launch appends, whose power of two is each launch's slots
         (to shrink the memory a traced run takes). Without it a run with values takes its slots from its launches'
@@ -995,8 +986,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     params, source, invalid = values.check(det, params, source, reference)
     controls = steps.Controls() if controls is None else controls
     samples = _samples(source, params, samples)
-    if chunk is not None and int(chunk) < 1:
-        raise ValueError(f"simulate: chunk is a number of photons >= 1, got {chunk}")
+    chunk = None if chunk is None else _count("chunk", chunk)
     # every launch has `size` rows, a power of two (at most the chunk): one compiled loop and one emission per size,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
@@ -1099,7 +1089,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                 if need is not None and need <= room:
                     cap = need
                     continue
-                appended = max(appended, 2 * slots) if need is None else appended  # a wrapped count: at least so many
+                # (a wrapped count, need None, is a lower bound of 2 * slots: it keeps the halving's divisor positive)
+                appended = max(appended, 2 * slots) if need is None else appended
                 if chunk is not None or probes or size == 1:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
@@ -1265,10 +1256,13 @@ def _samples(source, params, samples) -> int:
     if rows is None and samples is None:
         raise ValueError(f"simulate: samples is the number of Monte Carlo photons to draw from the "
                          f"{type(source).__name__} (a positive int), got {samples}")  # fmt: skip
-    if rows is not None and samples is not None and int(samples) != rows:
+    if rows == 0:
+        raise ValueError(f"simulate: the {type(source).__name__} has no rows: a run of no photons has nothing to trace")
+    samples = None if samples is None else _count("samples", samples)
+    if rows is not None and samples is not None and samples != rows:
         raise ValueError(f"simulate: a {type(source).__name__} of one photon per row emits its {rows} rows, each once; "
-                         f"samples={int(samples)} is not its row count (leave samples out)")  # fmt: skip
-    n = int(samples) if rows is None else rows
+                         f"samples={samples} is not its row count (leave samples out)")  # fmt: skip
+    n = samples if rows is None else rows
     if n > MAX_PHOTONS:  # a photon's id is an int32: past it ids and random keys repeat
         raise ValueError(f"simulate: {n} photons; a run traces at most {MAX_PHOTONS} (2^31 - 1, the range of the "
                          "photon ids): split the run into calls of at most that many photons, each with its own "
@@ -1276,13 +1270,17 @@ def _samples(source, params, samples) -> int:
     return n
 
 
+def _count(name: str, value) -> int:
+    """Return ``value`` as an int when it is a whole number >= 1 (``2**20`` or ``1e6``), else refuse it."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, np.integer, np.floating)) \
+            or not float(value).is_integer() or value < 1:  # fmt: skip
+        raise ValueError(f"simulate: {name} is a positive whole number, got {value!r}")
+    return int(value)
+
+
 def _events(events) -> int:
     """Return the event axis's length (0: none)."""
-    if events is None:
-        return 0
-    if int(events) < 1:
-        raise ValueError(f"simulate: events is a positive number of events, got {events}")
-    return int(events)
+    return 0 if events is None else _count("events", events)
 
 
 def _event_photons(source, params, n_ev: int, samples: int):

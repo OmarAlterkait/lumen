@@ -57,6 +57,24 @@ def test_a_gdml_constant_is_stored_as_one_value_and_handed_on_as_a_scalar(tmp_pa
     pack.checked(det, p.set("materials/Water/SCINTILLATIONYIELD", 50.0))
 
 
+def test_a_detector_volume_where_no_material_has_rindex_is_refused_at_convert(tmp_path):
+    """RINDEX given as a constant (coldim 1) is left out: Geant4 stores it as a constant property, which no process
+    reads, and kills every photon (NoRINDEX). convert returned the file and simulate crashed on the empty surface
+    table (IndexError); convert now refuses, naming the RINDEX left out. The empty table itself reads as no rows."""
+    from types import SimpleNamespace
+
+    from lumen.format.check import StructureError
+    from lumen.transport import surface_event
+
+    table = '<matrix name="RIX0x1" coldim="2" values="2.0*eV 1.33 3.0*eV 1.34 4.5e-06 1.35"/>'
+    text = _toy().replace(table, '<matrix name="RIX0x1" coldim="1" values="1.336"/>')
+    with pytest.raises(StructureError, match=r"NoRINDEX.*'Water'\.RINDEX: left out.*give RINDEX as a table"):
+        lumen.convert(write(tmp_path, text), tmp_path / "dark.lumen", recipe=RECIPE)
+    empty = SimpleNamespace(params=set(), consts={"R": np.zeros((0,), np.float32), "A": np.zeros((0, 8), np.float32)})
+    get = surface_event._reader(empty, {}, 0, 400.0)
+    assert float(get("R")) == 0.0 and np.shape(get("A")) == (8,)
+
+
 def test_convert_and_load(converted):
     det = lumen.load(converted)
     assert det.file.detector_volume == "TankLV"
@@ -124,6 +142,26 @@ def test_a_value_set_again_keeps_the_treedef(converted):
     f(p), f(q), f(q.set(k, q[k]))
     assert len(traces) == 1
     assert jax.tree_util.tree_unflatten(*reversed(jax.tree_util.tree_flatten(q))).explain(k) == "user"
+
+
+def test_a_params_out_of_a_jitted_step_says_traced_and_is_not_refused(converted):
+    """The layers ride the treedef unseen, so a jit's cache hit returned the first call's layers: a ``source/`` key the
+    user set came back as the source's copy and simulate refused it. A Params from a trace now says "traced"."""
+    import jax
+
+    from lumen import sources
+
+    det = lumen.load(converted)
+    src = sources.Point(position=tuple(INSIDE), lam=400.0, n_photons=1e6)
+    p = src.parameters(det.params())
+    q = p.set("source/n_photons", 3.0)  # the user's value
+    k = "surfaces/Liner/REFLECTIVITY"
+    step = jax.jit(lambda x: x.set(k, x[k]))
+    step(p)
+    out = step(q)  # a cache hit of the trace of p
+    assert out.explain("source/n_photons") == "traced" and float(out["source/n_photons"]) == 3.0
+    lumen.simulate(det, src, out, samples=64, seed=0)  # was: "given as ['source/n_photons'] ... with other values"
+    assert jax.tree_util.tree_map(lambda v: v, q).explain("source/n_photons") == "user"  # concrete: layers kept
 
 
 def test_a_calibration_changes_values_never_the_file(converted):
@@ -276,6 +314,28 @@ def test_a_run_refuses_more_photons_than_its_ids_hold_and_clashing_diagnostic_na
         lumen.simulate(det, src, samples=64, seed=0, chunk=32, diagnostics=(Probe("a"),))
 
 
+def test_a_run_s_photon_counts_are_positive_whole_numbers(converted):
+    """samples, chunk and events are counts: 0, a negative or a fraction is refused with its name, never truncated
+    (samples=2.7 ran 2 photons) or run into an unrelated error; a whole float such as 1e3 is a count. A FromArrays of
+    no rows is refused."""
+    from lumen import sources
+
+    det = lumen.load(converted)
+    src = sources.Point(position=tuple(INSIDE), lam=400.0, n_photons=1e6)
+    for bad in (0, -3, 0.5, 2.7, True, float("nan"), float("inf"), "8"):
+        with pytest.raises(ValueError, match="samples is a positive whole number"):
+            lumen.simulate(det, src, samples=bad, seed=0)
+    for name in ("chunk", "events"):
+        for bad in (0, 1.5):
+            with pytest.raises(ValueError, match=f"{name} is a positive whole number"):
+                lumen.simulate(det, src, samples=64, seed=0, **{name: bad})
+    light = lumen.simulate(det, src, samples=64.0, seed=0, chunk=32.0)
+    assert dict(light.provenance)["samples"] == 64
+    empty = sources.FromArrays(np.zeros((0, 3)), np.zeros((0, 3)), np.zeros(0), np.zeros(0), np.zeros(0))
+    with pytest.raises(ValueError, match="has no rows"):
+        lumen.simulate(det, empty, seed=0)
+
+
 def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     """Before launch the device's free bytes pay the readout's float32 cells (and the derivative's tangents) until
     they are made, and must hold them twice (the histograms at the run's end); a launch's records and a readout
@@ -387,7 +447,8 @@ def test_record_counts_and_readout_cells_never_wrap_int32():
     assert runner.overflow(100, 0, 128) == (False, 128)
     assert runner.overflow(200, 5, 128) == (True, 256)
     assert runner.overflow(-5, 7, 128) == (True, None)  # wrapped past 2^31 - 1
-    assert runner.overflow(100, 3, 128) == (True, None)  # a drop the count does not show
+    with pytest.raises(RuntimeError, match="counts disagree"):  # a drop the count does not show: tallymap's error
+        runner.overflow(100, 3, 128)
     assert runner.overflow(runner.MAX_SLOTS + 1, 1, 128) == (True, None)
     lay = fill.HistogramLayout(100, ro.Grid(t0=0.0, dt=1.0, nt=1 << 26))  # 2^26 time cells per sensor
     blocks = fill.plan((lay,), 1e30, False, "auto")  # memory without bound: only the indices limit a launch

@@ -14,8 +14,10 @@ names) is left out and listed. Two exports of one detector file are byte-identic
 Numbers (``lumen.gdml.units``): each value is the shortest repr of the stored double moved to Geant4's internal unit
 by exact decimal arithmetic, written as a bare literal (no unit expression, which Geant4's evaluator reads otherwise:
 ``lumen.gdml.reader``) and checked to read back exactly, so lumen's reader gives back the stored doubles. Order:
-what Geant4's one-pass reader (G4GDMLRead*) needs, placements in their stored order. Every opticalsurface attribute is
-written by name (G4GDMLReadSolids::OpticalSurfaceRead falls through to dichroic, Detector_LUT and x_ray on a missing
+what Geant4's one-pass reader (G4GDMLRead*) needs: volumes daughters-first, each volume's placements in their stored
+order (a re-import may number the placements differently: a GDML holds each volume's daughters together). Every
+opticalsurface attribute is written by name (G4GDMLReadSolids::OpticalSurfaceRead falls through to dichroic,
+Detector_LUT and x_ray on a missing
 one).
 
 Fails closed (``ExportError``; the messages: docs/reference/errors.md, "Exporting to GDML"). Lossy (``on_lossy``): a
@@ -359,7 +361,8 @@ def _post_order(items: dict, deps, key=None) -> list:
 
 
 def _volume_order(df: schema.DetectorFile) -> list:
-    """Return the volumes in an order that gives the placements back in their stored order (daughters first)."""
+    """Return the volumes daughters first, in the order that gives the placements back in their stored order where
+    the stored order allows it (each volume's daughters one contiguous run: a GDML import's)."""  # noqa: D205, D209
     first = {n: min(v.daughters) for n, v in df.volumes.items() if v.daughters}
     order, done = [], set()
 
@@ -380,11 +383,6 @@ def _volume_order(df: schema.DetectorFile) -> list:
         visit(n)
     for n in sorted(df.volumes):
         visit(n)
-    flat = [i for n in order for i in df.volumes[n].daughters]
-    if flat != list(range(len(df.placements))):
-        raise ExportError("the placements are not in an order a GDML file can hold (each volume's daughters one "
-                          "contiguous run, in the order of their volumes): re-import cannot reproduce "
-                          "them")  # fmt: skip
     return order
 
 
@@ -394,7 +392,8 @@ def _vertices(df: schema.DetectorFile, solid_order: list) -> tuple[list, dict]:
 
     A define is (name, (x, y, z) m); a tet's points are written in mm (lunit "mm": Geant4 scales them by it).
     """
-    defines, facets = [], {}
+    defines: list = []
+    facets: dict[str, str | np.ndarray] = {}  # "mm" (a tet) or a tessellated solid's vertex ids per facet
     for name in solid_order:
         s = df.solids[name]
         if s.type == "tet":

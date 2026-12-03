@@ -1,5 +1,5 @@
 # Every Python package of the lumen image at its exact version (installed with --no-deps): the packages tools/images/lumen/Dockerfile
-# names and their dependencies, as resolved for the 0.2.2 image. tallymap at the v0.9.2 commit.
+# names and their dependencies, as resolved for the 0.2.2 image. tallymap at the v0.9.3 commit.
 anyio==4.16.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==26.2.0
@@ -134,4 +134,4 @@ webcolors==25.10.0
 webencodings==0.6.1
 websocket-client==1.9.2
 widgetsnbextension==4.0.16
-tallymap @ git+https://github.com/OmarAlterkait/tallymap.git@2c0640f144e0e5a13d27f436e1790d5b48865a19
+tallymap @ git+https://github.com/OmarAlterkait/tallymap.git@49d352794a66655c8f1a98d0c33b825dc056759f

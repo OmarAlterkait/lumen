@@ -85,6 +85,17 @@ def test_units_are_exact_and_the_world_is_kept(tmp_path):
     assert any("0x suffix" in r for r in df.report)
 
 
+def test_a_world_only_detector_file_saves_and_reads_back(tmp_path):
+    """No placements: their vector arrays have no rows, and ``reshape(0, -1)`` could not size them (ValueError)."""
+    import dataclasses
+
+    df = importer.read_gdml(write(tmp_path, GDML))
+    world = dataclasses.replace(df.volumes["WorldLV"], daughters=())
+    alone = dataclasses.replace(df, placements=(), volumes={"WorldLV": world}, borders=(), skins=())
+    back = io.read(io.save(alone, tmp_path / "alone.lumen"))
+    assert back.placements == () and io.to_files(back) == io.to_files(alone)
+
+
 def test_round_trip_is_byte_identical(tmp_path):
     df = importer.read_gdml(write(tmp_path, GDML))
     path = io.save(df, tmp_path / "toy.lumen")

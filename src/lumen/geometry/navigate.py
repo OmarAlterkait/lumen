@@ -98,6 +98,7 @@ class Navigator:
     def __init__(self, arrays):
         self.arrays = arrays
         self.prec = rules.precision(arrays.precision)  # float32 or float64: the arrays' dtype, the band
+        rules.check_x64("Navigator", self.prec.name)  # (without x64 the device arrays would be float32)
         self.F, self.I = self.prec.F, self.prec.I
         self.E = Csg(arrays.csg, self.prec)
         self.host = dict(arrays.host)

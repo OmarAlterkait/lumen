@@ -169,3 +169,6 @@ def read(root) -> SensorSet:
     check_format(head.get("schema"), SCHEMA, root / HEAD, "convert the detector again")
     idmap = json.loads((root / IDS).read_text())
     return from_json(head, idmap.pop("ids"), idmap)
+
+
+__all__ = ["SensorGroup", "SensorSet"]

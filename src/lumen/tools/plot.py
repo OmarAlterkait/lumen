@@ -383,14 +383,18 @@ def errors(space, fits: dict, truth, crb_cov):
 def pulls(cov, space):
     """Draw a ``lumen.tools.coverage``'s pulls per key with the normal density, and each key's 1 sigma coverage."""
     plt = _plt()
-    keys = [k for k, n in zip(space.keys, space.sizes, strict=True) if n == 1]
+    starts = np.cumsum([0, *space.sizes[:-1]])  # each key's first column of the pulls (a vector key spans several)
+    keys = [(k, int(c)) for k, n, c in zip(space.keys, space.sizes, starts, strict=True) if n == 1]
     fig, axs = plt.subplots(1, len(keys), figsize=(3.6 * len(keys), 3.0), constrained_layout=True, squeeze=False)
     g = np.linspace(-4, 4, 161)
     t = len(cov.pulls)
     err = np.sqrt(SIGMA_1 * (1 - SIGMA_1) / t)
-    for i, (a, k) in enumerate(zip(axs[0], keys, strict=True)):
+    for a, (k, i) in zip(axs[0], keys, strict=True):
         a.hist(np.clip(cov.pulls[:, i], -4, 4), bins=12, range=(-4, 4), density=True, alpha=0.6)
         a.plot(g, np.exp(-g * g / 2) / np.sqrt(2 * np.pi), "k", lw=1)
         a.set(xlabel="(fit - truth) / sigma", title=f"{k}\ncovered {cov.covered[i]:.2f} (expect {SIGMA_1:.2f} ± "
               f"{err:.2f})")  # fmt: skip
     return fig
+
+
+__all__ = ["compare", "compare_events", "convergence", "display", "errors", "event", "profile", "pulls", "scan"]

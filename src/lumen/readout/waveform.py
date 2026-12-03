@@ -111,8 +111,11 @@ def expected_waveform(light, params) -> Waveform:
     def block(hb, vb):
         rho = block_density(hb, vb, dark=True)
         gain = jnp.reshape(vb["gain"], (-1, 1))
-        mean = fe["baseline"] + gain * m1 * _pulse_fold(rho, m, vb["pulse"], h.grid.dt, 1)[:, ::step]
-        var = gain**2 * m2 * _pulse_fold(rho, m, vb["pulse"], h.grid.dt, 2)[:, ::step] + fe["noise"] ** 2
+        # each fold is a convolution of a non-negative density with a non-negative kernel: a value below 0 is the
+        # FFT's round-off (about 3e-8 of the fold's peak), so it is 0
+        fold = lambda power: jnp.maximum(_pulse_fold(rho, m, vb["pulse"], h.grid.dt, power)[:, ::step], 0.0)  # noqa: E731
+        mean = fe["baseline"] + gain * m1 * fold(1)
+        var = gain**2 * m2 * fold(2) + fe["noise"] ** 2
         return mean, var
 
     _, k = pulse_kernel(m, v["pulse"], h.grid.dt)

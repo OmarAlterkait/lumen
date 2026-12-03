@@ -3,8 +3,14 @@
 # release tag vX.Y.Z is built on its own and published as X.Y.Z (its own digest: the version is in the image's labels).
 # The image's org.opencontainers.image.version label is that tag (X.Y.Z or sha-<12 hex>), .revision the commit. There
 # is no moving tag, and a published tag is never moved: a tag already published for this commit is not rebuilt, one
-# published for another commit is refused. lumen-sim is built on this run's lumen image, by digest. Actions are pinned
-# to full commit shas.
+# published for another commit is refused.
+#
+# Geant4, ROOT and WCSim are compiled in their own image, lumen-sim-toolchain, tagged in-<16 hex digits of a hash of
+# its inputs> (tools/images/lumen-sim-toolchain/, tools/images/wcsim/, tools/images/apt-install.sh): built only when
+# no image has that tag, i.e. when an input changed. lumen-sim is this run's lumen image plus the toolchain's /opt
+# directories (by digest), built with docker buildx bake on lumen's cached build steps (tools/images/docker-bake.hcl),
+# and checked to start with exactly the pushed lumen's layers. Layers are cached in the registry
+# (lumen-buildcache:<image>), shared by every branch and tag. Actions are pinned to full commit shas.
 name: images
 
 on:
@@ -16,14 +22,75 @@ on:
 permissions:
   contents: read
 
+# one run at a time per commit for branch pushes (the second reuses the first's sha- images); a release tag has its own
+# group, so it does not wait for its commit's branch run
 concurrency:
-  group: images-${{ github.sha }}
+  group: images-${{ github.ref_type == 'tag' && github.ref || github.sha }}
   cancel-in-progress: false
 
 env:
   REGISTRY: ghcr.io/omaralterkait
+  CACHE: ghcr.io/omaralterkait/lumen-buildcache
 
 jobs:
+  toolchain:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345  # 50-80 min on GitHub's 4-core runners; the limit is 6 h
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: tag (hash of the inputs)
+        id: tag
+        run: |
+          h=$(git ls-files -s tools/images/lumen-sim-toolchain tools/images/wcsim tools/images/apt-install.sh | sha256sum)
+          echo "tag=in-${h::16}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: these inputs already built?
+        id: published
+        env:
+          IMAGE: ${{ env.REGISTRY }}/lumen-sim-toolchain:${{ steps.tag.outputs.tag }}
+        run: |
+          if docker buildx imagetools inspect "$IMAGE" > /dev/null 2>&1; then
+            echo "digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
+          fi
+      - name: room for ROOT's build (the runner image's SDKs this job does not use)
+        if: steps.published.outputs.digest == ''
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+          df -h /
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        id: build
+        if: steps.published.outputs.digest == ''
+        with:
+          context: .
+          file: tools/images/lumen-sim-toolchain/Dockerfile
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ env.REGISTRY }}/lumen-sim-toolchain:${{ steps.tag.outputs.tag }}
+          build-args: |
+            IMAGE_VERSION=${{ steps.tag.outputs.tag }}
+            IMAGE_REVISION=${{ github.sha }}
+      - name: digest
+        id: digest
+        env:
+          DIGEST: ${{ steps.published.outputs.digest || steps.build.outputs.digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest ($DIGEST)"; exit 1; }
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
   lumen:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
@@ -75,8 +142,8 @@ jobs:
           build-args: |
             IMAGE_VERSION=${{ steps.tags.outputs.tag }}
             IMAGE_REVISION=${{ github.sha }}
-          cache-from: type=gha,scope=lumen
-          cache-to: type=gha,scope=lumen,mode=max
+          cache-from: type=registry,ref=${{ env.CACHE }}:lumen
+          cache-to: type=registry,ref=${{ env.CACHE }}:lumen,mode=max,image-manifest=true,oci-mediatypes=true
       - name: digest
         id: digest
         env:
@@ -86,15 +153,16 @@ jobs:
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
 
   lumen-sim:
-    needs: lumen
+    needs: [lumen, toolchain]
     runs-on: ubuntu-24.04
-    timeout-minutes: 345  # Geant4, ROOT and WCSim compile here (15 min on 64 cores; hours on 4, uncached); the limit is 6 h
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
     env:
       TAG: ${{ needs.lumen.outputs.tag }}
       LUMEN_DIGEST: ${{ needs.lumen.outputs.digest }}
+      TOOLCHAIN_DIGEST: ${{ needs.toolchain.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -115,28 +183,33 @@ jobs:
             [ "$rev" = "$GITHUB_SHA" ] || { echo "::error::$IMAGE exists, built from $rev, not $GITHUB_SHA"; exit 1; }
             echo "digest=$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Manifest}}' | jq -r .digest)" >> "$GITHUB_OUTPUT"
           fi
-      - name: room for ROOT's build (the runner image's SDKs this job does not use)
-        if: steps.published.outputs.digest == ''
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+      # bake builds lumen-sim on lumen's build steps (tools/images/docker-bake.hcl), all cached by the lumen job, so that
+      # an unchanged lumen-sim step is cached too; the next step checks that the base is the pushed lumen
+      - name: build and push (docker buildx bake)
         id: build
         if: steps.published.outputs.digest == ''
-        with:
-          context: .
-          file: tools/images/lumen-sim/Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          build-args: |
-            LUMEN=${{ env.REGISTRY }}/lumen@${{ env.LUMEN_DIGEST }}
-            IMAGE_VERSION=${{ env.TAG }}
-            IMAGE_REVISION=${{ github.sha }}
-          tags: ${{ env.REGISTRY }}/lumen-sim:${{ env.TAG }}
-          cache-from: type=gha,scope=lumen-sim
-          cache-to: type=gha,scope=lumen-sim,mode=max
+        env:
+          TOOLCHAIN: ${{ env.REGISTRY }}/lumen-sim-toolchain@${{ env.TOOLCHAIN_DIGEST }}
+          IMAGE_VERSION: ${{ env.TAG }}
+          IMAGE_REVISION: ${{ github.sha }}
+        run: |
+          docker buildx bake -f tools/images/docker-bake.hcl lumen-sim --push --provenance=false \
+            --metadata-file "$RUNNER_TEMP/bake.json" \
+            --set "lumen-sim.tags=$REGISTRY/lumen-sim:$TAG" \
+            --set "lumen.cache-from=type=registry,ref=$CACHE:lumen" \
+            --set "lumen-sim.cache-from=type=registry,ref=$CACHE:lumen-sim" \
+            --set "lumen-sim.cache-to=type=registry,ref=$CACHE:lumen-sim,mode=max,image-manifest=true,oci-mediatypes=true"
+          echo "digest=$(jq -r '."lumen-sim"."containerimage.digest"' "$RUNNER_TEMP/bake.json")" >> "$GITHUB_OUTPUT"
+      - name: lumen-sim starts with the pushed lumen's layers
+        if: steps.published.outputs.digest == ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          layers() { docker buildx imagetools inspect --raw "$1" | jq -r '.layers[].digest'; }
+          layers "$REGISTRY/lumen@$LUMEN_DIGEST" > lumen.txt
+          layers "$REGISTRY/lumen-sim@$DIGEST" | head -n "$(wc -l < lumen.txt)" > base.txt
+          diff lumen.txt base.txt || { echo "::error::lumen-sim's base layers are not lumen@$LUMEN_DIGEST's"; exit 1; }
+          echo "lumen-sim's first $(wc -l < lumen.txt) layers are lumen@$LUMEN_DIGEST's"
       - name: digest
         id: digest
         env:
@@ -150,4 +223,5 @@ jobs:
         run: |
           { echo "| image | tag | digest |"; echo "|---|---|---|"
             echo "| \`$REGISTRY/lumen\` | $TAG | \`$LUMEN_DIGEST\` |"
-            echo "| \`$REGISTRY/lumen-sim\` | $TAG | \`$DIGEST\` |"; } >> "$GITHUB_STEP_SUMMARY"
+            echo "| \`$REGISTRY/lumen-sim\` | $TAG | \`$DIGEST\` |"
+            echo "| \`$REGISTRY/lumen-sim-toolchain\` | (inputs) | \`$TOOLCHAIN_DIGEST\` |"; } >> "$GITHUB_STEP_SUMMARY"

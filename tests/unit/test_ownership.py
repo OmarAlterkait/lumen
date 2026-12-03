@@ -224,6 +224,19 @@ def test_a_proof_keeps_only_the_holes_near_the_other_solid():
     assert proofs.nears and all(len(fl[1]) <= 2 for fl in proofs.nears.values())
 
 
+def test_a_cycle_is_broken_where_no_other_waiting_unit_must_come_first():
+    """Two cycles, {0, 1} ahead of {2, 3} (1 must precede 2), {2, 3} placed first: the break goes in the source cycle
+    {0, 1}, so only one edge of each cycle is broken and the edge 1 -> 2 between them holds. Breaking at the first
+    placed of all waiting units (2) broke 1 -> 2 as well."""
+    edges = np.array([[0, 1], [1, 0], [1, 2], [2, 3], [3, 2]])
+    none = np.zeros((0, 2), np.int64)
+    pos = ownership.sibling_order(np.array([2, 3, 0, 1]), edges, none)
+    broken = sorted((int(a), int(b)) for a, b in edges if pos[a] > pos[b])
+    assert broken == [(1, 0), (3, 2)] and sorted(pos.tolist()) == [0, 1, 2, 3]
+    tail = ownership.sibling_order(np.arange(4), np.array([[0, 1], [1, 2], [2, 0], [2, 3]]), none)  # a cycle, a tail
+    assert sorted((a, b) for a, b in [(0, 1), (1, 2), (2, 0), (2, 3)] if tail[a] > tail[b]) == [(2, 0)]
+
+
 def test_the_rule_order_is_the_placement_order_with_proved_insides_ahead():
     """a cycle of pairwise choices is no order: c inside a (c ahead), a placed before b, b before c -- the order is
     one list all the same, each proved inside ahead of its container"""

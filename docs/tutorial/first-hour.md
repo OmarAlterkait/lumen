@@ -10,7 +10,7 @@ Before you start, install lumen (see [installing lumen](../howto/install.md)) an
 ```bash
 export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations
 mkdir -p $LUMEN_DETECTORS
-python examples/first_hour.py    # the whole tutorial: 90 s on an A100 with an empty cache, 29 s with a full one
+python examples/first_hour.py    # the whole tutorial: 79 s on an A100-40GB with an empty cache, 40 s with a full one
 ```
 
 Units are m, ns, nm and eV everywhere, as plain numbers.

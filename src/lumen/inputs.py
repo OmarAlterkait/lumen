@@ -4,10 +4,10 @@
     with inputs.gdml_file(path, GDML_DIR) as gdml: ...          # a .gdml as it is; a shipped .gdml.xz decompressed
     inputs.require({"gdml": (path, sha256, where)})             # refuses a missing file or another sha256
 
-A package ships its GDMLs xz-compressed beside ``<gdml_dir>/SOURCES.json`` (each file's source and the sha256 of the
-decompressed file). Every other file a conversion reads is a file of one of the package's reference products
-(``<data>/<product>/<file>``, its sha256 in the package's manifest) or a file the package records by name
-(``recorded``: an input it may not ship, given by path).
+A package ships its inputs beside ``<gdml_dir>/SOURCES.json`` (each file's source and sha256): its GDMLs
+xz-compressed (the sha256 of the decompressed file), any other input (a channel map, a transcription) as it is. Every
+other file a conversion reads is a file of one of the package's reference products (``<data>/<product>/<file>``, its
+sha256 in the package's manifest) or a file the package records by name (``recorded``: an input given by path).
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ def require(expected: dict) -> None:
 
 
 def shipped(gdml_dir) -> dict:
-    """Return the provenance of a package's shipped GDMLs (``<gdml_dir>/SOURCES.json``: file name -> url, sha256)."""
+    """Return the provenance of a package's shipped inputs (``<gdml_dir>/SOURCES.json``: file name -> url, sha256)."""
     return json.loads((Path(gdml_dir) / "SOURCES.json").read_text())["files"]
 
 
@@ -71,7 +71,7 @@ def gdml_file(path, gdml_dir):
 
 
 def package(references, gdml_dir, recorded=None):
-    """Return (prepare, expected) of a detector package: its manifest ``references``, its shipped GDMLs' directory
+    """Return (prepare, expected) of a detector package: its manifest ``references``, its shipped inputs' directory
     and ``recorded`` {file name: (sha256, where it is from)} of the inputs it records by name.
 
     ``prepare(recipe, gdml, inputs)`` yields them as ``lumen.convert("package:name")`` converts them: every file is
@@ -84,6 +84,8 @@ def package(references, gdml_dir, recorded=None):
     def expected(path) -> tuple[str, str]:
         """Return (sha256, where it is recorded) of a file a conversion reads; refuse one recorded nowhere."""
         path = Path(path)
+        if path.parent.resolve() == Path(gdml_dir).resolve() and path.name in shipped(gdml_dir):  # shipped as it is
+            return shipped(gdml_dir)[path.name]["sha256"], shipped(gdml_dir)[path.name]["url"]
         files = json.loads(references.read_text())["products"].get(path.parent.name, {}).get("files", {})
         if path.name in files:
             return files[path.name].removeprefix("sha256:"), f"the reference product {path.parent.name}"

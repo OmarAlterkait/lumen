@@ -84,6 +84,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from lumen._core.domains import admits
 from lumen._core.safe import traced
 from lumen.format import schema
 from lumen.format.apply import ValueRules
@@ -91,7 +92,14 @@ from lumen.media import bulk, emission, laws, phase, spectra
 from lumen.rules.boundary import FAR_ABSORB, FAR_KILL
 from lumen.rules.choices import GLISUR_R_MIN, MIE_G_MAX, SIGMA_MAX, SIGMA_MIN
 from lumen.rules.entries import DescriptionError, MediumEntry, SensorEntry, SurfaceEntry
-from lumen.rules.keys import G4_10_KEYS, GEANT4_KEYS, SCINTILLATION_KEYS, SURFACE_KEYS, components  # declared once
+from lumen.rules.keys import (  # declared once
+    G4_10_KEYS,
+    GEANT4_KEYS,
+    PARAMS,
+    SCINTILLATION_KEYS,
+    SURFACE_KEYS,
+    components,
+)
 from lumen.surfaces import types
 from lumen.units import C_VACUUM, HC_EV_M, TWO_PI
 
@@ -137,8 +145,9 @@ def table(p: schema.Property, out: str):
 
 
 def index(p: schema.Property):
-    """Return a complex index's real part: its (law, parameters) for a table, its value for a constant."""
-    return table(p, "index") if is_table(p) else float(p.value)
+    """Return a complex index's real part (> 0, a metal's below 1): its (law, parameters) for a table, its value for
+    a constant."""  # noqa: D205, D209
+    return table(p, "real_index") if is_table(p) else float(p.value)
 
 
 def extinction(p: schema.Property):
@@ -264,7 +273,19 @@ def _check_medium(props: dict, what: str, settings=None):
         if k in props:
             raise OpticsRefused(f"{what}: {k} ({why}) is not supported")
     _check_group_velocity(props, what)
+    _check_scintillation(props, what)
     _check_rise_times(props, what, bool((settings or {}).get("scint_finite_rise_time", False)))
+
+
+def _check_scintillation(props: dict, what: str):
+    """Refuse a scintillation spectrum, share, decay or rise time outside its declared range (``keys.PARAMS``, the
+    range ``Params.set`` checks a calibration against): a negative time would emit before the deposit."""  # noqa: D205, D209
+    for k in (k for c in SCINTILLATION_KEYS.values() for k in c if k in props):
+        v = props[k].value
+        if not traced(v) and not np.all(admits(np, np.asarray(v, np.float64), *PARAMS[k].range)):
+            lo, hi = PARAMS[k].range
+            raise OpticsRefused(f"{what}: {k} must lie in [{lo:g}, {hi:g}] {PARAMS[k].unit}, got "
+                                f"{np.min(v):g} to {np.max(v):g}")  # fmt: skip
 
 
 def _check_rise_times(props: dict, what: str, finite: bool):
@@ -298,7 +319,7 @@ def _check_group_velocity(props: dict, what: str):
     by c / n)."""  # noqa: D205, D209
     if "GROUPVEL" in props and not traced(props["GROUPVEL"].value):  # a traced value is checked where concrete
         v = np.asarray(props["GROUPVEL"].value, np.float64)
-        if not (np.all(v > 0.0) and np.all(v <= C_VACUUM)):
+        if not np.all(admits(np, v, *PARAMS["GROUPVEL"].range)):  # the one domain: Params.set checks the same
             raise OpticsRefused(f"{what}: GROUPVEL must hold speeds in (0, c] in m / ns (c = {C_VACUUM} m / ns), "
                                 f"got {v.min():g} to {v.max():g}: in mm / ns it is 1000 times too fast")  # fmt: skip
 
@@ -443,8 +464,8 @@ def medium(material: schema.Material, name: str | None = None):
 
 # ------------------------------------------------------------------------------------------------------- surfaces
 def complex_index(s: schema.Surface) -> bool:
-    """Return whether a dielectric_metal surface's reflectance is its complex index's (REALRINDEX + i
-    IMAGINARYRINDEX without REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity)."""  # noqa: D205, D209
+    """Return whether a surface's reflectance is its complex index's (REALRINDEX + i IMAGINARYRINDEX without
+    REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity, on any surface type)."""  # noqa: D205, D209
     pr = s.properties
     return "REFLECTIVITY" not in pr and "REALRINDEX" in pr and "IMAGINARYRINDEX" in pr
 
@@ -505,6 +526,10 @@ def _ordinary(stype, params: dict, far_side=None, **kw) -> SurfaceEntry:
 def _dielectric(s: schema.Surface, finish: str, what: str, refl, eff):
     """Return (type, params, far side, between-same-material skip) of a dielectric_dielectric surface, the absorbed
     share (Geant4's DoAbsorption) detected with ``eff`` (Geant4's default 0, ``DEFAULT_EFFICIENCY``)."""  # noqa: D205, D209
+    if complex_index(s):  # Geant4's cut R would be the complex index's Fresnel reflectance: no type of lumen's has it
+        raise OpticsRefused(f"{what}: a complex index (REALRINDEX, IMAGINARYRINDEX) without REFLECTIVITY on a "
+                            "dielectric_dielectric surface (Geant4 takes its R from it, CalculateReflectivity) is not "
+                            "supported: give REFLECTIVITY")  # fmt: skip
     # Geant4 reads T at its default 0 when the surface gives none (G4OpBoundaryProcess.cc:310, 463): a parameter
     t = fraction(s.properties, "TRANSMITTANCE", 0.0)
     if finish in ("polishedfrontpainted", "groundfrontpainted"):

@@ -3,6 +3,168 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## 0.2.3 - 2026-12-02
+
+### Results that change
+
+- **`hits_nll`'s hit time term is the time spread's density.** It was the light in a 1 ns box about each hit
+  (`t_window`, default 1 ns), which narrows any fitted time spread by the box: fitted to hits drawn from the shipped
+  value sets' own spreads (infinite-data limit), the TTS width came back -12.4 % (Hyper-K mPMT and OD tubes, sigma
+  0.6 ns), -11.0 % (WCTE), -6.1 % (IWCD), -5.0 % (Hyper-K 20" emg), -1.0 % (ANNIE R7081), -0.5 % (SK), and SBND
+  X-ARAPUCA's table spread 0.063 ns late; now -0.11 % on each (the finite quantile sample), -0.012 ns. Every hits
+  likelihood value moves: by a constant log(1 ns) and by the bias. `hits_nll` loses its `t_window` argument (a
+  script passing it fails: drop it); the three time-spread forms have a `pdf`.
+- **The comparisons' test counts the seeds that carry an output, not Kish's count over their values.**
+  `lumen.tools.stats.mean_test` (the gradient gates' value and production tests, `check_gradient` and `python -m
+  lumen.compare mc agree`) took an output's seeds as Kish's effective count of its per-seed values, which for a
+  derivative scattering about 0 is about 2/pi of the seeds and less for heavy tails: the t degrees of freedom and the
+  power cut were the values' spread's, and the gates rejected at 0.08x to 0.32x their stated level on zero-mean
+  outputs. `stats.seed_count` is now the number of seeds where the output is not 0; Kish stays for photon-level
+  `counts`. An output can gain power, and a test can now reject where it did not; the samples (seeds, photons) and
+  the run time are unchanged.
+- **g4ref: a photon that a glisur reflection leaves beyond the surface crosses the medium it is in at that medium's
+  speed.** g4ref's speed reset gave a reflected photon whose post-step point lies on the post-step volume's own surface
+  the pre-step medium's GROUPVEL. Geant4's ground (glisur) dielectric_dielectric facet loop can refract, swap the media
+  and then reflect, ending beyond the surface with a reflection status; such a photon crossed the next medium at the
+  other one's speed (the NEXT toy's `wls` case: 4.3 % of the PMT hits late by a median 1.28 ns, TPB's c/1.67 across the
+  gas). The medium is now the side the photon's final direction leaves to. It changes g4ref.cc's sha256, so every
+  g4ref reference has a new key: rebuilt in lumen-sim 0.2.2, every one has the same hits as before, bit for bit (the
+  SBND and MicroBooNE ones too, at their old energy), except the NEXT toy's `wls` reference. Its Geant4 PMT mean time
+  goes from 9.996 to 9.939 ns (SiPMs 9.428 to 9.331 ns), counts within errors, and lumen against it is at z -0.36,
+  -0.77, -1.33 (seeds 11, 101, 202; was -2.8 to -3.8). This was 0.2.2's known limit.
+- **lumen-sim's WCSim: the same speed rule.** `tools/images/wcsim/wcsim_photon_velocity.patch` ports g4ref's speed
+  reset into WCSim, and carried the old rule: on g4ref's glisur toy, 162 of 12,331 hits crossed the gas at the coat's
+  speed. It now carries the new one (0 of them). The patch's sha256 is part of lumen-sim's tool chain
+  (`/opt/lumen-sim/toolchain.json`), so the image built from it has a new tool-chain hash and the six `wcsim-*`
+  references have new keys: rebuilt with the patched WCSim, every one has the same hits as before, bit for bit.
+- **lumen-tpc: SBND's and MicroBooNE's sources at 9.686 eV.** `sbnd.cfg` and `microboone.cfg` ran 128 nm at 9.69 eV,
+  0.0037 eV past LArSoft's table knot (9.68626 eV); every config now runs h c / 128 nm, 9.686 eV. Their four g4ref
+  references (`sbnd-` and `microboone-g4ref-original`/`-export`) have new keys: counts within errors (-0.10 % to
+  +0.04 %), mean arrival times 0.05 to 0.07 ns earlier. The charge check runs
+  lumen at the reference's own energy, so it moves with them. The optional LArSoft cross-check
+  (`larsoft-sbnd-v10_26_00`) runs `sbnd-g4ref-original`'s sources: a product made before 0.2.3 must be made again.
+- **lumen-wc: WCSim's Hyper-K ID reference runs the tuning its GDML was exported with.** `hkid.mac` named the Hyper-K
+  FD tuning (OD Tyvek 0.95 and 0.87) while `hk_id.gdml` holds the IWCD tuning's (0.90); it names the IWCD tuning now.
+  `wcsim-hk-id` has a new key; rebuilt, its hits are the same bit for bit (no ID source's light reaches the OD).
+- **A mesh volume is tracked as Geant4 tracks it.** The mesh absorbed-at-entry rule (a mesh volume's material bound
+  opaque when it absorbs within the band) is deleted: it dropped the Fresnel share at the mesh's face, bound every
+  other volume of that material opaque too, and depended on the recipe's detector volume. ANNIE's converted file has a
+  new content digest (StainlessSteel's optics are `geant4`, were `lumen:opaque`); its light is the same bit for bit
+  (arrivals and three derivatives, 16 seeds). The other 13 shipped detectors' digests do not change.
+- **Geometry lowering.** Two cousin volumes sharing a face are crossed together in a detector without any border
+  surface (the rule was gated on one existing anywhere); a photon leaving a detector volume placed in an assembly
+  enters the assembly's mother (Geant4 does not place an assembly; that skin was dropped); a small face of a solid far
+  from the origin is no longer dropped as collapsed (it is judged against its own longest chord), and a solid left
+  with fewer than four planes is refused; a sibling-order cycle is broken inside the cycle only; a float64 detector's
+  placement check runs at float64 (an overlap between the two contact tolerances was taken for a contact). No shipped
+  detector's digest changes.
+- **`lumen.tools.plot.pulls`** reads each key's own column (a scalar key after a vector key read the vector's), and
+  **`check_source`** is Pearson's chi2 with weighted-draw variances and pooled sparse cells: a cell the source never
+  draws into made the old (Neyman) check pass.
+
+### Changed
+
+- **g4ref: `--iscalc` takes every setting explicitly.** It took SBND's ScintPreScale, proton quenching and temperature
+  when none was given, and always SBND's recombination model. It now needs `--iscalc-prescale`, `--iscalc-qproton`,
+  `--iscalc-temperature` and `--iscalc-recombination ellipsmodbox_larql`, and exits 2 without them. No recipe uses it.
+- **g4ref: no `--split-ev`.** It split only `<out>_totals.csv`, which no check reads; that file's columns are now
+  `src,sensor,n,n_wls`. A script passing `--split-ev` gets "unknown option": drop it. The charge check splits bands at
+  its manifest's `split_ev`, as before.
+- **lumen-tpc: `recipe_defaults` is the seed only.** Each g4ref recipe names its `sensors` and `flags`; the keys did not
+  change (each recipe as merged is the same bytes).
+- **docs/howto/references.md lists what g4ref changes from Geant4 10.7.4**: its five defaults and the flags that
+  restore Geant4's own. g4ref.cc names no internal labels.
+- **lumen-sim builds in minutes: Geant4, ROOT and WCSim are compiled in their own image, `lumen-sim-toolchain`.**
+  `tools/images/lumen-sim-toolchain/Dockerfile` compiles them (build.sh, moved there from `tools/images/lumen-sim/`)
+  on the same pinned Ubuntu, snapshot and packages as lumen; `.github/workflows/images.yml` tags it by a hash of its
+  inputs and builds it only when they change, and lumen-sim copies its `/opt` directories onto lumen (built with
+  `docker buildx bake` on lumen's cached build steps, `tools/images/docker-bake.hcl`, so its own steps are cached). The move
+  changes no image content, `toolchain.json` or reference key. Layers are cached in the registry for every
+  branch and tag (they were cached per branch, and lumen-sim never hit), and a release tag's run no longer waits for
+  its commit's branch run. Building lumen-sim yourself now takes `--build-arg TOOLCHAIN=...` (docs/howto/images.md).
+- **GDML expressions know the names Geant4's evaluator defines** (10.7.4's or 11.2's, CLHEP's setStdMath and
+  setSystemOfUnits; a file valid in either reads the same). 114 names lumen refused are read (volt, tesla, barn, ohm,
+  lux, metre, micron, year, ...). 19 names that neither Geant4 defines are now refused, as Geant4 refuses them:
+  c_light, dL, foot, ft, h_Planck, halfpi, hbar_Planck, hbarc, in, inch, l, meV, perCent, perMillion, perThousand,
+  percent, pi2, twopi, universe_mean_density; write their values out. No shipped GDML uses one. Every name lumen read
+  before keeps its value bit for bit.
+- **A GDML unit is Geant4's units table's, of the element's category**: matched exactly (no stripped spaces), and a
+  length in degrees or a density in mm is refused, as Geant4's reader refuses it (inline transform positions and
+  rotations stay unchecked, as in Geant4).
+- **A complex index's real part (`REALRINDEX`, G4_COMPLEX `nr`) is any n > 0**: a metal's n < 1 (aluminium, silver,
+  gold) was refused although Geant4 reads it. Its range is `(Open(0), inf)` (`lumen._core.domains.Open`).
+- **A float64 detector file is loaded in float64 only.** `lumen.load(..., precision="float32")` on a float64 file (a layer
+  float32 cannot resolve) warned and then stepped over the layer; it is refused, and `PrecisionWarning` is removed.
+  A float64 navigator needs JAX's 64-bit mode (`jax.config.update("jax_enable_x64", True)`); without it the arrays
+  were truncated to float32 silently.
+- **The exporter writes a YAML detector whose placements GDML numbers differently** (it refused it): the file is
+  written in GDML's order and reads back to the same volumes. A world-only detector file saves and reads back.
+
+### Refused
+
+- **A readout of an event-split light.** `pe`, `expected_hits`, `expected_waveform`, `pe_density` and `sample` on a
+  light of `simulate(..., events=E)` failed in an einsum; they now say to read one event's, `light.event(e)`.
+  `pe_error` reads every event, as before.
+- **A waveform readout with no noise.** `frontend/noise` of a waveform readout is now > 0 (at load and at
+  `Params.set`): at 0 the variance where no light arrives was 0 or the FFT's round-off below it, and `waveform_nll`
+  NaN; the pulse folds are now held at 0 (a fold of non-negative density and kernel; below 0 only by round-off).
+- **A QE above the cathode's absorptance off axis.** The run's check D <= A_n read the detection at normal incidence
+  only; it now reads the largest over every axis but the wavelength (a CE rising off axis counts). No shipped set
+  changes (each is largest on axis).
+- **A group velocity of 0 and a negative scintillation time, share or spectrum.** GROUPVEL's range is now (0, c]
+  (`lumen._core.domains.Open`: an end not admitted), one domain for the detector file and `Params.set`: a calibration
+  reaching 0 was accepted and timed its photons NaN. `SCINTILLATIONTIMECONSTANTi`, `SCINTILLATIONYIELDi` and
+  `SCINTILLATIONCOMPONENTi` are declared non-negative (times in ns), refused at load and at `Params.set`: a negative
+  decay time loaded and emitted before the deposit. Geant4 accepts both; no shipped detector has either.
+- **A run of no photons or a fractional count.** `simulate(samples=0)` returned an empty result and a fractional
+  `samples`, `chunk` or `events` was truncated; each is now a positive whole number, and a source with no rows is
+  refused.
+- **A reference draw for a function source with parameters** (`emit(..., reference=)`): the function draws at its
+  parameters' live values, so the weights were wrong.
+- **A complex index on a dielectric_dielectric surface without REFLECTIVITY**: Geant4 takes the cut reflectance from
+  the complex index, lumen took the plain Fresnel. No shipped detector has one; give REFLECTIVITY.
+- **A detector volume where no material has RINDEX** (e.g. RINDEX as a coldim-1 constant), at convert: Geant4 kills
+  every optical photon there. The error names the RINDEX lines left out.
+- **A tallymap count report that disagrees with itself** raises (it was retried with a bigger buffer); a wrapped
+  count still asks for one.
+
+### Faster
+
+- **A first run of a water Cherenkov detector**: the diffusion jump built its clearance grid for every medium whose
+  only channel is Rayleigh scattering, whatever its absorption, so SK, WCTE, Hyper-K and IWCD each built a 16.7M-node
+  grid for Air (WCSim's Air: Rayleigh 1 mm, absorption 1e-11 m), where light is absorbed on entry and never scatters.
+  A medium whose longest absorption length is shorter than the smallest jump's R_0^2 = 16 Rayleigh lengths now gets
+  no grid (``fastpath.prepare`` records why). SK's cold model build takes 5.2 s (was 163.3 s); WCTE, HK and IWCD
+  compile no jump at all (no medium left for it), HK ID and HK OD keep only their water grid. The results are the same bit for bit (SK and
+  WCTE, two seeds, on an H200); water and liquid argon keep their grids.
+
+### Fixes
+
+- **No kernel lands in HOME.** The kernels compiled outside the photon loop (the placement check of a conversion, the
+  health sums) went to tallymap's default `~/.cache/tallymap` although `LUMEN_CACHE` was set: lumen set
+  `TALLYMAP_CACHE` only in the photon loop. It now sets it when it loads tallymap, so every kernel is under
+  `$LUMEN_CACHE/tallymap` (or your `TALLYMAP_CACHE`). The kernels already in `~/.cache/tallymap` can be deleted.
+- **No CUDA traceback on a machine without a GPU.** With `lumen[cuda]` installed there, JAX's CUDA plugin logged an
+  11-line "Jax plugin configuration error ... cuInit" traceback before every run. `import lumen` now drops that one
+  message (every other JAX message is kept; a run that expects a GPU still raises `DeviceError`).
+- **`Params.explain` says "traced" for every key of a Params made inside a JAX transformation**: on a jit cache hit
+  the Params of a step's output carried the first call's layers and could be refused as a calibration.
+
+### Docs
+
+- Corrected where the guides disagreed with lumen: a YAML `RINDEX` (and the other spectrum keys) must be a table
+  (a constant converts, then `lumen.load` refuses it); GDML names are stored without Geant4's `0x...` suffix; a
+  source's `source/<field>` keys exist after `source.parameters(det.params())`; references.json holds recipes,
+  not sha256 (a reference's key and MANIFEST.json record its inputs); the tutorial's times as measured on an A100.
+  docs/dev/README.md installs the families with `--no-deps`, so pip keeps your editable lumen.
+
+### Pinned
+
+- tallymap v0.9.3 (0.2.2 pinned v0.9.2), a patch release of fixes: three silent wrong results now raise (a 64-bit
+  output without x64, an uneven sharded item split, an input table past 2^31 elements), the xla backend's CPU
+  accumulator copies are gone, and `tm.clear_caches()` is added. A program that ran correctly on 0.9.2 gives the
+  same results (tallymap's CHANGELOG).
+
 ## 0.2.2 - 2026-12-01
 
 ### Results that change
@@ -340,7 +502,8 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   `tools/g4ref/next_toy.py reduce`, counts unchanged bit for bit) records each sensor group's mean time and time
   histogram; the test gates both with the charge check's two time tests (`stats.mean_time_test`, `stats.times`).
   `photons.detected` returns each sensor's `Tw_var` and `cov` (its charge's with its time-weighted charge). The case
-  is float64 by the rule above (its 1 um coating), and is gated so. Its reference's times are late (Known limits).
+  is float64 by the rule above (its 1 um coating), and is gated so. Its reference's times were late
+  (g4ref's speed rule, fixed in 0.2.3).
 
 - **References you build: `python -m lumen.compare reference list|build`, and the lumen and lumen-sim images.**
   A manifest's `recipes` say how each Geant4 (g4ref) or WCSim reference is made: the tool, the detector, its original
@@ -455,10 +618,6 @@ seven detectors' float32 arrays and the NEXT toy's fractions are unchanged, bit 
   residual weight are there too).
 - Light born within one band of a face is located on a side neither lumen nor Geant4 can agree on (it is on the
   boundary): up to 9% in detected light, however the film is placed.
-- In the NEXT toy's `wls` case the Geant4 reference is late by about 0.05 to 0.08 ns (PMT mean +0.055 ns, median
-  +0.084 ns): g4ref's post-reflection speed rule gives some photons that end in the gas TPB's speed after a glisur
-  refract-then-reflect at the coating. lumen agrees with the corrected reference within errors. The fix comes in
-  0.2.3, with the references regenerated.
 
 ### Faster
 

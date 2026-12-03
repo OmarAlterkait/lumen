@@ -188,6 +188,27 @@ def test_polytopes():
         )
 
 
+def test_a_polytope_drops_a_face_only_when_it_has_collapsed_on_its_own_scale():
+    """A face is dropped when its normal is small relative to its own size, never to the solid's: a 50 nm x 50 nm x 1 m
+    needle kept 4 of its 6 faces and a 0.1 um tet one of 4 (the threshold was relative to the largest coordinate
+    squared, at least 1 m^2). A pyramid's collapsed top is dropped with no NaN plane; under 4 faces is no solid."""
+
+    def planes(node):
+        return np.asarray(node.N)
+
+    for scale in (1.0, 1e-6):
+        pyr = planes(solids.g4_trd(scale, 0.0, scale, 0.0, scale))
+        assert pyr.shape[0] == 5 and np.all(np.isfinite(pyr))
+    assert planes(solids.g4_trd(5e-8, 5e-8, 5e-8, 5e-8, 1.0)).shape[0] == 6
+    s = 1e-7
+    tet = solids.g4_tet((0, 0, 0), (s, 0, 0), (0, s, 0), (0, 0, s))
+    assert planes(tet).shape[0] == 4
+    assert _inside(tet, np.array([[s / 4, s / 4, s / 4], [s / 2, s / 2, s / 2], [-s / 4, s / 4, s / 4]])).tolist() == [
+        True, False, False]  # fmt: skip
+    with pytest.raises(ValueError, match="no solid"):
+        solids.g4_tet((0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0))  # flat: every face collapsed
+
+
 def test_xtru_of_a_concave_polygon():
     poly = [(0, 0), (0.2, 0), (0.2, 0.2), (0.1, 0.05), (0, 0.2)]  # concave: ear clipping, the pieces united
     node = solids.g4_xtru(poly, [(-0.1, 0, 0, 1.0), (0.1, 0, 0, 1.0)])

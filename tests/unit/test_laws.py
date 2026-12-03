@@ -244,8 +244,9 @@ def test_one_admissibility_predicate_for_the_file_the_parameters_and_every_run()
     from lumen.rules.keys import PARAMS
 
     law_of = {"ABSLENGTH": "length", "RAYLEIGH": "length", "MIEHG": "length", "WLSABSLENGTH": "length",
-              "RINDEX": "index", "REALRINDEX": "index", "IMAGINARYRINDEX": "extinction", "REFLECTIVITY": "fraction",
-              "TRANSMITTANCE": "fraction", "EFFICIENCY": "fraction"}  # each key's law (lumen.rules.optics)  # fmt: skip
+              "RINDEX": "index", "REALRINDEX": "real_index", "IMAGINARYRINDEX": "extinction",
+              "REFLECTIVITY": "fraction", "TRANSMITTANCE": "fraction",
+              "EFFICIENCY": "fraction"}  # each key's law (lumen.rules.optics)  # fmt: skip
     assert {k: PARAMS[k].range for k in law_of} == {k: laws.RANGES[q] for k, q in law_of.items()}
     with pytest.raises(laws.LawError, match="out of range"):
         laws.validate(laws.constant("length"), {"value": -1.0})

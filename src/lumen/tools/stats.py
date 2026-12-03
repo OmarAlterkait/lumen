@@ -23,11 +23,11 @@ paired on the same seeds or independent; H0: equal means in every output. One ru
 two-sided tail beyond ``Z_MAX``) shared by the ``tests`` statistical tests of a check (the look-elsewhere: each at
 ALPHA / tests):
 
-1. *Power.* An output carried by an effective number n of contributions (Kish, ``effective_count``: per photon when the
-   recorder gives photon sums, else per seed) cannot reject even the most extreme alternative, the light entirely
-   missing from one sample, unless the chance e^-n that a sample shows none of its n carriers is below the level:
-   outputs with n <= ln(tests / ALPHA) have no power and are left out (reported). A row with no output left has no
-   power (reported, not gated). The cut is the level's, not a chosen number.
+1. *Power.* An output carried by an effective number n of contributions (Kish, ``effective_count``, per photon when the
+   recorder gives photon sums; else the seeds carrying it, ``seed_count``) cannot reject even the most extreme
+   alternative, the light entirely missing from one sample, unless the chance e^-n that a sample shows none of its n
+   carriers is below the level: outputs with n <= ln(tests / ALPHA) have no power and are left out (reported). A row
+   with no output left has no power (reported, not gated). The cut is the level's, not a chosen number.
 2. *Studentization.* Each output's mean difference over its standard error from the seeds (the paired differences'
    spread, or Welch's), referred to Student's t with min(seeds carrying it, n) - 1 degrees of freedom and no more
    than the per-seed kurtosis allows (``variance_df``: the sample variance's own scatter), as a normal score: the
@@ -200,9 +200,13 @@ def effective_count(sum_abs, sum_sq):
 
 
 def seed_count(x):
-    """Return the effective number of seeds carrying each output of a sample x (K, m): Kish over the seeds."""
-    x = np.asarray(x, np.float64)
-    return effective_count(np.abs(x).sum(0), (x * x).sum(0))
+    """Return the number of seeds carrying each output of a sample x (K, m): those where it is not 0.
+
+    A count of seeds, not Kish's over their values: a seed's value is a sample of the output, not a weight, and Kish
+    over signed or scattered values counts the spread (2/pi of the seeds for a zero-mean normal output), so the
+    t degrees of freedom and the power cut would be the spread's, not the seeds'.
+    """
+    return (np.asarray(x) != 0).sum(0).astype(np.float64)
 
 
 def power_floor(level):

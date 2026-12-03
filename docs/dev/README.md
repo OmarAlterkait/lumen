@@ -26,7 +26,7 @@ The entry page for developers. Read this first, then the page you need:
 | `tools/ci/gpu.sh` | the GPU part of the checks (GitHub has no GPU) | no |
 | `tools/ci/local.sh` | GitHub's CPU checks (`.github/workflows/ci.yml`, as written) on a commit, before it is pushed | no |
 | `tools/release_assets.py` | packs a manifest's reference products into release assets and records their URL and sha256 | no |
-| `tools/images/` | the image Dockerfiles: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim), published by `.github/workflows/images.yml` (docs/howto/images.md) | no |
+| `tools/images/` | the image Dockerfiles: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim, compiled in `lumen-sim-toolchain`), published by `.github/workflows/images.yml` (docs/howto/images.md) | no |
 | `tools/g4ref/` | g4ref's stand-alone build (its source is `src/lumen/compare/g4ref.cc`, compiled by `python -m lumen.compare reference` in lumen-sim), the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
 | `tools/docs/`, `tools/hooks/` | the generated pages' writers; the pre-commit hooks | no |
 
@@ -48,10 +48,18 @@ Where new things go:
 
 ```bash
 git clone https://github.com/OmarAlterkait/lumen.git && cd lumen
+git clone https://github.com/OmarAlterkait/lumen-wc.git ../lumen-wc        # the families, for tools/ci/gpu.sh
+git clone https://github.com/OmarAlterkait/lumen-tpc.git ../lumen-tpc
 python -m venv /path/to/envs/lumen-dev && source /path/to/envs/lumen-dev/bin/activate
-pip install -e ".[cuda,dev]"
+pip install -e ".[cuda,dev,plot]" jupyter nbclient nbformat ipykernel   # lumen, and what the families' notebooks and tests need
+pip install --no-deps -e ../lumen-wc -e ../lumen-tpc                    # the families, on this lumen
 pre-commit install --hook-type pre-commit --hook-type commit-msg --hook-type pre-push
 ```
+
+Install the families with `--no-deps`. Each depends on lumen at its release tag (`lumen @
+git+https://github.com/OmarAlterkait/lumen.git@vX.Y.Z`), its only dependency, and pip meets that pin by replacing your
+editable lumen with the tag's, or, in the same call as `-e .`, refuses the two lumens (`ResolutionImpossible`).
+`python -c "import lumen; print(lumen.__file__)"` shows which lumen you have: it must be your clone's `src/lumen`.
 
 Keep caches off a small HOME: set `LUMEN_CACHE` (see `docs/howto/install.md`) and `PRE_COMMIT_HOME`.
 
@@ -83,7 +91,9 @@ only when it prints PASS for every cell. A change after the run is a new commit 
 
 ## Hooks
 
-`.pre-commit-config.yaml` runs, all locally: ruff format and ruff check, mypy on the host-side modules, the site-path
+`.pre-commit-config.yaml` runs, all locally: ruff format and ruff check, mypy on the host-side modules (`--no-site-packages`:
+the environment's numpy stubs target its own Python, which `python_version = "3.10"` in `pyproject.toml` refuses; GitHub's
+lint job checks against numpy's stubs on Python 3.10), the site-path
 check (style rule 9: no absolute path outside the repository, no Slurm account) and the privacy guard on staged
 content, commit messages and every pushed commit. The guard reads its patterns from the file named by
 `LUMEN_PRIVATE_PATTERNS`, kept outside the repository; unset, it does nothing and says so.
