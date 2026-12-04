@@ -19,6 +19,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from helpers import grid_uniforms
 from scipy import stats
 
 from lumen.surfaces import facets
@@ -30,12 +31,6 @@ MANIFEST = json.loads((DATA / "MANIFEST.json").read_text())
 P_MIN = ALPHA / SUITE_TESTS
 UP = jnp.array([0.0, 0.0, 1.0], F32)
 N, N_DIELECTRIC = 1 << 20, 1 << 18
-
-
-def _uniforms(seed, n):
-    """Return (n, 3) uniforms on the grid ``facets.seed_key`` reads exactly."""
-    u = jax.random.uniform(jax.random.PRNGKey(seed), (n, 3), F32, 1e-7, 1 - 1e-7)
-    return ((u * 2.0**23).astype(jnp.int32).astype(F32) + 0.5) * 2.0**-23
 
 
 def _cases(kind):
@@ -65,8 +60,8 @@ def test_the_unified_lobe_path_is_geant4s(name):
     theta = math.radians(case["theta"])
     wi = jnp.array([math.sin(theta), 0.0, -math.cos(theta)], F32)
     p = {"sigma_alpha": F32(case["value"])}
-    draw = jax.jit(jax.vmap(lambda u: facets.UNIFIED.path(p, wi, UP, u, lambda c, w0, w1: c, ())[2]))
-    wo = np.asarray(draw(_uniforms(case["seed"], N)), np.float64)
+    draw = jax.jit(jax.vmap(lambda u: facets.FACET_LOBES["unified"].path(p, wi, UP, u, lambda c, w0, w1: c, ())[2]))
+    wo = np.asarray(draw(grid_uniforms(case["seed"], N)), np.float64)
     with np.load(DATA / case["file"]) as z:
         pv, c2, dof = _chi2_p(z["hist"], _histogram(wo, z))
     assert pv > P_MIN, (name, c2, dof)
@@ -119,7 +114,7 @@ def test_the_glisur_dielectric_path_is_geant4s(name, monkeypatch):
         _, wo, far, _ = lobe.path(p, wi, UP, u, lambda c, ev: c, ())
         return wo, far
 
-    wo, far = jax.jit(jax.vmap(one))(_uniforms(case["seed"], N_DIELECTRIC), er, ei)
+    wo, far = jax.jit(jax.vmap(one))(grid_uniforms(case["seed"], N_DIELECTRIC), er, ei)
     wo, far = np.asarray(wo, np.float64), np.asarray(far)
     assert np.array_equal(far, wo[:, 2] < 0.0)
     with np.load(DATA / case["file"]) as z:

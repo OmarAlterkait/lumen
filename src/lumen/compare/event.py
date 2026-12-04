@@ -165,7 +165,6 @@ def compare(det, ev: Event, params=None, *, lights=LIGHTS, samples: int, seed: i
     (``lumen.simulate`` with the diagnostic, on ``backend``)."""  # noqa: D205, D209
     p = det.params() if params is None else params
     s = photons.setup(det)
-    k = charge.response(dict(name="event"), det)  # the reference's count of a deposit: the charge check's rule
     diag = photons.Detected(s.n_sensors, s.lam_edges, (0,) * s.n_sensors, nt, dt)
     q, q2, qv, h, runs = 0.0, 0.0, 0.0, 0.0, []
     tot = dict.fromkeys(("total", "total_Q2", "total_var", "Tw_total", "Tw_total_var", "cov_total"), 0.0)
@@ -173,10 +172,11 @@ def compare(det, ev: Event, params=None, *, lights=LIGHTS, samples: int, seed: i
         light = lumen.simulate(det, src, p, samples=samples, chunk=samples, seed=seed + 7919 * i, backend=backend,
                                _jump=False, diagnostics=(diag,))  # fmt: skip
         r = photons.detected(light, diag)
-        # per sensor the count, its moment and variance (the sources are independent runs: their sums and variances add)
-        q, q2, qv = q + r["Q"][:, 0] * k, q2 + r["Q2"][:, 0] * k**2, qv + r["Q_var"][:, 0] * k**2
+        # per sensor the count, its moment and variance (the sources are independent runs: their sums and variances
+        # add); a deposit counts as it is (the charge check's "absorbed" response, 1 on every sensor)
+        q, q2, qv = q + r["Q"][:, 0], q2 + r["Q2"][:, 0], qv + r["Q_var"][:, 0]
         h, runs = h + r["H"][0, 0], runs + [light]
-        tot = {k: v + r[k] for k, v in tot.items()}  # the totals' moments (weights 1 = k: "absorbed")
+        tot = {k: v + r[k] for k, v in tot.items()}  # the totals' moments (weights 1)
     if not runs:
         raise ValueError(f"event: no light of {lights} lumen can emit (outside: {ev.outside(p)})")
     centres = photons.sensor_centres(s) * 1e3

@@ -120,8 +120,6 @@ def validate(a) -> int:
         t0 = time.time()
         out, tag = a.out or "validation", f"{a.check}_{name}"
         if getattr(a, "merge", False):
-            from lumen.compare import gradients
-
             files = sorted(Path(out).glob(f"{tag}_shard*.json"))
             rows = gradients.merge(name, [records.read([f]) for f in files])
         else:

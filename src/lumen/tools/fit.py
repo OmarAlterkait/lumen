@@ -186,15 +186,11 @@ def _schur(info, drop):
 
 
 def _indices(space, keys, what="fisher: per_sensor"):
-    out, i = [], 0
-    for k, n in zip(space.keys, space.sizes, strict=True):
-        if k in keys:
-            out += range(i, i + n)
-        i += n
     unknown = set(keys) - set(space.keys)
     if unknown:
         raise ValueError(f"{what} keys {sorted(unknown)} are not keys of the space")
-    return np.asarray(out, np.int64)
+    slices = [space.slice(k) for k in space.keys if k in keys]
+    return np.asarray([i for s in slices for i in range(s.start, s.stop)], np.int64)
 
 
 def fisher(model, space, x, *, per_sensor=(), seeds=SEEDS):
@@ -307,20 +303,20 @@ def _ends(space, x, sigma, pair, n):
     error, and finite in the key's units as dv/dx goes to 0 at an end (the information falls as its square)."""  # noqa: D205, D209
     with np.errstate(divide="ignore", invalid="ignore"):
         held = np.sqrt(np.diag(pair.score(n)[1])) / np.diag(pair.information())
-    ends, at, i = {}, [], 0
-    for k, m in zip(space.keys, space.sizes, strict=True):
+    ends, at = {}, []
+    for k in space.keys:
         lo, hi = space.range(k)
+        j = space.slice(k)
         v = np.asarray(space.values(x)[k], np.float64).ravel()
         s = np.asarray(sigma[k], np.float64).ravel()
-        h = np.abs(np.asarray(space._slope(k, x[i : i + m]), np.float64)) * held[i : i + m]
+        h = np.abs(np.asarray(space._slope(k, x[j]), np.float64)) * held[j]
         s = np.where(np.isfinite(s), s, h)  # NaN or infinite: no error to judge by, so not at an end on that count
         known = np.isfinite(s)
         low = np.any((v <= lo) | (known & (v - s <= lo)))
         high = np.any((v >= hi) | (known & (v + s >= hi)))
         if low or high:
             ends[k] = "lower and upper" if low and high else "lower" if low else "upper"
-            at += range(i, i + m)
-        i += m
+            at += range(j.start, j.stop)
     return ends, np.asarray(at, np.int64)
 
 

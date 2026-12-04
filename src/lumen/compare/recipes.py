@@ -54,6 +54,7 @@ from pathlib import Path
 import numpy as np
 
 from lumen import _env
+from lumen.inputs import sha256
 from lumen.units import MM_PER_M
 
 EVENT = 1000  # photons per Geant4 event (g4ref --batch, WCSim's /gps/number)
@@ -64,15 +65,6 @@ CHUNK = re.compile(r"^chunk(\d+)_(?:hits\.npy|event\.npz)$")  # a chunk's last f
 
 class RecipeError(LookupError):
     """A recipe the manifests do not list, a reference not built, or a build outside lumen-sim's tool chain."""
-
-
-def sha256(path) -> str:
-    """Return a file's sha256 (hex)."""
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 24), b""):
-            h.update(block)
-    return h.hexdigest()
 
 
 def _canon(obj) -> str:

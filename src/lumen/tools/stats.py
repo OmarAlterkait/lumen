@@ -7,8 +7,6 @@ Rules (docs/dev/architecture.md, "Validation and tests"; docs/dev/decisions.md, 
   term under the null hypothesis (``chi2_passes``): 1 and 2 for Pearson terms of known variance;
 - a per-sensor term whose variance holds lumen's Monte Carlo variance from its photons' second moment (N photons:
   the estimate's own noise is negligible) is Pearson's, 1 and 2;
-- K seeds give a t statistic with K - 1 degrees of freedom: E[t^2] = (K - 1) / (K - 3) (``t_null``) and
-  Var[t^2] = ``t_var``;
 - two Monte Carlo estimates of the same outputs agree when ``mean_test`` passes (the comparisons' one test, below);
 - arrival times agree with a reference's hits when the mean time's difference passes as a ratio does (|z| within
   the level's two-sided score, lumen's error from its photons' moments, ``mean_time_test``) and the times'
@@ -104,28 +102,14 @@ def z_limit(outputs: int = 1, df: float | None = None, level: float | None = Non
     return float(norm.isf(tail) if df is None else student.isf(tail, df))
 
 
-def t_null(k: int) -> float:
-    """Return E[t^2] of a t statistic over k seeds (k - 1 degrees of freedom)."""
-    return (k - 1) / (k - 3) if k > 3 else float("nan")
-
-
-def t_var(k: int) -> float:
-    """Return Var[t^2] of a t statistic over k seeds (nu = k - 1 degrees of freedom): 2 nu^2 (nu - 1) /
-    ((nu - 2)^2 (nu - 4)), infinite at nu <= 4 (no band then)."""  # noqa: D205, D209
-    nu = k - 1
-    return 2.0 * nu * nu * (nu - 1) / ((nu - 2) ** 2 * (nu - 4)) if nu > 4 else float("inf")
-
-
 def sem(v, axis=0):
     """Return the standard error of the mean over ``axis`` (the seeds)."""
     v = np.asarray(v, np.float64)
     return v.std(axis, ddof=1) / np.sqrt(v.shape[axis])
 
 
-def richardson(f, h, one_sided=False):
-    """Return the derivative of f at 0: O(h^4) central (4 sides), or O(h^2) one-sided inward (f at 0, h/2, h)."""
-    if one_sided:
-        return (-3.0 * f(0.0) + 4.0 * f(h / 2) - f(h)) / h
+def richardson(f, h):
+    """Return the derivative of f at 0: O(h^4) central, from f at -h, -h/2, h/2 and h."""
     d1 = (f(h) - f(-h)) / (2 * h)
     d2 = (f(h / 2) - f(-h / 2)) / h
     return (4.0 * d2 - d1) / 3.0

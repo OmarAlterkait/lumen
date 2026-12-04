@@ -174,8 +174,8 @@ RESPONSES = ("absorbed", "qe")
 def response(spec, det, energy=None) -> np.ndarray:
     """Return per sensor (the photon loop's order) the factor on lumen's deposit that gives the reference's count of
     a photon of ``energy`` eV (the module docstring: ``response``). The one rule for every comparison with a
-    reference's hits (``lumen.compare.event`` too): "absorbed" counts the deposit as it is, 1 on every sensor, at any
-    energy."""  # noqa: D205, D209
+    reference's hits (``lumen.compare.event`` counts as "absorbed" does): "absorbed" counts the deposit as it is, 1 on
+    every sensor, at any energy."""  # noqa: D205, D209
     kind = spec.get("response", "absorbed")
     if kind not in RESPONSES:
         raise ValueError(f"charge entry {spec['name']!r}: response {kind!r} is not one of {RESPONSES}")

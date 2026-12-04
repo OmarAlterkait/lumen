@@ -2,8 +2,7 @@
 
     lay = layout.of(det)                    # or of positions (S, 3) m; kind="planes" | "cylinder" | "sphere" to force
     lay.kind, lay.xy, lay.shapes            # the layout, each sensor's display position (m), its outline there
-    lay = layout.of(det, select=layout.under(det, "volNDBucket_PV#3"))   # some sensors only: a module, in detail
-    layout.containers(det)                  # the volumes holding some of the sensors (what ``under`` can name)
+    lay = layout.of(det, select=mask)       # some sensors only (a mask or indices), in detail
 
 Three layouts, tried in this order; the only scale is the sensors' own pitch (the median distance to the nearest
 sensor), so nothing is tuned per detector:
@@ -28,12 +27,13 @@ positions, and its convex hull taken there; a PMT is a disc of its radius, a bar
 turned as it is placed. Given positions alone (or on a sphere), each sensor is a disc of 0.9 pitch.
 
 ``select`` (a boolean mask over the sensors, or their indices) lays out those sensors only, in detail: a large
-detector's global view and a local one (``under``: the sensors inside the volumes a pattern names). ``lay.index``
-says which sensors are drawn; ``lumen.tools.plot`` takes every sensor's value and draws those.
+detector's global view and a local one. ``lay.index`` says which sensors are drawn; ``lumen.tools.plot`` takes every
+sensor's value and draws those.
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -67,7 +67,11 @@ class Layout:
     @property
     def size(self) -> float:
         """The typical sensor's width on the display (m)."""
-        return float(np.median([np.ptp(s, axis=0).max() for s in self.shapes]))
+        return _size(self.shapes)
+
+
+def _size(shapes) -> float:
+    return float(np.median([np.ptp(s, axis=0).max() for s in shapes]))
 
 
 def pitch(p) -> float:
@@ -109,10 +113,9 @@ def of(det_or_positions, kind: str = "auto", *, select=None) -> Layout:
         m = pts.shape[1]
         flat = to_xy(pts.reshape(-1, 3), np.repeat(np.arange(len(p)), m)).reshape(len(p), m, 2)
         shapes = [_hull(q) for q in flat]
-    lay = _place(name, xy, shapes, part, texts, note)
     names = list(texts) if name == "planes" else ["barrel", "top cap", "bottom cap"] if name == "cylinder" else ["all"]
     parts = tuple((names[j], np.flatnonzero(part == j)) for j in range(int(part.max()) + 1) if (part == j).any())
-    return Layout(lay.kind, lay.xy, lay.shapes, lay.outlines, lay.labels, lay.note, index, parts)
+    return dataclasses.replace(_place(name, xy, shapes, part, texts, note), index=index, parts=parts)
 
 
 def _selection(select, n: int) -> np.ndarray:
@@ -154,42 +157,13 @@ def _made(kind, p, normals, centres):
     return _sphere_map(p), every
 
 
-def under(det, *patterns) -> np.ndarray:
-    """Return the mask of the sensors inside a volume whose placement path matches one of the regular expressions."""
-    import re
-
-    mother = {x.pv: x.mother for x in det.parts.instances}
-    rx = [re.compile(q) for q in patterns]
-    out = []
-    for pv in det.sensor_table().name:
-        chain, m = [pv], mother.get(pv)
-        while m:
-            chain.append(m)
-            m = mother.get(m)
-        out.append(any(r.search(c) for r in rx for c in chain))
-    return np.array(out, bool)
-
-
-def containers(det) -> dict:
-    """Return the volumes holding some but not all of the sensors, each with its count (the names ``under`` takes)."""
-    mother = {x.pv: x.mother for x in det.parts.instances}
-    names = list(det.sensor_table().name)
-    count: dict = {}
-    for pv in names:
-        m = mother.get(pv)
-        while m:
-            count[m] = count.get(m, 0) + 1
-            m = mother.get(m)
-    return {k: v for k, v in sorted(count.items()) if 1 < v < len(names)}
-
-
 def _place(name, xy, shapes, part, texts, note) -> Layout:
     """Return the layout with its surfaces placed from what is drawn.
 
     Every sensor's outline lies inside its surface's: the planes stacked one under the other, the caps clear of the
     barrel; each surface's outline is a margin around its sensors.
     """
-    size = float(np.median([np.ptp(q, axis=0).max() for q in shapes]))
+    size = _size(shapes)
     margin = 0.5 * size
     shift = np.zeros((int(part.max()) + 1, 2))
     outlines, labels = [], []
@@ -380,7 +354,9 @@ def _cylinder_map(p, k, c, centres):
     side = np.where(cap, np.sign(hm), 0.0)  # +1 top cap, -1 bottom cap, 0 barrel
     ref = np.mod(phi - seam, 2 * np.pi) - np.pi  # each sensor's own azimuth from the barrel's middle
     gap = pitch(p)
-    yc = big_h + gap + big_r  # each cap's centre: it touches the barrel at phi = 0
+    # each cap's centre: it touches the barrel at phi = 0. ``_place`` sets the caps' final place; apart from the
+    # barrel here, the discs ``of`` draws take the sensors' own pitch, not that of caps overlapping the barrel
+    yc = big_h + gap + big_r
 
     def to_xy(x, owner):
         hh, rr, ff = cyl(x)

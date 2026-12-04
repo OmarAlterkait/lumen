@@ -383,8 +383,7 @@ def errors(space, fits: dict, truth, crb_cov):
 def pulls(cov, space):
     """Draw a ``lumen.tools.coverage``'s pulls per key with the normal density, and each key's 1 sigma coverage."""
     plt = _plt()
-    starts = np.cumsum([0, *space.sizes[:-1]])  # each key's first column of the pulls (a vector key spans several)
-    keys = [(k, int(c)) for k, n, c in zip(space.keys, space.sizes, starts, strict=True) if n == 1]
+    keys = [(k, space.slice(k).start) for k, n in zip(space.keys, space.sizes, strict=True) if n == 1]
     fig, axs = plt.subplots(1, len(keys), figsize=(3.6 * len(keys), 3.0), constrained_layout=True, squeeze=False)
     g = np.linspace(-4, 4, 161)
     t = len(cov.pulls)

@@ -34,10 +34,9 @@ TOYS = Path(__file__).with_name("toys")  # the toys' GDMLs and sources (their re
 SEED = 3
 
 
-def toy_detector(gdml, spec, toy=None):
+def toy_detector(gdml, spec, toy):
     """Return the toy's detector, converted once into the cache (keyed by the GDML's content)."""
     group = SensorGroup("slab", rule="any_entry", lv=spec["sensor_lv"], settings={"entry_efficiency": 1.0})
-    toy = toy or gdml.stem
     recipe = Recipe(toy, spec["world"], groups=(group,))
     sha = sha256_file(gdml).removeprefix("sha256:")[:16]  # and the file's name, which the detector file records
     out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{Path(gdml).stem}-{sha}.lumen"

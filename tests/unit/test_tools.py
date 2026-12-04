@@ -380,7 +380,9 @@ def test_the_pulls_plot_reads_each_scalar_key_s_own_column():
     pulls = np.zeros((t, 4))
     pulls[:, 3] = 3.5  # the scalar key's fits, all 3.5 sigma off
     cov = SimpleNamespace(pulls=pulls, covered=np.array([1.0, 1.0, 1.0, 0.0]))
-    fig = plot.pulls(cov, SimpleNamespace(keys=("qe_per_sensor", "abs_length"), sizes=(3, 1)))
+    space = SimpleNamespace(keys=("qe_per_sensor", "abs_length"), sizes=(3, 1),
+                            slice={"qe_per_sensor": slice(0, 3), "abs_length": slice(3, 4)}.get)  # fmt: skip
+    fig = plot.pulls(cov, space)
     (ax,) = fig.axes
     assert ax.get_title().startswith("abs_length\ncovered 0.00")
     heights = [p.get_height() for p in ax.patches]

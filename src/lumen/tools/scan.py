@@ -38,9 +38,8 @@ def scan(loss, space, axes: dict, x0=None) -> ScanResult:
     keys = list(axes)
     if not 1 <= len(keys) <= 2:
         raise ValueError("scan: one or two axes")
-    offsets = dict(zip(space.keys, np.cumsum((0, *space.sizes))[:-1], strict=True))
     for k in keys:
-        if k not in offsets or space.sizes[space.keys.index(k)] != 1:
+        if k not in space.keys or space.sizes[space.keys.index(k)] != 1:
             raise ValueError(f"scan: {k} is not a single-number key of the space")
     x0 = space.vector() if x0 is None else np.asarray(x0, np.float64)
     vals = [np.asarray(axes[k], np.float64) for k in keys]
@@ -48,7 +47,7 @@ def scan(loss, space, axes: dict, x0=None) -> ScanResult:
     def at(values):
         x = jnp.asarray(x0, jnp.float32)
         for k, v in zip(keys, values, strict=True):
-            x = x.at[offsets[k]].set(space.entry(k, v))
+            x = x.at[space.slice(k).start].set(space.entry(k, v))
         return x
 
     shape = tuple(len(v) for v in vals)
@@ -84,15 +83,14 @@ def profile(model, space, data, key: str, values, x0=None, **fit_kw) -> ProfileR
     At each value the other keys are fitted (``lumen.tools.fit`` with ``fit_kw``, ``key`` held fixed) from ``x0``
     (default the space's vector); ``x`` holds the whole vector at each value.
     """
-    i = space.keys.index(key)
-    if space.sizes[i] != 1:
+    j = space.slice(key)
+    if j.stop - j.start != 1:
         raise ValueError(f"profile: {key} is not a single-number key of the space")
-    j = int(np.sum(space.sizes[:i]))
     x0 = space.vector() if x0 is None else np.asarray(x0, np.float64)
     nll, xs = [], []
     for v in np.asarray(values, np.float64):
         x = x0.copy()
-        x[j] = space.entry(key, v)
+        x[j.start] = space.entry(key, v)
         r = fit(model, space, data, x, fixed=(key,), **fit_kw)
         xs.append(r.x)
         nll.append(r.nll)
