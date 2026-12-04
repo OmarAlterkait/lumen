@@ -90,7 +90,8 @@ def test_a_check_on_a_reference_not_built_is_skipped_with_the_command_that_build
 
     extra, _ = manifest
     m = json.loads(Path(extra[0]).read_text())
-    m["checks"] = {"events": [dict(name="toy_ev", detector="toy.lumen", reference="toy-events", lights=["scint"])]}
+    m["checks"] = {"events": [dict(name="toy_ev", detector="toy.lumen", reference="toy-events", lights=["scint"],
+                                     samples=1024)]}
     Path(extra[0]).write_text(json.dumps(m))
     a = types.SimpleNamespace(check="events", names=["toy_ev"], all=False, references=extra, out=str(tmp_path / "v"),
                               detector_file=None, samples=None)  # fmt: skip
