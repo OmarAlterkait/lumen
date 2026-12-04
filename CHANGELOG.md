@@ -109,6 +109,31 @@ now, and what to do.
 - Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
   images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
   noise and that the model's `samples` shrink it.
+- **A factor in `lumen.tools.Space` stays inside the range its key implies.** A key in `factors=` entered in log
+  whatever its key's range, so a REFLECTIVITY factor could step past 1 and `fit` raised a ValueError mid-fit (the
+  SBND calibration toys at 1e6 photons: 5 of 8 jobs). A factor's range is now the one its key's declared range implies
+  at the space's values b (`lumen.tools.space.factor_range`: f > 0 with every f b inside [lo, hi]; an entry b > 0
+  bounds f to [lo / b, hi / b], b < 0 to [hi / b, lo / b], b = 0 not at all; `Space.range(key)` returns it), and the
+  factor follows the rule of any key: logit for two finite ends (a REFLECTIVITY or efficiency table), the log of the
+  distance from one end, the log for [0, inf) (ABSLENGTH, RAYLEIGH: unchanged). What a factor means is unchanged (the
+  table's values times f; `Space.values` and `FitResult.sigma` give f); its entry in the vector changes for a bounded
+  key: a script that wrote a factor's vector entry as `np.log(f)` now asks for another factor there. Build vectors
+  with `space.entry(key, f)` or `space.vector(params)`. A factor whose key's values already touch an end (a
+  REFLECTIVITY table with an entry of 1) has 1 at the end of its range and is refused, as a key at an end is.
+- **A one-sided range is varied in the log of the distance from its end.** [lo, inf) enters as log(v - lo) and
+  (-inf, hi] as log(hi - v) (a RINDEX, [1, inf), was varied as its value, so a fit could step it below 1 and raise);
+  [0, inf) stays in log and (-inf, inf) its value. Such a key's vector entries change meaning, and a value at its end
+  is refused.
+
+### Changed
+
+- **A fit's step outside a declared range is halved, not refused.** In `fit`'s halving loop a trial vector outside a
+  key's range (a value the transforms round onto an end the range excludes) fails as a rising decrement does;
+  `descend` halves such a step likewise. A start vector outside a range is still refused.
+- **A fit at an end of a range says so.** A key whose fitted value is at an end of its range, or whose 1 sigma interval
+  reaches one, is named in the new `FitResult.at_bound` and the `reason`; its `sigma` is NaN (no symmetric error:
+  profile it), the other keys' `sigma` hold it at its value, and `cov` (the vector's units) is unchanged. A direction
+  the transform stretches past the information's resolution near an end is judged by its error with the others held.
 
 ## 0.2.3 - 2026-12-02
 

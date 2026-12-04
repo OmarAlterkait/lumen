@@ -35,7 +35,7 @@ def p0(converted):  # noqa: F811
 def test_a_space_is_its_keys_values_transformed_by_their_range(p0):
     s = tools.Space(p0, [R, ABS, SA])
     assert s.sizes == (2, 2, 1) and [s.transform(k) for k in (R, ABS, SA)] == ["logit", "log", "logit"]
-    assert tools.Space(p0, [RI]).transform(RI) == "value" and p0.info(RI).range == (1.0, np.inf)
+    assert tools.Space(p0, [RI]).transform(RI) == "log" and p0.info(RI).range == (1.0, np.inf)
     assert p0.info(R).range == (0.0, 1.0) and p0.info(ABS).range == (0.0, np.inf)
     (lo, hi), x, r = p0.info(SA).range, s.vector(), np.asarray(p0[R].value, np.float64)
     np.testing.assert_allclose(x[:2], np.log(r / (1.0 - r)))
@@ -65,10 +65,70 @@ def test_a_two_sided_range_is_never_left_and_a_fit_refuses_what_a_run_would_coun
         s.vector(p0.set(R, Table(p0[R].energy, np.array([1.0, 0.8]))))
     factor = tools.Space(p0, factors=[R])
     with pytest.raises(ValueError, match=r"outside the declared range of \['surfaces/Liner/REFLECTIVITY'\]"):
-        tools.jacobian(model, factor, factor.vector() + 0.2)  # 0.9 e^0.2 = 1.1
+        tools.jacobian(model, factor, np.r_[np.nan])  # a vector no transform maps inside
     sqrt1 = lambda p, seed=0: AMP[:2] * jnp.sqrt(0.85 - p[R].value)  # noqa: E731 -- NaN above 0.85
     with pytest.raises(ValueError, match="not finite"):
         tools.fit(sqrt1, s, np.ones(2), steps=2)
+
+
+def test_a_factor_takes_the_range_its_key_implies_and_the_rule_of_any_key(p0):
+    """A factor f keeps every entry f b of its key inside the key's [lo, hi]: an entry b > 0 bounds it to [lo / b,
+    hi / b], an entry b < 0 to [hi / b, lo / b], an entry 0 not at all, and f > 0. Then it is varied as any key with
+    that range: logit for two finite ends, the log of its distance from one (lumen 0.2.3 took every factor in log, so a
+    REFLECTIVITY factor stepped past 1 and the fit raised: the SBND notebook 04 toys at 1e6 photons)."""
+    from lumen.tools.space import factor_range
+
+    assert factor_range(np.array([0.9, 0.8]), 0.0, 1.0) == (0.0, pytest.approx(1 / 0.9))
+    assert factor_range(np.array([0.5, 0.0, -0.25]), -1.0, 1.0) == (0.0, pytest.approx(2.0))
+    assert factor_range(np.array([2.0, 4.0]), 1.0, np.inf) == (pytest.approx(0.5), np.inf)
+    assert factor_range(np.array([-2.0, -4.0]), -np.inf, -1.0) == (pytest.approx(0.5), np.inf)
+    assert factor_range(np.array([0.0, 0.0]), 0.0, 1.0) == (0.0, np.inf)
+    s = tools.Space(p0, factors=[R, ABS, RI])
+    assert [s.transform(k) for k in (R, ABS, RI)] == ["logit", "log", "log"]
+    assert s.range(R) == (0.0, pytest.approx(1 / 0.9)) and s.range(ABS) == (0.0, np.inf)
+    assert s.range(RI) == (pytest.approx(1 / 1.33), np.inf)
+    np.testing.assert_allclose(s.vector(), [np.log(1.0 / (1 / 0.9 - 1.0)), 0.0, np.log(1.0 - 1 / 1.33)], rtol=1e-6)
+    assert s.values(s.vector()) == pytest.approx({R: 1.0, ABS: 1.0, RI: 1.0})
+    np.testing.assert_allclose(s.vector(s.params(s.vector() + 0.3)), s.vector() + 0.3, rtol=1e-5)
+    far = s.params(s.vector() + np.r_[30.0, 0.0, -30.0])
+    assert np.all(np.asarray(far[R].value) <= 1.0) and np.all(np.asarray(far[RI].value) >= 1.0)
+    assert s.entry(R, 1.05) == pytest.approx(np.log(1.05 / (1 / 0.9 - 1.05)))
+
+
+def test_a_one_sided_range_is_varied_in_the_log_of_the_distance_from_its_end(p0):
+    """[lo, inf) enters as log(v - lo) and (-inf, hi] as log(hi - v), as [0, inf) entered in log: a RINDEX ([1, inf))
+    was varied as its value, so a fit whose data want it below 1 stepped there and raised (lumen 0.2.3). It now walks
+    toward 1, never past it, and says it sits at the end, with no symmetric error for the key."""
+    s = tools.Space(p0, [RI])
+
+    def lin(p, seed=0):
+        return AMP[:3] * (p[RI].value - 0.95)
+
+    data = np.asarray(AMP[:3], np.float64) * (0.97 - 0.95)  # the counts of n = 0.97, below the range
+    res = tools.fit(lin, s, data, steps=200)
+    assert np.all(s.values(res.x)[RI] >= 1.0) and res.at_bound == (RI,), res.reason
+    assert np.all(np.isnan(res.sigma[RI])) and "range" in res.reason
+    n = np.asarray(p0[RI].value, np.float64)
+    assert s.transform(RI) == "log" and s.range(RI) == (1.0, np.inf)
+    np.testing.assert_allclose(s.vector(), np.log(n - 1.0))
+    assert np.all(np.asarray(s.params(s.vector() - 30.0)[RI].value) >= 1.0)
+
+
+def test_a_factor_fit_stays_in_range_and_says_when_it_sits_at_the_end(p0):
+    """Data that want the REFLECTIVITY above 1 (its factor 1.2, past 1 / 0.9): the fit stays inside, ends against
+    the factor's upper end and says so (``at_bound``, no symmetric error for that key, the others' kept); lumen 0.2.3
+    raised a ValueError mid-fit. Poisson toys of a factor near its end all fit (they raised in lumen 0.2.3)."""
+    s = tools.Space(p0, [SA], factors=[R])
+    r, a = 1.2 * np.asarray(p0[R].value, np.float64), np.asarray(p0[ABS].value, np.float64)
+    pw, amp, dist = np.asarray(POW, np.float64), np.asarray(AMP, np.float64), np.asarray(DIST, np.float64)
+    data = amp * np.prod(r**pw, 1) * np.exp(-dist / a[np.asarray(KNOT)]) * (1 + 3 * p0[SA] * (1 + pw[:, 1]))
+    res = tools.fit(model, s, data, steps=200)
+    assert 0.0 < s.values(res.x)[R] <= 1 / 0.9 and res.at_bound == (R,), res.reason
+    assert np.isnan(res.sigma[R]) and np.isfinite(res.sigma[SA]) and "range" in res.reason
+    dim = lambda p, seed=0: 0.5 * model(p)  # noqa: E731 -- faint: the toys' errors reach the end
+    truth = np.r_[s.vector()[0], s.entry(R, 1.08)]
+    cov = tools.coverage(dim, s, truth, toys=20, seed=3, steps=20)
+    assert np.all(np.isfinite(cov.fits)) and np.all(s.values(f)[R] < 1 / 0.9 for f in cov.fits)
 
 
 def test_the_jacobian_is_one_forward_derivative_per_entry(p0):
@@ -139,12 +199,12 @@ def test_a_fit_through_simulate_recovers_the_reflectivity(converted):  # noqa: F
     def light(p, seed):
         return lumen.simulate(det, src, p, samples=4096, seed=seed, backend="xla").arrivals
 
-    truth = s.vector() + np.log(0.8)
+    truth = np.r_[s.entry(R, 0.8)]
     data = np.mean([np.asarray(light(s.params(truth), 10 + i), np.float64) for i in range(4)], 0)  # other seeds
     res = tools.fit(light, s, data, steps=30)
-    sigma = np.sqrt(res.cov[0, 0])
+    f, sigma = s.values(res.x)[R], res.sigma[R]  # the factor and its error
     assert res.converged and res.rank == 1, res.reason
-    assert abs(res.x[0] - truth[0]) < 4 * sigma and sigma < 0.1  # no Poisson noise in the data: well inside it
+    assert abs(f - 0.8) < 4 * sigma and sigma < 0.08  # no Poisson noise in the data: well inside it (10 % of 0.8)
 
 
 def test_a_factor_key_is_one_number_on_its_whole_value(p0):
@@ -283,7 +343,7 @@ def test_a_fit_to_a_monte_carlo_model_is_unbiased_and_its_errors_cover(p0):
     """Every toy at its own seeds; the truth is the mean of other seeds. One run for both factors of each product
     (equal arrays a, b) is biased and over-confident: the second half shows the test sees it."""
     s = tools.Space(p0, factors=[R, ABS])
-    truth = np.r_[-0.1, 0.1]
+    truth = np.r_[s.entry(R, np.exp(-0.1)), s.entry(ABS, np.exp(0.1))]
     mu = np.mean([np.asarray(_noisy(s.params(truth), 900 + i), np.float64) for i in range(8)], 0)
     kind = np.arange(CELLS) % 4  # the cells of one kind expect the same light
     mu = np.array([mu[kind == j].mean() for j in range(4)])[kind]
