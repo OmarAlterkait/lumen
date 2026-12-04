@@ -119,6 +119,10 @@ now, and what to do.
   quantities are now "sensors agree source N (largest |z|)" and "arrival times agree source N (KS distance)", each
   row's extra holds `limit`, the value at which it would fail (its p-value at the level), and the report's and
   `report.table`'s value column prints it, "3.45 (limit 4.05)". Records from before keep their old names.
+- **lumen-tpc: SBND's reference run `"gdml"` is `"g4ref"`**: `lumen_tpc.runs.config("sbnd", "g4ref")`, the settings
+  lumen's Geant4 references ran SBND's GDML with (its scintillation, 720 /MeV and fast share 0.27, and Cherenkov
+  light). The values are unchanged; `config("sbnd", "gdml")` now raises naming the runs. SBND's own full simulation
+  has Cherenkov light off: emit only the scintillation to compare with it (lumen-tpc docs/detectors.md).
 - Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
   images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
   noise and that the model's `samples` shrink it.
@@ -129,12 +133,22 @@ now, and what to do.
   photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
   (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
   as far as the table does.
+- **`expected_hits` of a value set with readout `pe` is refused by name** (`ValueError`: the set has photoelectrons
+  only, no hits), as `pe_density` and `expected_waveform` were. It raised a bare `KeyError` on ICARUS's PMTs. Use
+  `lumen.readout.pe`, or a value set with readout `hits` or `waveform`.
 
 ### Docs
 
 - **Limit JAX to the GPU with `JAX_PLATFORMS=cuda,cpu`** (docs/howto/install.md): under `JAX_PLATFORMS=cuda` alone, a
   traced run's overflow check (`lumen.run.guard`, a host callback) fails inside `jax.jit` or `jax.vmap`, because JAX
   0.6.2 places a host callback's inputs on a CPU device.
+- **lumen-tpc says what SBND's and ICARUS's values are.** docs/detectors.md lists where SBND's detector file is not
+  SBND's own simulation: the cathode foil's `Surface_vm2000` has the GDML's stainless-steel reflectivity (sbndcode's
+  vm2000 0.93 gives 27 % more light on the visible X-ARAPUCAs and uncoated PMTs), every particle takes the muon's
+  scintillation yield, the X-ARAPUCA efficiencies carry sbndcode's 0.79 CPA-TPB area factor over a geometry that
+  places the TPB, the PMT pulse is sbndcode's "ideal" model, not its default "data". docs/icarus.md says what ICARUS
+  has (photoelectrons, no channel numbers, an empirical efficiency, an inert aluminium reflector) and which
+  parameters one flash can fit (RAYLEIGH with ABSLENGTH or the steel reflector, not both: correlation -0.996).
 
 ### Tools
 

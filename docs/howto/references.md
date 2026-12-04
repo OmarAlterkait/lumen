@@ -69,7 +69,8 @@ Any set of chunks is an unbiased sample of every source, with its photons launch
 from some of them is usable: its `MANIFEST.json` says `complete: false` and lists the chunks, and the checks run on the
 statistics it has. A later build adds the missing chunks; a complete reference is read-only. Until then the chunks
 stay in `references/<name>-<key>.chunks/` beside it (about the reference's size), which a complete build removes.
-The families' notebooks compare against a tenth of a reference's chunks (`--chunks 0-9` of 100); their cells print
+The families' notebooks compare against the first tenth of a reference's chunks (`--chunks 0-9` of 100, SBND's `0-59`
+of 600); their cells print
 the command when the references are not built.
 
 ## Events recipes

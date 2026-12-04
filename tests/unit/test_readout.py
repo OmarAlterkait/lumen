@@ -474,3 +474,16 @@ def test_the_waveform_variance_is_above_the_noise_where_no_light_arrives():
     with pytest.raises(value_sets.SensorValuesError, match="frontend/noise > 0"):
         toys.model(frontend=dict(fe, noise=0.0))
     assert toys.model(readout="hits", frontend=dict(fe, noise=0.0)).readout == "hits"  # no waveform: no noise needed
+
+
+def test_expected_hits_of_a_pe_readout_is_refused_by_name():
+    """A value set with readout 'pe' (photoelectrons only: no time, charge or frontend) has no hits: expected_hits
+    says so, as pe_density and expected_waveform do, not a KeyError from the missing frontend."""
+    m = toys.model(readout="pe", tts=None, charge=None, threshold=None, time_walk=None, pulse=None, gain=1.0,
+                   dark_rate_hz=0.0, frontend=dict(sampling_ns=1.0, unit="pe", window_ns=0.0, charge_step_pe=0.25,
+                                                   charge_max_pe=4.0))  # fmt: skip
+    h = toys.hist(m, n=200)
+    p = toys.params(m)
+    assert float(rd.pe(h, p).sum()) > 0
+    with pytest.raises(ValueError, match=r"readout 'pe'.*no hits"):
+        rd.expected_hits(h, p)
