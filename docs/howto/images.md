@@ -39,6 +39,17 @@ docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralt
     python -m pytest tests/physics
 ```
 
+The families' notebooks run the same way, from clones of lumen and the family at the same release, side by side
+(lumen-wc's and lumen-tpc's READMEs, "With the container"):
+
+```bash
+apptainer exec --nv lumen_0.2.3.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
+    jupyter nbconvert --to notebook --execute --output-dir out lumen-tpc/notebooks/00_quickstart.ipynb
+```
+
+Nothing there is pip-installed, so no package metadata exists: `lumen.__version__` comes from the clone's git tag,
+and each family's `__version__` from its source.
+
 `lumen-sim` sets `LUMEN_SIM_TOOLCHAIN=/opt/lumen-sim/toolchain.json`: the versions, source sha256 and build options of
 Geant4, ROOT and WCSim (the commit and each patch's sha256), the compiler and the C library. A reference's key hashes
 the parts of that file its tool uses (g4ref: Geant4 and the compiler; WCSim: those, ROOT and WCSim), never the image

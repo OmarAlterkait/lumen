@@ -25,17 +25,19 @@ detector with a photocathode or metal of nk below 1e-4 should not differentiate 
 
 ## A full detector on the CPU
 
-Without a GPU, lumen compiles the photon loop for the CPU with the system C++ compiler and OpenMP (tallymap 0.7). A
-full detector is usable there; it needs a C++ compiler with OpenMP (g++), and its speed depends on the number of cores.
-Measured on SBND (312 sensors), a point source and 2^18 photons, forward only, lumen with tallymap 0.7.0:
+Without a GPU, lumen compiles the photon loop for the CPU with the system C++ compiler and OpenMP (tallymap's CPU
+target). A full detector is usable there; it needs a C++ compiler with OpenMP (g++), and its speed depends on the
+number of cores. Measured on SBND (312 sensors), a 128 nm point source and 2^18 photons, forward only, lumen with
+tallymap 0.9.3 (the detector converted in the same cache beforehand):
 
-| | 48 cores of an AMD EPYC 7542 | one NVIDIA RTX 2080 Ti |
+| | 48 cores of an AMD EPYC 7713 | one NVIDIA A100-SXM4-40GB |
 |---|---|---|
-| first process, empty caches: load + first `simulate` | 37 s + 36 s (20 s of it compiling the loop) | 57 s + 50 s |
-| a later process, caches kept: first `simulate` | 11 s | 15-16 s |
-| each further `simulate` | 2.0-2.2 s | 1.8-1.9 s |
+| first process, empty compile caches: load + first `simulate` | 4 s + 54 s | 6 s + 49 s |
+| a later process, caches kept: load + first `simulate` | 4 s + 15 s | 7 s + 17 s |
+| each further `simulate` | 0.7-1.2 s | 0.26-0.32 s |
 
-The CPU's results agree with the GPU's within the Monte Carlo error, not bit for bit: on SBND and Super-Kamiokande, 16
+The CPU's results agree with the GPU's within the Monte Carlo error, not bit for bit (the physics tier's
+`test_cpu_target.py` checks it on a toy, forward and jvp, on every GPU run). Measured with tallymap 0.7.0 on SBND and Super-Kamiokande, 16
 independent seeds of 65,536 photons on each side, the totals of the arrivals and of three derivatives differ by at most
 1.1 standard errors, and 20 sensor groups give chi2/ndf at most 21.5/20. Larger photon counts, reverse-mode
 derivatives and detectors with tens of thousands of sensors were not timed on the CPU.
