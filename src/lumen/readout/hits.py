@@ -138,15 +138,6 @@ def _spe(model, v):
     return jnp.roll(model.charge.pmf(v["charge"], edges), -n_neg), (n, n_neg, q)
 
 
-def window_charge(model, v, m):
-    """Return (charge masses (Q, N) on ``charge_grid``, linear order) of windows of 1 + Poisson(m) photoelectrons (Q,),
-    before the threshold and noise."""  # noqa: D205, D209
-    spe, (n, n_neg, _) = _spe(model, v)
-    phi1 = jnp.fft.rfft(spe)
-    phi = phi1[None, :] * jnp.exp(jnp.asarray(m)[:, None] * (phi1[None, :] - 1.0))
-    return jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
-
-
 def _digitise(model, v, phi, grid):
     """Return the recorded windows' measured-charge masses (..., N) (linear order) of charge transforms ``phi``."""
     n, n_neg, q = grid

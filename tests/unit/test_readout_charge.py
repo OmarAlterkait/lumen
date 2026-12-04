@@ -360,8 +360,8 @@ def test_cross_talk_sampled_charge_and_moments():
 
 
 def test_no_cross_talk_is_the_spe_bit_for_bit():
-    """A value set without ``crosstalk`` has it fixed at 0 (its range [0, 0]), and then the masses, the density, the
-    CDF and the moments, and their derivatives, are S's own bit for bit; the draws are S's own, with no extra random
+    """A value set without ``crosstalk`` has it fixed at 0 (its range [0, 0]), and then the masses, the density and
+    the moments, and their derivatives, are S's own bit for bit; the draws are S's own, with no extra random
     numbers; and the hit likelihood is that of a set giving cross-talk 0 (free in [0, 1]: S * S's support held)."""
     for charge in (TABLE, GAUSS_EXP):
         model = toys.model(charge=charge)
@@ -370,9 +370,11 @@ def test_no_cross_talk_is_the_spe_bit_for_bit():
         p = {k[7:]: jnp.asarray(x, jnp.float32) for k, x in model.values.items() if k.startswith("charge/")}
         edges = (np.arange(-128, 1024) - 0.5) / 32
         q = jnp.linspace(-1.0, 12.0, 301)
+        log_pmf = lambda pp, x, comp=comp: comp.mix(pp, *comp.log_pmf_parts(pp, x))  # noqa: E731
+        log_pdf = lambda pp, x, comp=comp: comp.mix(pp, *comp.log_pdf_parts(pp, x))  # noqa: E731
         for k in (k for k in p if k != "crosstalk"):
-            for new, old in ((comp.log_pmf, comp._log_pmf), (comp.log_pdf, comp._log_pdf), (comp.cdf, comp._cdf)):
-                x = edges if new == comp.log_pmf else q
+            for new, old in ((log_pmf, comp._log_pmf), (log_pdf, comp._log_pdf)):
+                x = edges if new is log_pmf else q
                 at = lambda f, val, k=k, x=x: f({**p, k: val}, x)  # noqa: E731
                 assert np.array_equal(at(new, p[k]), at(old, p[k]), equal_nan=True), (charge["form"], k)
                 j_new, j_old = (jax.jacfwd(lambda val, f=f: at(f, val))(p[k]) for f in (new, old))

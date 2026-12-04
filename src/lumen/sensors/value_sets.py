@@ -34,7 +34,7 @@ import json
 import math
 import shutil
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from importlib import resources
 from pathlib import Path
@@ -72,11 +72,10 @@ KEYS = (
 )  # a value set's records; any other is refused
 STATUSES = ("measured", "transcribed", "unverified")
 PER_SENSOR = ("efficiency", "t_offset", "gain", "dark_rate")
-SUFFIXES = ("_ns", "_pe", "_hz", "_nm", "_deg")
 READOUTS = ("pe", "hits", "waveform")
 FRONTEND_VALUES = ("baseline", "noise", "window", "charge_noise", "charge_scale")
 IN_READOUT_UNIT = ("gain", "frontend/baseline", "frontend/noise")  # in the front end's unit (pe or ADC): no suffix
-UNITS = {"ns": "ns", "pe": "pe", "hz": "Hz", "nm": "nm", "deg": "deg"}
+UNITS = {"ns": "ns", "pe": "pe", "hz": "Hz", "nm": "nm", "deg": "deg"}  # a file field's suffix -> its unit
 TABLES = ("qe", "ce", "acceptance")  # the acceptance tables a value set may give (each optional)
 # the admissible ranges of the fields a value set need not declare (a component's: its form's ``RANGES``); a field
 # in none of them is any finite value
@@ -85,10 +84,7 @@ DEFAULT_RANGES = {"qe": FRACTION, "ce": FRACTION, "acceptance": FRACTION, "effic
                   "frontend/charge_noise": POSITIVE}  # fmt: skip
 # a waveform's noise is its variance's floor where no light arrives: 0 would leave log 0 in waveform_nll
 WAVEFORM_RANGES = {"frontend/noise": (Open(0.0), math.inf)}
-AXIS_UNITS = {"nm": lambda x: x, "deg": lambda x: x * np.pi / 180.0, "m": lambda x: x, "ns": lambda x: x}  # to the
-# feature's unit (degrees in the file, radians in the deposit)
-GRID_RANGES = ("t_offset",)  # declared ranges a value set must give (with every tts/ and pulse/ value but a width)
-WIDTHS = ("tts/sigma",)  # derived ranges: [r, 1 / r] x the set's own width (r: rules.choices.TIME_SPREAD_REACH)
+AXIS_UNITS = ("nm", "deg", "m", "ns")  # an axis key's unit suffix (degrees in the file, radians in the deposit)
 
 
 class SensorValuesError(ValueError):
@@ -96,9 +92,9 @@ class SensorValuesError(ValueError):
 
 
 def _strip(name: str) -> tuple[str, str]:
-    for s in SUFFIXES:
-        if name.endswith(s):
-            return name[: -len(s)], UNITS[s[1:]]
+    for suffix, unit in UNITS.items():
+        if name.endswith("_" + suffix):
+            return name[: -len(suffix) - 1], unit
     return name, ""
 
 
@@ -139,22 +135,22 @@ class SensorValuesModel:
 
     set_name: str
     readout: str
-    axes: tuple = ()  # (lumen.readout.grid.Axis, ...): the charge histogram's axes
-    tables: tuple = ()  # ((table name, (axis name, ...)), ...): the acceptance tables, each over some axes
-    tts: object = None
-    charge: object = None
-    delay: object = None
-    time_walk: object = None
-    threshold: object = None
-    pulse: object = None
-    sampling: float = 1.0
-    unit: str = "pe"
-    charge_step: float = 1.0 / 32.0
-    charge_max: float = 128.0
-    values: dict = field(default_factory=dict)
-    ranges: dict = field(default_factory=dict)
-    units: dict = field(default_factory=dict)  # field -> unit: the file's suffix, a component's, or the front end's
-    provenance: dict = field(default_factory=dict)
+    axes: tuple  # (lumen.readout.grid.Axis, ...): the charge histogram's axes
+    tables: tuple  # ((table name, (axis name, ...)), ...): the acceptance tables, each over some axes
+    tts: object
+    charge: object
+    delay: object
+    time_walk: object
+    threshold: object
+    pulse: object
+    sampling: float
+    unit: str
+    charge_step: float
+    charge_max: float
+    values: dict
+    ranges: dict
+    units: dict  # field -> unit: the file's suffix, a component's, or the front end's
+    provenance: dict
     name = "lumen:sensor"
     efficiency_after_tracking = True  # every absorption entering is counted; efficiency and acceptance apply after
 
@@ -332,15 +328,13 @@ def _ranges(d: dict, set_name: str, comps: dict, values: dict) -> dict:
                 r.setdefault(f"{c}/{f}", (float(v), float(v)))
     if comps.get("tts") is None:
         return r
-    declared = [k for k in WIDTHS if k in r]
-    if declared:
-        raise SensorValuesError(f"value set {set_name!r}: the range of {declared} is derived, not declared ([r, 1 / r] "
+    if "tts/sigma" in r:
+        raise SensorValuesError(f"value set {set_name!r}: the range of tts/sigma is derived, not declared ([r, 1 / r] "
                                 f"x the set's own width, r = {TIME_SPREAD_REACH}: lumen.rules.choices)")  # fmt: skip
-    for k in WIDTHS:
-        if k in values:
-            w = float(values[k])
-            r[k] = (w * TIME_SPREAD_REACH, w / TIME_SPREAD_REACH)
-    need = list(GRID_RANGES) + [f"tts/{f}" for f in comps["tts"].fields() if f != "pdf"]
+    if "tts/sigma" in values:
+        w = float(values["tts/sigma"])
+        r["tts/sigma"] = (w * TIME_SPREAD_REACH, w / TIME_SPREAD_REACH)
+    need = ["t_offset"] + [f"tts/{f}" for f in comps["tts"].fields() if f != "pdf"]
     if comps.get("pulse") is not None and comps["pulse"].form != "table":
         need += [f"pulse/{f}" for f in comps["pulse"].fields()]
     missing = [k for k in need if k not in r]
@@ -387,7 +381,7 @@ def _axis(key: str, values, name: str):
     feature = base[: -len("_edges")] if edges else base
     if feature not in feats.BUILTIN:
         return None
-    x = tuple(float(AXIS_UNITS[unit](float(v))) if unit else float(v) for v in values)
+    x = tuple(float(v) * np.pi / 180.0 if unit == "deg" else float(v) for v in values)
     if edges:
         return Axis(feature, feats.BUILTIN[feature], edges=(-math.inf, *x, math.inf))
     try:

@@ -142,12 +142,13 @@ def validate(law, p, name="law", domain=None):
         law({k: jnp.asarray(p[k], jnp.float32) for k in law.params}, jnp.asarray(lam, jnp.float32)), np.float64
     )
     if not np.all(np.isfinite(v)):
-        raise LawError(f"{name}: non-finite values at its points")
+        i = int(np.flatnonzero(~np.isfinite(v))[0])
+        raise LawError(f"{name}: not finite at {lam[i]:.1f} nm: {v[i]}")
     a, b = RANGES[law.out]
     bad = ~domains.admits(np, v, a, b)
     if np.any(bad):
         i = int(np.flatnonzero(bad)[0])
-        raise LawError(f"{name}: {law.out} out of range at {lam[i]:.1f} nm: {v[i]:.6g} (allowed " f"[{a}, {b}])")
+        raise LawError(f"{name}: {law.out} out of range at {lam[i]:.1f} nm: {v[i]:.6g} (allowed [{a}, {b}])")
     return lam, v
 
 

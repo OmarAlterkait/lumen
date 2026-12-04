@@ -72,12 +72,9 @@ def _photocathode_amps(p, ctx):
 
 
 def _photocathode(p, ctx):
-    if is_polarised(ctx):
-        rs, rp, _, _ = _photocathode_amps(p, ctx)
-        fs_, fp_ = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"])
-        R = jnp.clip(fresnel.reflectance(fs_, fp_, rs, rp), 0.0, 1.0)
-    else:
-        R = fresnel.unpolarised_absorbing_reflectance(cos_incidence(ctx), ctx["n1"], p["nr"], p["nk"])
+    rs, rp, _, _ = _photocathode_amps(p, ctx)
+    fs_, fp_ = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
+    R = jnp.clip(fresnel.reflectance(fs_, fp_, rs, rp), 0.0, 1.0)
     A = 1.0 - R
     return outcome_vector(specular=R, detect=A * p["eff"], absorb=A * (1.0 - p["eff"]))
 

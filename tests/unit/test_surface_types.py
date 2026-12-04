@@ -173,7 +173,7 @@ def test_absorbing_fresnel_tends_to_dielectric_and_photocathode_shares():
     for n1 in (1.33, 1.5):
         for nr in (2.0, 2.7, 3.5):
             for c in (1.0, 0.7, 0.3, 0.05):
-                a = float(fresnel.unpolarised_absorbing_reflectance(F32(c), F32(n1), F32(nr), F32(1e-5)))
+                a = float(_unpolarised(F32(c), F32(n1), F32(nr) + 1j * F32(1e-5)))
                 assert abs(a - np_fresnel(c, n1, nr)) < 2e-5, (n1, nr, c, a)
     p = {
         "nr": F32(2.7),
@@ -181,7 +181,7 @@ def test_absorbing_fresnel_tends_to_dielectric_and_photocathode_shares():
         "eff": F32(0.25),
     }
     pr = np.asarray(full(types.PHOTOCATHODE, p, ctx_of(0.8, 1.5, 1.5)))
-    R = float(fresnel.unpolarised_absorbing_reflectance(F32(0.8), F32(1.5), F32(2.7), F32(1.5)))
+    R = float(_unpolarised(F32(0.8), F32(1.5), F32(2.7) + 1j * F32(1.5)))
     np.testing.assert_allclose(pr[[SPECULAR, DETECT, ABSORB]], [R, (1 - R) * 0.25, (1 - R) * 0.75], atol=1e-6)
 
 

@@ -29,7 +29,6 @@ STRAIGHT, REFRACT, SPECULAR, BACKSCATTER, GLOSSY, DIFFUSE = range(6)
 N_OUTCOMES = 6
 NAMES = ("straight", "refract", "specular", "backscatter", "glossy", "diffuse")
 INDEX = {name: i for i, name in enumerate(NAMES)}
-DELTA = (True, True, True, True, False, False)  # direction by a deterministic map
 FAR_SIDE = (True, True, False, False, False, False)  # the photon ends beyond the surface
 
 

@@ -127,22 +127,18 @@ def readout(layouts, block: Block | None = None) -> Readout:  # noqa: C901, PLR0
             pos = jnp.where((pos >= span[0]) & (pos < span[1]), pos - span[0], -1)
         return pos
 
-    def charge_adds(r, x, span, dep, kind="charge"):  # the charge cells' adds (q d per cell weight)
-        g, cells = r.grid, (span[1] - span[0]) * r.per("charge")
-        idx, w = charge_cells(dep._replace(sensor=local(r, span, dep)), g)
+    def group_adds(r, x, span, dep, weight=None, kind="charge"):
+        """Return the record's adds to its charge cells (output ``kind``: "charge" or its moment "charge2"), and to
+        "charge" on a timed grid its time nodes and overflow, weighted by ``weight`` (``detection_weight``)."""  # noqa: D205, D209
+        g, s = r.grid, span[1] - span[0]
+        hdep = dep._replace(sensor=local(r, span, dep))  # the group's sensors, at their position in the block
+        idx, w = charge_cells(hdep, g)
         eb = ev_block(dep)
         qd = dep.q * dep.inv_an if g.normalise else dep.q  # the normalisation stage: over A_n (Grid.normalise)
-        return [(f"{kind}{x}", jnp.where(ok(idx[m], eb), idx[m] + eb * cells, -1), qd * w[m]) for m in range(len(w))]
-
-    def group_adds(r, x, span, dep, weight):
-        g, s = r.grid, span[1] - span[0]
-        adds = charge_adds(r, x, span, dep)
-        if g.nt:
+        cells = s * r.per("charge")
+        adds = [(f"{kind}{x}", jnp.where(ok(idx[m], eb), idx[m] + eb * cells, -1), qd * w[m]) for m in range(len(w))]
+        if g.nt and kind == "charge":
             nodes, over = (s * r.per(k) for k in ("time", "over_q"))  # one block of each kind
-            hdep = dep._replace(sensor=local(r, span, dep))  # the group's sensors, at their position in the block
-            idx, w = charge_cells(hdep, g)
-            qd = dep.q * dep.inv_an if g.normalise else dep.q
-            eb = ev_block(dep)
             ti, tw, oi, ow = time_cells(hdep, g)
             q = qd * detection_weight(g, weight, idx, w)
             adds += [(f"time{x}", jnp.where(ok(ti[m], eb), ti[m] + eb * nodes, -1), q * tw[m])
@@ -189,7 +185,7 @@ def readout(layouts, block: Block | None = None) -> Readout:  # noqa: C901, PLR0
         arrivals its arrival ("arrival2") and its pe at the acceptance ``weights`` ("pe2": q times the acceptance read
         at its charge cells, as ``detection_weight``; the efficiency is the readout's, after)."""  # noqa: D205, D209
         tws = dict(zip(sfx, _group_weights(rs, weights, need=False), strict=True))
-        out = [a for r, x, sp in on for a in charge_adds(r, x, sp, dep, "charge2")]
+        out = [a for r, x, sp in on for a in group_adds(r, x, sp, dep, kind="charge2")]
         if block.arrivals:
             pe_v = jnp.float32(0.0)
             for r, x in zip(rs, sfx, strict=True):  # the record's sensor is in at most one group

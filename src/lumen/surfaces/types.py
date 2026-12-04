@@ -270,11 +270,8 @@ def _complex(get, ctx, f):
     with eff. The angular dependence of detection is the Fresnel transmission; a separate angular efficiency would
     count it twice."""  # noqa: D205, D209
     amps = fresnel.amplitudes(cos_incidence(ctx), ctx["n1"], get("nr") + 1j * get("nk"))
-    if is_polarised(ctx):
-        fs_, fp_ = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"])
-        R = jnp.clip(fresnel.reflectance(fs_, fp_, amps[0], amps[1]), 0.0, 1.0)
-    else:
-        R = fresnel.unpolarised_absorbing_reflectance(cos_incidence(ctx), ctx["n1"], get("nr"), get("nk"))
+    fs, fp = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
+    R = jnp.clip(fresnel.reflectance(fs, fp, amps[0], amps[1]), 0.0, 1.0)
     zero = F32(0.0)
     return R, (F32(1.0), zero, zero, zero, zero), _amps8(amps)
 

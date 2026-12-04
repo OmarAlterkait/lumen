@@ -572,7 +572,6 @@ FACET_LOBES |= {
     "glisur_dielectric": _dielectric_lobe("glisur_dielectric", 0.0),
     "glisur_dielectric+cover": _dielectric_lobe("glisur_dielectric+cover", DEFENSIVE_SHARE),
 }
-UNIFIED, GLISUR = FACET_LOBES["unified"], FACET_LOBES["glisur"]
 
 
 def lobe_name(stype):

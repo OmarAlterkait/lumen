@@ -16,7 +16,8 @@ Time walk (``time_walk``): a per-hit shift and extra Gaussian spread against the
 Charge (SPE): ``gauss_exp(sigma, fraction, tau)``: a Gaussian main peak plus an exponential under-amplified part,
   mean 1 pe by construction; ``table(pdf)``: a measured spectrum on fixed bins. Either with ``crosstalk`` p (0 when
   not given): a photoelectron counts as two with probability p. ``pmf(p, edges)`` the masses on a charge grid,
-  ``log_pdf(p, q)`` the density, ``moments(p)`` (mean, mean square), ``sample(rng, p, n)``.
+  ``log_pmf_parts`` / ``log_pdf_parts`` and ``mix`` the log masses and density, ``moments(p)`` (mean, mean square),
+  ``sample(rng, p, n)``.
 Threshold: ``table(accept)`` acceptance against charge knots; ``poly(coefficients, offset, limit)``: acceptance
   min(1, poly(Q + offset)) below ``limit`` and 1 above (WCSim's SKI form), clipped to [0, 1].
 Pulse (the single-photoelectron waveform, unit peak): ``bigauss(t_peak, sigma_rise, sigma_fall)``,
@@ -42,6 +43,7 @@ from jax.scipy.special import log_ndtr, ndtr
 
 from lumen._core.domains import FRACTION, POSITIVE
 from lumen._core.safe import clip01
+from lumen.readout.grid import NODES_PER_SIGMA
 from lumen.units import TWO_PI
 
 
@@ -71,27 +73,26 @@ def _tail(x, s, tau):
     return jnp.where(on, tz * e, 0.0)
 
 
-def component_cdf(x, tau_d, tau_r, sigma):
-    """Return the CDF at x of one emission component (density (e^-t/tau_d - e^-t/tau_r)/(tau_d - tau_r), t >= 0;
-    tau_r = 0 a pure exponential, tau_d = 0 prompt) convolved with a Gaussian of width sigma (ns).
-    """  # noqa: D205
+def component_cdf(x, tau_d, sigma):
+    """Return the CDF at x of a prompt (tau_d = 0) or exponential (decay tau_d, density e^(-t/tau_d) / tau_d, t >= 0)
+    component convolved with a Gaussian of width sigma (ns)."""  # noqa: D205, D209
     s = jnp.maximum(sigma, 1e-6)
     phi = ndtr(x / s)
-    den = jnp.where(tau_d > 0.0, tau_d - tau_r, 1.0)
-    return jnp.where(tau_d > 0.0, phi - (_tail(x, s, tau_d) - _tail(x, s, tau_r)) / den, phi)
+    den = jnp.where(tau_d > 0.0, tau_d, 1.0)
+    return jnp.where(tau_d > 0.0, phi - _tail(x, s, tau_d) / den, phi)
 
 
-def component_sf(x, tau_d, tau_r, sigma):
+def component_sf(x, tau_d, sigma):
     """Return 1 - component_cdf without the cancellation (accurate deep in the right tail)."""
     s = jnp.maximum(sigma, 1e-6)
     phic = ndtr(-x / s)
-    den = jnp.where(tau_d > 0.0, tau_d - tau_r, 1.0)
-    return jnp.where(tau_d > 0.0, phic + (_tail(x, s, tau_d) - _tail(x, s, tau_r)) / den, phic)
+    den = jnp.where(tau_d > 0.0, tau_d, 1.0)
+    return jnp.where(tau_d > 0.0, phic + _tail(x, s, tau_d) / den, phic)
 
 
 def component_pdf(x, tau_d, sigma):
     """Return the density (1/ns) at x of a prompt (tau_d = 0) or exponential (decay tau_d) component convolved with a
-    Gaussian of width sigma: the derivative of ``component_cdf`` (rise 0), formed in log space."""  # noqa: D205, D209
+    Gaussian of width sigma: the derivative of ``component_cdf``, formed in log space."""  # noqa: D205, D209
     s = jnp.maximum(sigma, 1e-6)
     gauss = jnp.exp(-0.5 * (x / s) ** 2) / (s * jnp.sqrt(2.0 * jnp.pi))
     tz = jnp.where(tau_d > 0.0, tau_d, 1.0)
@@ -119,11 +120,11 @@ class GaussianTTS(Form):
 
     def cdf(self, p, x):
         """Return the delay CDF at x."""
-        return component_cdf(x, 0.0, 0.0, p["sigma"])
+        return component_cdf(x, 0.0, p["sigma"])
 
     def sf(self, p, x):
         """Return the delay survival function at x."""
-        return component_sf(x, 0.0, 0.0, p["sigma"])
+        return component_sf(x, 0.0, p["sigma"])
 
     def pdf(self, p, x):
         """Return the delay density (1/ns) at x."""
@@ -132,14 +133,6 @@ class GaussianTTS(Form):
     def widened(self, p, extra):
         """Return the values with an extra Gaussian spread ``extra`` (ns) added in quadrature."""
         return {**p, "sigma": jnp.sqrt(p["sigma"] ** 2 + extra**2)}
-
-    def moments(self, p):
-        """Return (mean, variance) in ns, ns^2."""
-        return 0.0, p["sigma"] ** 2
-
-    def sample(self, rng, p, n):
-        """Return n draws (numpy)."""
-        return rng.normal(0.0, float(p["sigma"]), n)
 
     def support(self, ranges):
         """Return the static (lo, hi) lag range in ns over the declared ranges."""
@@ -165,23 +158,15 @@ class EMGTTS(GaussianTTS):
 
     def cdf(self, p, x):
         """Return the delay CDF at x."""
-        return component_cdf(x - p["shift"], p["tau"], 0.0, p["sigma"])
+        return component_cdf(x - p["shift"], p["tau"], p["sigma"])
 
     def sf(self, p, x):
         """Return the delay survival function at x."""
-        return component_sf(x - p["shift"], p["tau"], 0.0, p["sigma"])
+        return component_sf(x - p["shift"], p["tau"], p["sigma"])
 
     def pdf(self, p, x):
         """Return the delay density (1/ns) at x."""
         return component_pdf(x - p["shift"], p["tau"], p["sigma"])
-
-    def moments(self, p):
-        """Return (mean, variance) in ns, ns^2."""
-        return p["shift"] + p["tau"], p["sigma"] ** 2 + p["tau"] ** 2
-
-    def sample(self, rng, p, n):
-        """Return n draws (numpy)."""
-        return float(p["shift"]) + rng.normal(0.0, float(p["sigma"]), n) + rng.exponential(float(p["tau"]), n)
 
     def support(self, ranges):
         """Return the static (lo, hi) lag range in ns."""
@@ -221,24 +206,14 @@ class TableTTS(Form):
         """Return the values unchanged: a table's shape is not widened (the time walk's spread is not applied)."""
         return p
 
-    def moments(self, p):
-        """Return (mean, variance) in ns, ns^2."""
-        e = jnp.asarray(self.edges)
-        c, w = 0.5 * (e[1:] + e[:-1]), p["pdf"] / jnp.sum(p["pdf"])
-        m = jnp.sum(w * c)
-        return m, jnp.sum(w * ((c - m) ** 2 + (e[1:] - e[:-1]) ** 2 / 12.0))
-
-    def sample(self, rng, p, n):
-        """Return n draws (numpy)."""
-        return _table_sample(rng, self.edges, p["pdf"], n)
-
     def support(self, ranges):
         """Return the static (lo, hi) lag range in ns: the table's edges."""
         return self.edges[0], self.edges[-1]
 
     def min_width(self, ranges):
-        """Return the narrowest bin width (ns)."""
-        return float(np.min(np.diff(self.edges))) * 4.0
+        """Return the Gaussian width whose node spacing (``lumen.readout.grid.node_spacing``) is the narrowest bin's
+        width (ns): the table is uniform within its bins, so nodes finer than a bin resolve nothing more."""  # noqa: D205, D209
+        return float(np.min(np.diff(self.edges))) * NODES_PER_SIGMA
 
 
 def _table_sample(rng, edges, pdf, n):
@@ -348,10 +323,6 @@ class DelayTable:
         e = jnp.asarray(self.edges, jnp.float32)
         return jnp.sum(self._weights(p) * 0.5 * (e[1:] + e[:-1]), -1)
 
-    def sample(self, rng, p, n):
-        """Return n draws (numpy) of a delay without axes."""
-        return _table_sample(rng, self.edges, p["pdf"], n)
-
     def support(self, ranges):
         """Return the static (lo, hi) delay range in ns."""
         return self.edges[0], self.edges[-1]
@@ -429,7 +400,7 @@ class _SPE(Form):
     """A single-photoelectron charge with cross-talk: with probability ``crosstalk`` (p) a photoelectron's charge is
     that of two (one extra, never more), so the charge is S' = (1 - p) S + p (S * S), S the form's own spectrum and
     S * S its convolution with itself; p is 0 unless the value set gives it. Each form gives S's and S * S's log
-    masses on bins (``_log_pmf``, ``_log_pmf2``), log densities, CDFs, moments and draws; S' is mixed here, in the log
+    masses on bins (``_log_pmf``, ``_log_pmf2``), log densities, moments and draws; S' is mixed here, in the log
     (``_log_mix``: at p = 0 exactly S)."""  # noqa: D205, D209
 
     DEFAULTS: ClassVar[dict] = {"crosstalk": 0.0}
@@ -451,25 +422,12 @@ class _SPE(Form):
         """Return log((1 - p) e^one + p e^two): S' of S's and S * S's logs (masses or densities)."""
         return _log_mix(one, two, p["crosstalk"])
 
-    def log_pmf(self, p, edges):
-        """Return the log masses on charge bins of the given edges (pe)."""
-        return self.mix(p, *self.log_pmf_parts(p, edges))
-
     def pmf(self, p, edges):
         """Return the masses on charge bins of the given edges (pe), mixed linearly: the derivative in the cross-talk
         holds where S's mass is 0 (past a table, at p = 0), where its log has none."""  # noqa: D205, D209
         one, two = self.log_pmf_parts(p, edges)
         x = p["crosstalk"]
         return (1.0 - x) * jnp.exp(one) + x * jnp.exp(two)
-
-    def log_pdf(self, p, q):
-        """Return the log density (1 / pe) at charge q (pe)."""
-        return self.mix(p, *self.log_pdf_parts(p, q))
-
-    def cdf(self, p, q):
-        """Return the charge CDF at q (pe)."""
-        x = p["crosstalk"]
-        return (1.0 - x) * self._cdf(p, q) + x * self._cdf2(p, q)
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2: S's m1, m2 become (1 + p) m1, (1 + p) m2 + 2 p m1^2."""
@@ -512,17 +470,6 @@ class GaussExpCharge(_SPE):
 
     def _tau(self, p):
         return jnp.maximum(p["tau"], 1e-6)
-
-    def _cdf(self, p, q):
-        w, tau = p["fraction"], self._tau(p)
-        expo = jnp.where(q > 0.0, -jnp.expm1(-jnp.maximum(q, 0.0) / tau), 0.0)
-        return (1.0 - w) * ndtr((q - self._peak(p)) / p["sigma"]) + w * expo
-
-    def _cdf2(self, p, q):
-        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
-        g2 = ndtr((q - 2.0 * mu) / (math.sqrt(2.0) * s))
-        gam = jnp.where(q > 0.0, -jnp.expm1(_log_sf_gamma2(q, tau)), 0.0)
-        return (1.0 - w) ** 2 * g2 + 2.0 * w * (1.0 - w) * jnp.exp(_log_emg(q, mu, s, tau)[1]) + w * w * gam
 
     def _log_pmf(self, p, edges):
         """S's log masses on the bins of edges, each formed on its own side of the peak (no difference of CDFs near
@@ -601,7 +548,7 @@ def _self_convolution(edges: tuple, table: tuple):
 class TableCharge(_SPE):
     """A measured single-photoelectron spectrum: masses ``pdf`` on fixed bin ``edges`` (pe), uniform within bins: S.
     S * S's masses on the charge lattice are the self-convolution of S's lattice masses (a window of two
-    photoelectrons is formed so); its density, CDF and draws are the exact ones of two such charges."""  # noqa: D205, D209
+    photoelectrons is formed so); its density and draws are the exact ones of two such charges."""  # noqa: D205, D209
 
     edges: tuple
     form: ClassVar[str] = "table"
@@ -611,27 +558,6 @@ class TableCharge(_SPE):
 
     def _fields(self):
         return {"pdf": ("", (len(self.edges) - 1,))}
-
-    def _cdf(self, p, q):
-        return _interp_cdf(q, self.edges, p["pdf"])
-
-    def _cdf2(self, p, q):
-        """P(X1 + X2 <= q) = sum_i d_i (H(q - a_i) - H(q - b_i)), H the integral of S's CDF (piecewise quadratic)."""
-        e = jnp.asarray(self.edges, jnp.float32)
-        w = p["pdf"] / jnp.sum(p["pdf"])
-        f = jnp.concatenate([jnp.zeros(1, w.dtype), jnp.cumsum(w)])  # the CDF at the edges
-        de = e[1:] - e[:-1]
-        h = jnp.concatenate([jnp.zeros(1, w.dtype), jnp.cumsum(0.5 * (f[:-1] + f[1:]) * de)])  # H at the edges
-
-        def big_h(y):
-            k = jnp.clip(jnp.searchsorted(e, y, side="right") - 1, 0, len(self.edges) - 2)
-            t = jnp.clip(y - e[k], 0.0, de[k])
-            inside = h[k] + f[k] * t + 0.5 * (f[k + 1] - f[k]) * t * t / de[k]
-            return jnp.where(y < e[0], 0.0, inside + jnp.maximum(y - e[-1], 0.0))
-
-        q = jnp.asarray(q, jnp.float32)[..., None]
-        d = w / de
-        return jnp.sum(d * (big_h(q - e[:-1]) - big_h(q - e[1:])), -1)
 
     def _log_pmf(self, p, edges):
         """S's log masses on the bins of the given (static) edges: each bin the sum of its overlaps with the table's

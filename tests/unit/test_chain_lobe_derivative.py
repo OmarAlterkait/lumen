@@ -28,7 +28,7 @@ def chains():
         return W.at[j].set(w1), j + 1
 
     def one(w_, n_, r_):
-        (W, _), _, _, k = facets.UNIFIED.path({"sigma_alpha": jnp.float32(SIGMA)}, w_, n_, r_, hold,
+        (W, _), _, _, k = facets.FACET_LOBES["unified"].path({"sigma_alpha": jnp.float32(SIGMA)}, w_, n_, r_, hold,
                                               (jnp.zeros((K_HELD, 3), jnp.float32), jnp.int32(0)))  # fmt: skip
         return W, k
 
@@ -46,7 +46,7 @@ def logp(dtype):
         def body(c, w):
             acc, prev, j = c
             use = j < k
-            lp = facets.UNIFIED.facet_logpdf(p, jnp.where(use, prev, wi), n, jnp.where(use, w, mirror))
+            lp = facets.FACET_LOBES["unified"].facet_logpdf(p, jnp.where(use, prev, wi), n, jnp.where(use, w, mirror))
             return (acc + jnp.where(use, lp, 0.0), w, j + 1), None
 
         (acc, _, _), _ = jax.lax.scan(body, (jnp.zeros((), dtype), wi, jnp.int32(0)), W)

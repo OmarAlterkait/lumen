@@ -274,7 +274,8 @@ def node_spacing(sigma_min: float) -> float:
 
 
 class GateError(ValueError):
-    """A readout gate a timed grid cannot read light in (reversed, zero-width, or not finite)."""
+    """A readout gate or event time a timed grid cannot read light at: a reversed, zero-width or non-finite gate, or
+    times whose float32 steps are coarser than the time nodes resolve (``check_times``)."""  # noqa: D205, D209
 
 
 @jax.tree_util.register_pytree_node_class

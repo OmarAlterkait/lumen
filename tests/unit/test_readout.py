@@ -122,6 +122,15 @@ def test_emg_tts_closed_form():
     np.testing.assert_allclose(got, stats.exponnorm.cdf(x, 2.5 / 0.7, loc=-0.2, scale=0.7), atol=2e-6)
 
 
+def _window_charge(model, v, m):
+    """Return the charge masses (Q, N) on ``charge_grid`` (linear order) of windows of 1 + Poisson(m) photoelectrons
+    (Q,), before the threshold and noise: the SPE's transform times the compound Poisson sum's."""
+    spe, (n, n_neg, _) = rd.hits._spe(model, v)
+    phi1 = jnp.fft.rfft(spe)
+    phi = phi1[None, :] * jnp.exp(jnp.asarray(m)[:, None] * (phi1[None, :] - 1.0))
+    return jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
+
+
 def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
     """Q of a window of 1 + Poisson(m) photoelectrons (it opens at one): mass 1, mean (1 + m) m1, variance
     (m2 - m1^2) + m m2; a Gaussian SPE in closed form."""
@@ -129,7 +138,7 @@ def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
     p = toys.params(m)
     v = values(rd.Histograms(charge=None, model=m, group="pmt"), p)
     mu = jnp.asarray([0.0, 0.3, 2.0, 7.5])
-    qpdf = rd.hits.window_charge(m, v, mu)
+    qpdf = _window_charge(m, v, mu)
     q = rd.hits.charge_grid(m)[2]
     m1, m2 = (float(x) for x in m.charge.moments(v["charge"]))
     np.testing.assert_allclose(qpdf.sum(-1), 1.0, rtol=1e-5)
@@ -139,7 +148,7 @@ def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
     np.testing.assert_allclose((qpdf * q**2).sum(-1), var + ((1 + mu) * m1) ** 2, rtol=2e-3)
     g = toys.model(threshold=None, charge=dict(form="gauss_exp", sigma_pe=0.35, fraction=0.0, tau_pe=0.5))
     vg = values(rd.Histograms(charge=None, model=g, group="pmt"), toys.params(g))
-    qg = rd.hits.window_charge(g, vg, mu)
+    qg = _window_charge(g, vg, mu)
     n = np.arange(1, 60)
     pois = stats.poisson.pmf(n[None, :] - 1, np.asarray(mu)[:, None])
     dq = g.charge_step
