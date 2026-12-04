@@ -537,6 +537,14 @@ def _path(ref: str) -> Path:
     return p
 
 
+def skeleton(name: str, source: str, status: str, readout: str = "hits", **provenance) -> dict:
+    """Return the start of a value set a package's transcription tool writes: its schema, model, name, readout and
+    provenance (``source``, ``status``, the transcribed ``fields`` and the stated ``choices``, empty unless given, and
+    any other ``provenance`` entries); the tool adds the records."""  # noqa: D205, D209
+    prov = {"source": source, "status": status, "fields": {}, "choices": {}} | provenance
+    return {"schema": SCHEMA, "model": "lumen:sensor", "name": name, "readout": readout, "provenance": prov}
+
+
 def read_values(ref: str) -> dict:
     """Return the parsed value set of a reference (a path to a JSON file, or ``<package>:<set>``)."""
     return json.loads(_path(ref).read_text())

@@ -77,7 +77,7 @@ def package(references, gdml_dir, recorded=None):
     ``prepare(recipe, gdml, inputs)`` yields them as ``lumen.convert("package:name")`` converts them: every file is
     checked against its sha256 before anything reads it (``expected``), a file the data directory lacks is fetched
     first with its reference product, a shipped ``.gdml.xz`` is decompressed and checked (``gdml_file``), and a recipe
-    made from its inputs (a callable) is then made from the GDML as converted and the inputs.
+    made at conversion (``lumen.MadeRecipe``) is then made from the GDML as converted and the inputs.
     """  # noqa: D205
     references, recorded = Path(references), dict(recorded or {})
 

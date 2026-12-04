@@ -10,7 +10,7 @@ from lumen.format.sensorsets import SensorGroup
 from lumen.models import medium_model
 from lumen.params import Param, Params
 from lumen.readout import response
-from lumen.recipe import Recipe
+from lumen.recipe import MadeRecipe, Recipe
 from lumen.sources import Photons, concat, source
 
 
@@ -96,6 +96,7 @@ __all__ = [
     "Detector",
     "DetectorEntry",
     "Light",
+    "MadeRecipe",
     "Param",
     "Params",
     "Photons",

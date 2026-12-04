@@ -187,7 +187,7 @@ def is_package_detector(source) -> bool:
 class DetectorEntry:
     """A detector package's detector (an entry of its ``DETECTORS``, ``lumen.convert("package:name")``).
 
-    ``recipe``: a ``lumen.Recipe``, or a function ``(gdml, inputs) -> Recipe`` (a recipe made from its inputs, by the
+    ``recipe``: a ``lumen.Recipe``, or a ``lumen.MadeRecipe`` (made from the GDML and inputs as converted, by the
     package's ``prepare``); ``gdml``: the GDML file's path; ``inputs``: {name: path} the recipe reads. A relative path
     is under the data directory (``convert``'s ``data``, else ``LUMEN_DATA``, else ``data`` under lumen's cache).
     A package may still give an entry as the tuple (recipe, gdml, inputs).

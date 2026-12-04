@@ -139,6 +139,25 @@ def store(spec_: dict | None = None) -> Path:
     return Path((spec_ or {}).get("_store") or _env.data_dir())
 
 
+def build_commands(recipes, package: str, chunks: str) -> str:
+    """Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in
+    lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without
+    ``--chunks`` completes them): the image, both repositories at their releases, the build."""  # noqa: D205, D209
+    import importlib
+
+    import lumen
+
+    repo, version = package.replace("_", "-"), importlib.import_module(package).__version__
+    return "\n".join([
+        f"apptainer pull lumen-sim.sif docker://ghcr.io/omaralterkait/lumen-sim:{lumen.__version__}",
+        f"git clone -q --branch v{lumen.__version__} https://github.com/OmarAlterkait/lumen.git",
+        f"git clone -q --branch v{version} https://github.com/OmarAlterkait/{repo}.git",
+        f"apptainer exec lumen-sim.sif env PYTHONPATH=lumen/src:{repo}/src LUMEN_DATA={store()} \\",
+        f"    python -m lumen.compare reference build {' '.join(recipes)} --package {package} --chunks {chunks} \\",
+        "    --jobs $(nproc)",
+    ])  # fmt: skip
+
+
 def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
     """Return the directory of product ``pid``, fetched from its release asset when the store lacks it (``fetch``),
     after checking every file's sha256 against the manifest."""  # noqa: D205, D209
@@ -226,5 +245,5 @@ def inside_store(path, extra=()) -> bool:
     return any(p == r.resolve() or r.resolve() in p.parents for r in roots)
 
 
-__all__ = ["ReferenceStoreError", "ReferenceUnavailableError", "inside_store", "manifests", "names", "product",
-           "spec", "store"]  # fmt: skip
+__all__ = ["ReferenceStoreError", "ReferenceUnavailableError", "build_commands", "inside_store", "manifests", "names",
+           "product", "spec", "store"]  # fmt: skip

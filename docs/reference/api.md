@@ -24,6 +24,11 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Light.group` | `(self, name: 'str')` | Return the Histograms of the modelled sensor group ``name``. |
 | `lumen.Light.tree_flatten` | `(self)` | Return the arrays and the provenance. |
 | `lumen.Light.tree_unflatten` | `(aux, children)` | Rebuild from the arrays and the provenance. |
+| `lumen.MadeRecipe` | `(base, make)` | A recipe finished at conversion from the files converted: ``make(base, gdml, inputs) -> Recipe``. |
+| `lumen.MadeRecipe.name` | `property` |  |
+| `lumen.MadeRecipe.detector_volume` | `property` |  |
+| `lumen.MadeRecipe.groups` | `property` |  |
+| `lumen.MadeRecipe.inputs` | `property` |  |
 | `lumen.Param` | `(unit, range, shape, default, method, note)` | A parameter's declaration: its unit, allowed range, shape, default, gradient method and a note. |
 | `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): no derivative. |
 | `lumen.Param.available` | `property` | Return whether its derivative is available (a method neither pending nor "none"). |
@@ -100,6 +105,7 @@ The reference manifest: which reference products each check compares against, an
 |---|---|---|
 | `lumen.compare.references.ReferenceStoreError` | `(LookupError)` | A check or product the manifests do not list, a missing store, or a file whose sha256 differs. |
 | `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A user-supplied product its user has not made: the check that reads it is skipped. |
+| `lumen.compare.references.build_commands` | `(recipes, package: 'str', chunks: 'str') -> 'str'` | Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without ``--chunks`` completes them): the image, both repositories at their releases, the build. |
 | `lumen.compare.references.inside_store` | `(path, extra=()) -> 'bool'` | Return whether ``path`` lies inside a reference store (where a check never writes): ``store()``, or the store of lumen's manifest or of an ``extra`` one. |
 | `lumen.compare.references.manifests` | `(extra=()) -> 'list'` | Return every manifest: lumen's, then the ``extra`` paths given. |
 | `lumen.compare.references.names` | `(check: 'str', extra=()) -> 'list'` | Return the names the manifests list for a check. |
@@ -357,7 +363,7 @@ Checks a detector package's tests share: its value sets, its recipes' readout ga
 | `lumen.testing.check_notebooks_clean` | `(paths) -> 'None'` | Check that notebooks are committed without outputs (read as JSON: no notebook packages needed). |
 | `lumen.testing.check_readout_gates` | `(detectors: 'dict') -> 'set'` | Check that every group with a timed sensor model (hits, waveforms) of each recipe in ``detectors`` (a package's ``DETECTORS``) carries its readout gate, 0 <= lo < hi; return the names of the recipes with such a group. |
 | `lumen.testing.check_references_gate` | `(references) -> 'dict'` | Check that no charge entry of a manifest (a package's ``REFERENCES``) scales a parameter to pass; return {entry: whether it gates}. |
-| `lumen.testing.check_value_set` | `(name: 'str')` | Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table and gives a readout grid over a wide gate; return its sensor model. |
+| `lumen.testing.check_value_set` | `(name: 'str')` | Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table, gives a readout grid over a wide gate, and that each of its numbers is transcribed (``provenance.fields``) or a stated choice (``provenance.choices``), never both and never neither; return its sensor model. |
 | `lumen.testing.histograms` | `(model, gate, n_sensors: 'int', photons: 'dict', *, group: 'str')` | Return the readout histograms of a photon list: ``sensor``, ``lam``, ``time``, the deposit fields the grid's features read (``pos``, ``dir``, ``normal``: (n, 3) in the sensor's frame; ``gen``), optional ``inv_an`` (1 / A_n) and ``weight``; ``group`` the group whose values the readout reads (``lumen.readout.grid.from_photons``). |
 | `lumen.testing.load_value_set` | `(name: 'str')` | Return the sensor model of a value set (``"package:set"``), its warnings (timing, provenance notes) silenced. |
 | `lumen.testing.notebooks` | `(directory) -> 'list'` | Return a package's notebooks (``directory/NN_*.ipynb``) in their order. |
