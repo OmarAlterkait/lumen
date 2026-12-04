@@ -27,7 +27,7 @@ A check's name is an entry of a reference manifest: lumen's own, or a detector p
 | `overlaps` | lumen's own overlap toys against their Geant4 references (*GPU*; its 18 toy references built first in lumen-sim, `reference build toy-coinT_AB ...`: `reference list` names them) | `python -m lumen.compare overlaps coinc_sib` |
 | `report` | the Markdown report of the records in one or more directories | `python -m lumen.compare report validation --package lumen_wc --out report.md` |
 | `export` | a detector file's overlap-free GDML (what the `*-export` references run) | `python -m lumen.compare export wcte.lumen wcte-export.gdml` |
-| `gate` | the MC gate: this lumen against a release, bit for bit, on one GPU (*GPU*; for development: [dev/validation.md](../dev/validation.md)) | `python -m lumen.compare gate --package lumen_wc wcte` |
+| `gate` | the MC gate: this lumen against a release, bit for bit, on one GPU (*GPU*; for development, lumen installed editable from its clone: [dev/validation.md](../dev/validation.md)) | `cd lumen && python -m lumen.compare gate --package lumen_wc wcte` |
 | `mc run\|compare\|agree` | the MC gate's records, one step at a time (`gate` runs them) | `python -m lumen.compare mc --help` |
 
 ### Other commands
