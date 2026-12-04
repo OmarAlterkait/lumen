@@ -880,7 +880,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `check_gradient: stencil one of <STENCILS>, not <stencil>` | `ValueError` | `lumen.tools.check` |
 | `<what> keys <unknown> are not keys of the space` | `ValueError` | `lumen.tools.fit` |
 | `fit: the model's counts or their derivatives have <bad> entries that are not finite at the vector <array2string> (seed <seed>); a run's health says why (Light.health: invalid, nonfinite, records_dropped)` | `ValueError` | `lumen.tools.fit` |
-| `fit: the vector is outside the declared range of <out>: vary them in a transform that keeps them inside (lumen.tools.Space), or start further inside` | `ValueError` | `lumen.tools.fit` |
+| `fit: the vector is outside the declared range of <out>: start from a vector of the space (Space.vector, Space.entry: its transforms keep every vector inside)` | `ValueError` | `lumen.tools.fit` |
 | `the two seeds are both <a>: a fit needs two independent runs` | `ValueError` | `lumen.tools.fit` |
 | `layout: a mask of <sel> over <n> sensors` | `ValueError` | `lumen.tools.layout` |
 | `layout: kind <kind> is not 'auto' or one of <KINDS>` | `ValueError` | `lumen.tools.layout` |
@@ -892,8 +892,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `profile: <key> is not a single-number key of the space` | `ValueError` | `lumen.tools.scan` |
 | `scan: <k> is not a single-number key of the space` | `ValueError` | `lumen.tools.scan` |
 | `scan: one or two axes` | `ValueError` | `lumen.tools.scan` |
-| `Space: <k> has a value <= 0; a key varied in log needs positive values` | `ValueError` | `lumen.tools.space` |
-| `Space: <k> has a value at an end of its range <range>; a key varied in logit needs values inside it (or vary it as a factor)` | `ValueError` | `lumen.tools.space` |
+| `Space: <k> has a value at an end of <what> [<lo>, <hi>], where the transform (<transform>) is infinite: start inside it` | `ValueError` | `lumen.tools.space` |
 | `Space: <k> is not a positive factor times the space's own value` | `ValueError` | `lumen.tools.space` |
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |

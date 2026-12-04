@@ -27,9 +27,18 @@ move along it, ``rank`` is below the vector's size, every entry it reaches has i
 the fit is not converged. More samples or another source determine it, or ``fixed=`` removes it.
 
 The fit takes Newton steps along the determined directions, each step's largest entry capped at ``max_step`` and halved
-while the Newton decrement rises, and has converged when the decrement U^T I^-1 U / 2 is below ``tol``. ``descend``
-takes first-order steps instead: Adam (Kingma and Ba, arXiv:1412.6980) along the score, ``lr`` its step in the
-vector's units; it has no stopping rule, so it takes its ``steps`` and is judged by the same decrement at the end.
+while the Newton decrement rises or the step leaves a key's declared range (the ``Space``'s transforms keep a vector
+inside; a value they round onto an end the range excludes is such a step), and has converged when the decrement
+U^T I^-1 U / 2 is below ``tol``. ``descend`` takes first-order steps instead: Adam (Kingma and Ba, arXiv:1412.6980)
+along the score, ``lr`` its step in the vector's units, halved likewise while it leaves a range; it has no stopping
+rule, so it takes its ``steps`` and is judged by the same decrement at the end. A vector to start from outside a range
+is refused (ValueError).
+
+**At a range's end.** A key whose fitted value is at an end of its range (``Space.range``: a factor's own), or whose
+1 sigma interval in its own units reaches one, has no symmetric error: ``FitResult.at_bound`` names it, its ``sigma``
+is NaN, the other keys' ``sigma`` hold it at its value (the stretched direction would otherwise reach them), ``cov``
+(in the vector's transformed units) is kept as it is, and the ``reason`` says so. Such a fit's maximum is at or
+near the end, where the transform stretches without limit; a profile (``lumen.tools.profile``) gives its interval.
 ``nll`` is Poisson's negative log-likelihood of the two runs' mean, less its Monte Carlo bias. ``coverage`` fits
 ``toys`` Poisson draws of the model at ``x`` (the mean of ``TRUTH_SEEDS`` other seeds), each from ``x`` at its own two
 seeds, and returns the pulls (fit - x) / sigma and the share of toys whose 1 sigma interval holds ``x`` (0.683 for a
@@ -81,8 +90,8 @@ def _jacobian(model, space, x, seed: int = 0, entries=None):
     0, so a J of a subset is not an information matrix' J: the fit's own use only."""  # noqa: D205, D209
     out = space.outside(x)
     if out:  # traced, such a value runs (counted in the run's health.invalid) and the fit would go on from it
-        raise ValueError(f"fit: the vector is outside the declared range of {out}: vary them in a transform that "
-                         "keeps them inside (lumen.tools.Space), or start further inside")  # fmt: skip
+        raise ValueError(f"fit: the vector is outside the declared range of {out}: start from a vector of the space "
+                         "(Space.vector, Space.entry: its transforms keep every vector inside)")  # fmt: skip
     f, x64, x = _f(model, space, seed), np.asarray(x, np.float64), jnp.asarray(x, jnp.float32)
     cols, mu = [], None
     todo = set(range(x.shape[0]) if entries is None else entries)
@@ -201,7 +210,8 @@ class FitResult:
     direction reaches: ``rank`` below the vector's size); the history holds per step the negative log-likelihood and the
     Newton decrement (``fit``) or the largest entry of the step (``descend``) where it starts; ``path`` the vector at
     the start and after each step; ``converged`` and ``reason`` the verdict and why it stopped; ``dropped`` the cells
-    left out of ``nll`` because the model makes no light there and the data have counts (the module docstring).
+    left out of ``nll`` because the model makes no light there and the data have counts (the module docstring);
+    ``at_bound`` the keys at or within 1 sigma of an end of their range, whose ``sigma`` is NaN (the module docstring).
     """
 
     x: np.ndarray
@@ -215,6 +225,7 @@ class FitResult:
     reason: str
     rank: int
     dropped: int
+    at_bound: tuple = ()
 
 
 def _newton(pair, n, free):
@@ -247,14 +258,15 @@ def fit(model, space, data, x0=None, *, steps: int = 20, max_step: float = 0.1, 
         d = d * min(1.0, max_step / max(np.max(np.abs(d)), 1e-300))
         history.append(dict(nll=pair.nll(n), decrement=dec))
         for _ in range(HALVINGS):
-            new = _pair(model, space, x + d, seeds, free)
-            step, at = _newton(new, n, free)
-            if at <= dec:
-                break
+            if not space.outside(x + d):  # a step outside a declared range fails as a rising decrement does
+                new = _pair(model, space, x + d, seeds, free)
+                step, at = _newton(new, n, free)
+                if at <= dec:
+                    break
             d = 0.5 * d
         else:
             history.pop()
-            reason = f"no step lowered the decrement in {HALVINGS} halvings"
+            reason = f"no step inside the ranges lowered the decrement in {HALVINGS} halvings"
             break
         x, pair, d, dec = x + d, new, step, at
         path.append(x)
@@ -269,8 +281,45 @@ def _result(pair, space, x, history, path, n, free, tol, reason) -> FitResult:  
     why = f"{reason}; predicted decrease {dec:.3g} {'within' if dec <= tol else 'above'} its bound {tol:.3g}"
     if lost:
         why += f"; {lost} of {len(free)} directions undetermined at this Monte Carlo noise"
-    return FitResult(x, space.params(x), cov, space.sigma(cov, x), history, np.stack(path), pair.nll(n), converged, why,
-                     rank, int(_dark(pair.mean, n).sum()))  # fmt: skip
+    sigma = space.sigma(cov, x)
+    ends, at = _ends(space, x, sigma, pair, n)
+    if ends:  # no symmetric error there; the others' with those entries held at their ends
+        keep = np.setdiff1d(np.arange(len(x)), at)
+        held = np.zeros_like(cov)
+        held[np.ix_(keep, keep)] = _covariance(_Pair(pair.Ja[:, keep], pair.ma, pair.Jb[:, keep], pair.mb), n)[0]
+        sigma = space.sigma(held, x)
+        for k in ends:
+            sigma[k] = float("nan") if np.ndim(sigma[k]) == 0 else np.full(np.shape(sigma[k]), np.nan)
+        why += "; at an end of the range of " + ", ".join(f"{k} ({e})" for k, e in ends.items()) + \
+            ": no symmetric error (sigma NaN; the other keys' errors hold it there), profile it"  # fmt: skip
+    return FitResult(x, space.params(x), cov, sigma, history, np.stack(path), pair.nll(n), converged, why,
+                     rank, int(_dark(pair.mean, n).sum()), tuple(ends))  # fmt: skip
+
+
+def _ends(space, x, sigma, pair, n):
+    """Return ({key: "lower" | "upper"}, the vector's entries of those keys): the keys at or within their 1 sigma of an
+    end of their ``Space.range`` (an entry of a vector key puts the whole key there).
+
+    An entry the transform has stretched past what the information resolves (undetermined: infinite ``sigma``) is
+    judged by its error with the others held, sqrt(V_ii) / I_ii in the vector times dv/dx: no larger than its marginal
+    error, and finite in the key's units as dv/dx goes to 0 at an end (the information falls as its square)."""  # noqa: D205, D209
+    with np.errstate(divide="ignore", invalid="ignore"):
+        held = np.sqrt(np.diag(pair.score(n)[1])) / np.diag(pair.information())
+    ends, at, i = {}, [], 0
+    for k, m in zip(space.keys, space.sizes, strict=True):
+        lo, hi = space.range(k)
+        v = np.asarray(space.values(x)[k], np.float64).ravel()
+        s = np.asarray(sigma[k], np.float64).ravel()
+        h = np.abs(np.asarray(space._slope(k, x[i : i + m]), np.float64)) * held[i : i + m]
+        s = np.where(np.isfinite(s), s, h)  # NaN or infinite: no error to judge by, so not at an end on that count
+        known = np.isfinite(s)
+        low = np.any((v <= lo) | (known & (v - s <= lo)))
+        high = np.any((v >= hi) | (known & (v + s >= hi)))
+        if low or high:
+            ends[k] = "lower and upper" if low and high else "lower" if low else "upper"
+            at += range(i, i + m)
+        i += m
+    return ends, np.asarray(at, np.int64)
 
 
 def _covariance(pair, n):
@@ -303,11 +352,20 @@ def descend(model, space, data, x0=None, *, steps: int = 50, lr: float = 0.02, s
         g = -pair.score(n)[0]
         m, v = b1 * m + (1 - b1) * g, b2 * v + (1 - b2) * g * g
         d = -lr * (m / (1 - b1**k)) / (np.sqrt(v / (1 - b2**k)) + 1e-12)
+        for _ in range(HALVINGS):  # a step outside a declared range is halved, as in ``fit``
+            if not space.outside(x + d):
+                break
+            d = 0.5 * d
+        else:
+            reason = f"{k - 1} steps taken; no step inside the ranges in {HALVINGS} halvings"
+            break
         history.append(dict(nll=pair.nll(n), step=float(np.max(np.abs(d)))))
         x = x + d
         path.append(x)
+    else:
+        reason = f"{steps} steps taken"
     pair = _pair(model, space, x, seeds)
-    return _result(pair, space, x, history, path, n, np.arange(len(x)), TOL, f"{steps} steps taken")
+    return _result(pair, space, x, history, path, n, np.arange(len(x)), TOL, reason)
 
 
 @dataclass(frozen=True)

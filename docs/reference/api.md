@@ -367,15 +367,16 @@ Tools for derivatives and fits: the gradient check, named keys as a vector, the 
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.tools.CoverageResult` | `(x, fits, sigma, pulls, covered)` | Toy fits at a known vector: the fits (T, P), their standard errors (T, P), the pulls, the 1 sigma coverage. |
-| `lumen.tools.FitResult` | `(x, params, cov, sigma, history, path, nll, converged, reason, rank, dropped)` | A fit: the vector, its Params, the covariance, the standard errors by key, each step's record, its path. |
+| `lumen.tools.FitResult` | `(x, params, cov, sigma, history, path, nll, converged, reason, rank, dropped, at_bound)` | A fit: the vector, its Params, the covariance, the standard errors by key, each step's record, its path. |
 | `lumen.tools.GradientReport` | `(theta0, h, seeds, ad, ad_sem, fd, fd_sem, z, resolved, stat, p, level, passes)` | The comparison of one derivative (see the module docstring); arrays per observable, the total last. |
 | `lumen.tools.GradientReport.z_total` | `property` | Return the paired z of the total. |
 | `lumen.tools.ProfileResult` | `(key, values, nll, x)` | A profile: the key, its values, the negative log-likelihood with the other keys refitted, their vectors. |
 | `lumen.tools.ScanResult` | `(axes, loss, grad, numerical_grad)` | A scan: the axes {key: values}, the loss on the grid, its derivatives and their finite differences. |
 | `lumen.tools.Space` | `(base, keys, factors)` | Named keys of a ``Params`` as one vector (see the module docstring). |
-| `lumen.tools.Space.transform` | `(self, key) -> 'str'` | Return how a key's values enter the vector (the module docstring): ``LOGIT`` (a range with two finite ends), ``LOG`` (a factor, or a range [0, inf)) or ``VALUE``. |
-| `lumen.tools.Space.log` | `(self, key) -> 'bool'` | Return whether a key is varied in log (a factor, or its declared range is [0, inf)). |
-| `lumen.tools.Space.entry` | `(self, key, v)` | Return the vector's entry of a value ``v`` of ``key`` (host numpy, or traced: jax.numpy). |
+| `lumen.tools.Space.range` | `(self, key) -> 'tuple'` | Return the (lo, hi) of the key's values in the vector: its declared range, or a factor's own (``factor_range`` of the space's values). |
+| `lumen.tools.Space.transform` | `(self, key) -> 'str'` | Return how a key's values enter the vector (the module docstring), from its ``range``: ``LOGIT`` (two finite ends), ``LOG`` (one: the log of the distance from it) or ``VALUE`` (none). |
+| `lumen.tools.Space.log` | `(self, key) -> 'bool'` | Return whether a key is varied in the log of its distance from its range's one finite end. |
+| `lumen.tools.Space.entry` | `(self, key, v)` | Return the vector's entry of a value ``v`` of ``key`` (a factor key: the factor; host numpy, or traced: jax.numpy). |
 | `lumen.tools.Space.outside` | `(self, x) -> 'list'` | Return the keys whose values at the vector ``x`` are outside their declared ranges or not finite (what a run counts in ``health.invalid``); a factor key's whole value is checked. |
 | `lumen.tools.Space.sizes` | `property` | Return each key's number of entries in the vector. |
 | `lumen.tools.Space.vector` | `(self, params=None) -> 'np.ndarray'` | Return the vector of ``params`` (default: the space's own) at the space's keys (float64, host). |
