@@ -54,6 +54,7 @@ from pathlib import Path
 import numpy as np
 
 from lumen import _env
+from lumen.compare import references
 from lumen.units import MM_PER_M
 
 EVENT = 1000  # photons per Geant4 event (g4ref --batch, WCSim's /gps/number)
@@ -63,7 +64,8 @@ CHUNK = re.compile(r"^chunk(\d+)_(?:hits\.npy|event\.npz)$")  # a chunk's last f
 
 
 class RecipeError(LookupError):
-    """A recipe the manifests do not list, a reference not built, or a build outside lumen-sim's tool chain."""
+    """A recipe the manifests do not list, or a build outside lumen-sim's tool chain (a reference not built yet is a
+    ``references.ReferenceUnavailableError``)."""  # noqa: D205, D209
 
 
 def sha256(path) -> str:
@@ -345,8 +347,9 @@ def built(name: str, extra=()) -> Path:
     if not found:
         r = recipe(name, extra)
         pkg = f" --package {r['_package']}" if r["_package"] != "lumen" else ""
-        raise RecipeError(f"reference {name} is not built in {store(r)}: python -m lumen.compare reference build "
-                          f"{name}{pkg} (in the lumen-sim image; docs/howto/references.md)")  # fmt: skip
+        raise references.ReferenceUnavailableError(f"reference {name} is not built in {store(r)}: python -m "
+                                                   f"lumen.compare reference build {name}{pkg} (in the lumen-sim "
+                                                   "image; docs/howto/references.md)")  # fmt: skip
     return found[0]
 
 
@@ -591,7 +594,7 @@ def status(name: str, extra=()) -> str:
     try:
         m = json.loads((built(name, extra) / "MANIFEST.json").read_text())
         return "built" if m["complete"] else f"{m['chunks']['done']}/{m['chunks']['total']} chunks"
-    except RecipeError:
+    except LookupError:  # not built, or built by two tool chains
         pass
     if _env.sim_toolchain() is None:
         return "missing"
