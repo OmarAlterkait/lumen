@@ -25,7 +25,7 @@ python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
 ```
 
 That is the latest release: the repository's `main` moves only at releases. For a fixed version, name its tag:
-`pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.3"`. The `plot` extra
+`pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"`. The `plot` extra
 (matplotlib) adds `lumen.tools.plot` and the tutorial's figures. lumen is not on PyPI: `pip install lumen` installs an
 unrelated package.
 
@@ -36,7 +36,9 @@ Without `[cuda]` (plain `jax`), lumen runs on the CPU only.
 
 The last line should list a `CudaDevice`. If it lists only `CpuDevice`, JAX did not find the CUDA driver. lumen still
 runs in that case, on the CPU. A job that expects a GPU and does not get one raises `DeviceError` instead
-([errors](../reference/errors.md)).
+([errors](../reference/errors.md)). To limit JAX to the GPU, keep the CPU with it, `JAX_PLATFORMS=cuda,cpu`: under
+`JAX_PLATFORMS=cuda` alone, a traced run's overflow check (`lumen.run.guard`, a host callback) fails inside `jax.jit` or
+`jax.vmap`, since JAX 0.6.2 places a host callback's inputs on a CPU device.
 
 On a machine without a GPU, install without `[cuda]`. With `[cuda]` there, JAX's CUDA plugin fails (`cuInit`) at
 JAX's first use of a device and logs a "Jax plugin configuration error" traceback; it is harmless, and lumen drops it

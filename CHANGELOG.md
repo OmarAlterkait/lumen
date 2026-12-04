@@ -3,7 +3,7 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
-## Unreleased
+## 0.2.4 - 2026-12-04
 
 ### Results that change
 
@@ -13,6 +13,44 @@ now, and what to do.
   half its pool's free bytes as before, but a readout stage now states its rows for a derivative, so its blocks can
   be half as large. A run that fits one launch gives the same bits as 0.2.3; a run split differently into launches or
   blocks sums its float32 records in a different order (differences at float32 rounding).
+- **`hits_nll`'s charge density is the lattice model at each hit's charge, without a grid top, a Gaussian switch or
+  a floor.** v0.2.3 read f(q | m) from one float32 FFT per hit on the value set's charge grid: below about 1e-8 of a
+  window's peak it was round-off (log f -17 to -24, or the 1e-30 floor, -69.1: WCTE at m = 0.5, q = 100 pe gave
+  -18.3 against -174.4), a charge above the grid's top was read at the top, and at 1 + m = charge_max_pe / 2 the
+  window became one Gaussian (log f stepped by up to 0.17 nats near the mean, tens in the tails). Now the window of
+  one photoelectron is the SPE's masses at q and the windows of 2 or more one transform per hit, exponentially
+  tilted to q and read at q mod L: measured against a float64 direct sum, within 3.2e-4 nats to q = 300 pe on WCTE
+  and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
+  likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
+  0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
+- **With no charge noise the window of one photoelectron is the SPE's own density at q** (the noise's convolution
+  is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
+  Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
+  width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
+  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. The
+  charge forms have a `log_pdf(values, q)`. Sets with noise (the water Cherenkov PMTs) keep the lattice.
+- **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
+  side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
+  about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
+  difference of CDFs.
+- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0) a charge outside the SPE
+  table (ANNIE), or with noise past the table and the noise's reach (sqrt(2 ln(1 / eps32)) widths of
+  `charge_noise_pe`), has log f = -inf (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
+- **A factor in `lumen.tools.Space` stays inside the range its key implies.** A key in `factors=` entered in log
+  whatever its key's range, so a REFLECTIVITY factor could step past 1 and `fit` raised a ValueError mid-fit (the
+  SBND calibration toys at 1e6 photons: 5 of 8 jobs). A factor's range is now the one its key's declared range implies
+  at the space's values b (`lumen.tools.space.factor_range`: f > 0 with every f b inside [lo, hi]; an entry b > 0
+  bounds f to [lo / b, hi / b], b < 0 to [hi / b, lo / b], b = 0 not at all; `Space.range(key)` returns it), and the
+  factor follows the rule of any key: logit for two finite ends (a REFLECTIVITY or efficiency table), the log of the
+  distance from one end, the log for [0, inf) (ABSLENGTH, RAYLEIGH: unchanged). What a factor means is unchanged (the
+  table's values times f; `Space.values` and `FitResult.sigma` give f); its entry in the vector changes for a bounded
+  key: a script that wrote a factor's vector entry as `np.log(f)` now asks for another factor there. Build vectors
+  with `space.entry(key, f)` or `space.vector(params)`. A factor whose key's values already touch an end (a
+  REFLECTIVITY table with an entry of 1) has 1 at the end of its range and is refused, as a key at an end is.
+- **A one-sided range is varied in the log of the distance from its end.** [lo, inf) enters as log(v - lo) and
+  (-inf, hi] as log(hi - v) (a RINDEX, [1, inf), was varied as its value, so a fit could step it below 1 and raise);
+  [0, inf) stays in log and (-inf, inf) its value. Such a key's vector entries change meaning, and a value at its end
+  is refused.
 
 ### Fixed
 
@@ -42,29 +80,6 @@ now, and what to do.
   `SLURM_MEM_PER_CPU` / `SLURM_MEM_PER_GPU` times the CPUs / GPUs on the node) less the process's resident memory;
   a visible cgroup limit is used as before, and without either nothing is capped. `apptainer exec --cleanenv` removes
   Slurm's variables: bind `-B /sys/fs/cgroup` there (docs/howto/install.md, "Host memory").
-- **`hits_nll`'s charge density is the lattice model at each hit's charge, without a grid top, a Gaussian switch or
-  a floor.** v0.2.3 read f(q | m) from one float32 FFT per hit on the value set's charge grid: below about 1e-8 of a
-  window's peak it was round-off (log f -17 to -24, or the 1e-30 floor, -69.1: WCTE at m = 0.5, q = 100 pe gave
-  -18.3 against -174.4), a charge above the grid's top was read at the top, and at 1 + m = charge_max_pe / 2 the
-  window became one Gaussian (log f stepped by up to 0.17 nats near the mean, tens in the tails). Now the window of
-  one photoelectron is the SPE's masses at q and the windows of 2 or more one transform per hit, exponentially
-  tilted to q and read at q mod L: measured against a float64 direct sum, within 3.2e-4 nats to q = 300 pe on WCTE
-  and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
-  likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
-  0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
-- **With no charge noise the window of one photoelectron is the SPE's own density at q** (the noise's convolution
-  is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
-  Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
-  width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
-  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. The
-  charge forms have a `log_pdf(values, q)`. Sets with noise (the water Cherenkov PMTs) keep the lattice.
-- **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
-  side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
-  about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
-  difference of CDFs.
-- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0) a charge outside the SPE
-  table (ANNIE), or with noise past the table and the noise's reach (sqrt(2 ln(1 / eps32)) widths of
-  `charge_noise_pe`), has log f = -inf (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
 
 ### Changed
 
@@ -80,15 +95,13 @@ now, and what to do.
   error in nats; inf flags a charge whose tilted window the lattice does not hold (raise `charge_max_pe`).
 - **`ExpectedHits.charge_grid` is gone** (the charge grid's points; `hits.charge_grid(model)` still gives them).
   A script reading it fails: call `lumen.readout.hits.charge_grid(model)[2]`.
-
-### Refused
-
-- **A charge table past `charge_max_pe` is refused at load** (`SensorValuesError`): the windows of 2 or more
-  photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
-  (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
-  as far as the table does.
-### Changed
-
+- **A fit's step outside a declared range is halved, not refused.** In `fit`'s halving loop a trial vector outside a
+  key's range (a value the transforms round onto an end the range excludes) fails as a rising decrement does;
+  `descend` halves such a step likewise. A start vector outside a range is still refused.
+- **A fit at an end of a range says so.** A key whose fitted value is at an end of its range, or whose 1 sigma interval
+  reaches one, is named in the new `FitResult.at_bound` and the `reason`; its `sigma` is NaN (no symmetric error:
+  profile it), the other keys' `sigma` hold it at its value, and `cov` (the vector's units) is unchanged. A direction
+  the transform stretches past the information's resolution near an end is judged by its error with the others held.
 - **`lumen.readout.sample(...).hits` is a `lumen.readout.Hits`**, the hit list `hits_nll` takes: `hits_nll(e,
   ev.hits)` works as it comes. It was a dict that `hits_nll` refused (an AttributeError). Read `ev.hits.sensor`,
   `.t`, `.q` (sorted by sensor, then time) where a script read `ev.hits["sensor"]`; the dict's `n_pe` and `t_first`
@@ -109,31 +122,25 @@ now, and what to do.
 - Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
   images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
   noise and that the model's `samples` shrink it.
-- **A factor in `lumen.tools.Space` stays inside the range its key implies.** A key in `factors=` entered in log
-  whatever its key's range, so a REFLECTIVITY factor could step past 1 and `fit` raised a ValueError mid-fit (the
-  SBND calibration toys at 1e6 photons: 5 of 8 jobs). A factor's range is now the one its key's declared range implies
-  at the space's values b (`lumen.tools.space.factor_range`: f > 0 with every f b inside [lo, hi]; an entry b > 0
-  bounds f to [lo / b, hi / b], b < 0 to [hi / b, lo / b], b = 0 not at all; `Space.range(key)` returns it), and the
-  factor follows the rule of any key: logit for two finite ends (a REFLECTIVITY or efficiency table), the log of the
-  distance from one end, the log for [0, inf) (ABSLENGTH, RAYLEIGH: unchanged). What a factor means is unchanged (the
-  table's values times f; `Space.values` and `FitResult.sigma` give f); its entry in the vector changes for a bounded
-  key: a script that wrote a factor's vector entry as `np.log(f)` now asks for another factor there. Build vectors
-  with `space.entry(key, f)` or `space.vector(params)`. A factor whose key's values already touch an end (a
-  REFLECTIVITY table with an entry of 1) has 1 at the end of its range and is refused, as a key at an end is.
-- **A one-sided range is varied in the log of the distance from its end.** [lo, inf) enters as log(v - lo) and
-  (-inf, hi] as log(hi - v) (a RINDEX, [1, inf), was varied as its value, so a fit could step it below 1 and raise);
-  [0, inf) stays in log and (-inf, inf) its value. Such a key's vector entries change meaning, and a value at its end
-  is refused.
 
-### Changed
+### Refused
 
-- **A fit's step outside a declared range is halved, not refused.** In `fit`'s halving loop a trial vector outside a
-  key's range (a value the transforms round onto an end the range excludes) fails as a rising decrement does;
-  `descend` halves such a step likewise. A start vector outside a range is still refused.
-- **A fit at an end of a range says so.** A key whose fitted value is at an end of its range, or whose 1 sigma interval
-  reaches one, is named in the new `FitResult.at_bound` and the `reason`; its `sigma` is NaN (no symmetric error:
-  profile it), the other keys' `sigma` hold it at its value, and `cov` (the vector's units) is unchanged. A direction
-  the transform stretches past the information's resolution near an end is judged by its error with the others held.
+- **A charge table past `charge_max_pe` is refused at load** (`SensorValuesError`): the windows of 2 or more
+  photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
+  (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
+  as far as the table does.
+
+### Docs
+
+- **Limit JAX to the GPU with `JAX_PLATFORMS=cuda,cpu`** (docs/howto/install.md): under `JAX_PLATFORMS=cuda` alone, a
+  traced run's overflow check (`lumen.run.guard`, a host callback) fails inside `jax.jit` or `jax.vmap`, because JAX
+  0.6.2 places a host callback's inputs on a CPU device.
+
+### Tools
+
+- **`tools/validation/reports.sh`** regenerates the families' validation reports from clean trees in one command
+  (docs/explanation/validation.md, "How to regenerate the reports"), and `tools/ci/local.sh` gates lumen-wc and
+  lumen-tpc too (run it from a family's clone).
 
 ## 0.2.3 - 2026-12-02
 
