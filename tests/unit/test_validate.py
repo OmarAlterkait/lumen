@@ -354,10 +354,10 @@ def test_a_family_that_raises_fails_its_row_and_keeps_the_others(monkeypatch):
 class _Runs:
     """A fake check: G = 2 groups of 2 sensors, N photons; AD (per photon) and values from functions of the seed."""
 
-    def __init__(self, ad_tiny=0.0, production=8, k=4, smooth=True, wrong_ad=False):
+    def __init__(self, ad_tiny=0.0, production=8, k=4, ladder="smooth", wrong_ad=False):
         self.o, self.p0 = dict(seeds=k, groups=2, photons=50, production=production), None
-        self.ad_tiny, self.smooth, self.seen = ad_tiny, smooth, {"tiny": set(), "ladder": 0, "value": set()}
-        self.wrong = wrong_ad  # the ladder's slope 10 % off AD: a realisation the FD cannot follow to its derivative
+        self.ad_tiny, self.kind, self.seen = ad_tiny, ladder, {"tiny": set(), "ladder": 0, "value": set()}
+        self.wrong = wrong_ad  # the ladder's slope 10 % off AD: AD misses a term
 
     def _pp(self, seed, shift, tiny=False):
         c = np.random.default_rng(seed).random((50, 2, 2)) + shift
@@ -381,7 +381,10 @@ class _Runs:
         self.seen["ladder"] += 1
         ad = gradients.groups(np.stack([np.random.default_rng(s).random((50, 2, 2)) for s in range(self.o["seeds"])]))
         hs = [gradients.H / 2**k for k in range(4)]
-        dev = (lambda h: 0.0) if self.smooth else (lambda h: 100.0 * np.sqrt(h) * np.array([1.0, 1.0, 2.0]))
+        c = np.random.default_rng(7).uniform(50.0, 150.0, (len(ad), 1, 1)) * np.array([1.0, 1.0, 2.0])
+        dev = {"smooth": lambda h: 0.0,  # FD = AD at every step
+               "rough": lambda h: 100.0 * np.sqrt(h) * np.array([1.0, 1.0, 2.0]),  # FD grows as h^-1/2: not asymptotic
+               "edge": lambda h: c * h**1.5}[self.kind]  # a support edge: FD to AD as h^1/2, per seed  # fmt: skip
         m = 1.1 if self.wrong else 1.0
         return {x: np.array([20.0, 20.0, 40.0]) + m * x * ad + np.sign(x) * dev(abs(x)) for x in hs + [-h for h in hs]}
 
@@ -389,8 +392,10 @@ class _Runs:
 def test_the_gradient_family_tests(monkeypatch):
     """The three tests from the recorded statistics: a clean family passes; the roulette moving the derivative fails the
     production test; a realisation not smooth at the ladder's steps is not tested for exactness (its order reported)
-    and is gated on the other two; the production test runs on ``production`` seeds and the ladder on K; the value
-    test's two sides run at the TINY roulette."""
+    and is gated on the other two; a family moving a support edge (FD tending to AD as h^1/2) is tested against its
+    FD extrapolated at that order, so an AD missing a term fails (lumen 0.2.3 passed it on the other two tests); the
+    production test runs on ``production`` seeds and the ladder on K; the value test's two sides run at the TINY
+    roulette."""
     monkeypatch.setattr(gradients, "at", lambda p, fam, t: t)
     clean = _Runs()
     r = gradients.family(clean, ("k", "mul", None, True))
@@ -400,9 +405,11 @@ def test_the_gradient_family_tests(monkeypatch):
     assert len(r["seeds"]["ad"]) == 8 and len(r["seeds"]["v_ref"]) == 4  # the per-seed statistics are kept
     off = gradients.family(_Runs(ad_tiny=0.05), ("k", "mul", None, True))
     assert off["passed"] is False and "production off" in off["note"]
-    edge = gradients.family(_Runs(wrong_ad=True), ("k", "mul", None, False))  # moves a support edge (structure)
-    assert edge["passed"] is True and "moves a support edge" in edge["note"] and edge["exact"]["ratio"] > 1.0
-    rough = gradients.family(_Runs(smooth=False), ("k", "mul", None, False))
+    edge = gradients.family(_Runs(ladder="edge"), ("k", "mul", None, False))  # moves a support edge (structure)
+    assert edge["passed"] is True and "moves a support edge" in edge["note"], edge["note"]
+    wrong = gradients.family(_Runs(ladder="edge", wrong_ad=True), ("k", "mul", None, False))
+    assert wrong["passed"] is False and "FD limit off" in wrong["note"], wrong["note"]
+    rough = gradients.family(_Runs(ladder="rough"), ("k", "mul", None, True))
     assert not rough["exact"]["applies"] and "exactness reported" in rough["note"] and rough["passed"] is True
     assert gradients.DEFAULTS["production"] == 64
 
@@ -639,7 +646,7 @@ def test_no_power_is_reported_never_agreement(monkeypatch):
     wrong = gradients.family(_Runs(wrong_ad=True), ("k", "mul", None, True))
     assert wrong["passed"] is False and "not exact" in wrong["note"] and "without power" in wrong["note"]
     assert gradients.family(_Runs(), ("k", "mul", None, True))["passed"] is True  # exact, and nothing failed
-    rough = gradients.family(_Runs(smooth=False), ("k", "mul", None, False))
+    rough = gradients.family(_Runs(ladder="edge"), ("k", "mul", None, False))
     assert rough["passed"] is None and "no test has power" in rough["note"]
 
 
