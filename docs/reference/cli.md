@@ -1,9 +1,9 @@
 # The command line
 
 Every command lumen, lumen-wc and lumen-tpc ship, with one example each. All are `python -m` modules of the installed
-packages or scripts in a clone; `--help` on any of them lists its options. The examples run from a directory holding
-clones of the three repositories side by side, with the detector files `sk.lumen`, `wcte.lumen` and `icarus.lumen`
-converted as the families' READMEs do. Commands marked *lumen-sim* run in lumen's `lumen-sim` image (Geant4, g4ref and
+packages or scripts in a clone; `--help` on any of them lists its options. The examples run with lumen-wc and lumen-tpc
+installed (their READMEs), from a directory holding clones of the three repositories side by side and the detector
+files `sk.lumen`, `wcte.lumen` and `icarus.lumen` converted as the READMEs do. Commands marked *lumen-sim* run in lumen's `lumen-sim` image (Geant4, g4ref and
 WCSim: [images](../howto/images.md)); those marked *GPU* are practical only on a GPU.
 
 ## For users
