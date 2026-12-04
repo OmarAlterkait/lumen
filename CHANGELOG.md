@@ -42,6 +42,51 @@ now, and what to do.
   `SLURM_MEM_PER_CPU` / `SLURM_MEM_PER_GPU` times the CPUs / GPUs on the node) less the process's resident memory;
   a visible cgroup limit is used as before, and without either nothing is capped. `apptainer exec --cleanenv` removes
   Slurm's variables: bind `-B /sys/fs/cgroup` there (docs/howto/install.md, "Host memory").
+- **`hits_nll`'s charge density is the lattice model at each hit's charge, without a grid top, a Gaussian switch or
+  a floor.** v0.2.3 read f(q | m) from one float32 FFT per hit on the value set's charge grid: below about 1e-8 of a
+  window's peak it was round-off (log f -17 to -24, or the 1e-30 floor, -69.1: WCTE at m = 0.5, q = 100 pe gave
+  -18.3 against -174.4), a charge above the grid's top was read at the top, and at 1 + m = charge_max_pe / 2 the
+  window became one Gaussian (log f stepped by up to 0.17 nats near the mean, tens in the tails). Now the window of
+  one photoelectron is the SPE's masses at q and the windows of 2 or more one transform per hit, exponentially
+  tilted to q and read at q mod L: measured against a float64 direct sum, within 3.2e-4 nats to q = 300 pe on WCTE
+  and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
+  likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
+  0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
+- **With no charge noise the window of one photoelectron is the SPE's own density at q** (the noise's convolution
+  is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
+  Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
+  width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
+  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. The
+  charge forms have a `log_pdf(values, q)`. Sets with noise (the water Cherenkov PMTs) keep the lattice.
+- **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
+  side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
+  about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
+  difference of CDFs.
+- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0) a charge outside the SPE
+  table (ANNIE), or with noise past the table and the noise's reach (sqrt(2 ln(1 / eps32)) widths of
+  `charge_noise_pe`), has log f = -inf (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
+
+### Changed
+
+- **SPE cross-talk: a `crosstalk` value on every charge form** (`charge/crosstalk`, differentiable; a value set
+  that omits it has it fixed at 0, its range [0, 0] unless it declares one; given, its range is [0, 1]): with that
+  probability a photoelectron counts as two (one extra SPE charge, never more), the SPE
+  then (1 - p) S + p (S * S). It holds in `hits_nll` (the lattice and the no-noise density at q; gauss_exp's S * S in
+  closed form, a table's its lattice masses convolved), in `lumen.readout.sample` and in the waveform's moments
+  ((1 + p) m1, (1 + p) m2 + 2 p m1^2). At 0 every result is the one without it, bit for bit (no extra random draws).
+  Where the cross-talk's range reaches above 0 a table's static support is S * S's (twice its ends), and the charge
+  lattice reaches below 0 as far as it does (-4 pe at least, as before); the shipped sets omit it and are unchanged.
+- **`hits_charge_error(expected, hits)`** (new, `lumen.readout`) returns each hit's charge log f and a bound on its
+  error in nats; inf flags a charge whose tilted window the lattice does not hold (raise `charge_max_pe`).
+- **`ExpectedHits.charge_grid` is gone** (the charge grid's points; `hits.charge_grid(model)` still gives them).
+  A script reading it fails: call `lumen.readout.hits.charge_grid(model)[2]`.
+
+### Refused
+
+- **A charge table past `charge_max_pe` is refused at load** (`SensorValuesError`): the windows of 2 or more
+  photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
+  (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
+  as far as the table does.
 
 ## 0.2.3 - 2026-12-02
 

@@ -824,6 +824,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `tallymap reports <d> deposit records dropped by a launch that appended <a>, within its <slots> slots: the counts disagree (a tallymap bug; report it)` | `RuntimeError` | `lumen.run` |
 | `the photon loop closes over <floats> float array(s) <floats>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | `lumen.run` |
 | `the photon loop expects the GPU (<why>) but JAX runs on <default_backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | `lumen.run` |
+| `a table's S * S is formed on the charge lattice: uniform edges, each cell centred on a multiple of the step; got edges <e> .. <e> pe` | `ValueError` | `lumen.sensors.components` |
 | `feature <getattr>: declare the deposit fields it reads as fn.reads, a tuple of <FIELDS> (() for none)` | `TypeError` | `lumen.sensors.features` |
 | `<ref>: no package <pkg> to read its value set from (install it, or give a path)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `a readout gate is (start, end) ns with end > start, got <gate>: a reversed or zero-width gate reads no light` | `GateError` | `lumen.sensors.value_sets` |
@@ -841,6 +842,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `value set <name>: qe needs exactly one of wavelength_nm (knots) or band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <d> needs a tts and a charge record` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <get> is not one of <READOUTS>` | `SensorValuesError` | `lumen.sensors.value_sets` |
+| `value set <name>: the charge table reaches <hi> pe (two of its charges where the cross-talk may be above 0), beyond charge_max_pe <charge_max> pe: raise charge_max_pe to at least <hi>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: the wavelength's bands are band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: unknown records <unknown> (a value set's records: <KEYS>)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <set_name>: <k> = <tolist> is outside its declared range [<lo>, <hi>]; the time grid resolves only the declared range (a time spread below its declared minimum is not resolved): declare a range holding it` | `SensorValuesError` | `lumen.sensors.value_sets` |
