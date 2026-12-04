@@ -1,6 +1,7 @@
 """A detector package's detector by name: ``lumen.convert("package:name")`` reads the package's DETECTORS, its GDML
 and inputs under the data directory; ``python -m lumen.compare --package`` reads its REFERENCES."""
 
+import json
 import sys
 import types
 
@@ -146,3 +147,14 @@ def test_a_package_ships_an_input_other_than_a_gdml_as_it_is(tmp_path):
     given = {"map": gdml_dir / "map.json"}
     with pytest.raises(inputs.InputError, match="not the expected"), prepare("recipe", gdml_dir / "d.gdml", given):
         pass
+
+
+def test_compare_says_how_to_fix_a_missing_package_or_detector_file(package, tmp_path, monkeypatch):
+    """An uninstalled --package and a check without --detector-file stop with one line that names the fix."""
+    with pytest.raises(SystemExit, match="--package no_such_package: .*install the package"):
+        cli.main(["charge", "toy", "--package", "no_such_package"])
+    manifest = {"schema": "lumen-references/1", "checks": {"charge": [{"name": "toy", "detector": "toy"}]}}
+    package.REFERENCES.write_text(json.dumps(manifest))
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SystemExit, match=r"give --detector-file.*lumen\.convert\(\"toy_package:toy\""):
+        cli.main(["charge", "toy", "--package", "toy_package"])

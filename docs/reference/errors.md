@@ -484,6 +484,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `charge entry <spec>: response 'qe' needs a sensor model with a detection on group <name>` | `ValueError` | `lumen.compare.charge` |
 | `charge entry <spec>: response <kind> is not one of <RESPONSES>` | `ValueError` | `lumen.compare.charge` |
 | `sensor match: <sum> reference sensors farther than <tol_mm> mm from any lumen sensor (largest <max> mm)` | `ValueError` | `lumen.compare.charge` |
+| `--package <p>: <e>: install the package (its README), or put its src on PYTHONPATH` | `SystemExit` | `lumen.compare.cli` |
+| `<check> <name>: give --detector-file, detector <det> converted once: python -c 'import lumen; lumen.convert("<pkg>:<det>", out="<det>.lumen")'` | `SystemExit` | `lumen.compare.cli` |
 | `compare_events: no events` | `ValueError` | `lumen.compare.event` |
 | `event: no light of <lights> lumen can emit (outside: <outside>)` | `ValueError` | `lumen.compare.event` |
 | `(a message built at run time)` | `SystemExit` | `lumen.compare.gate_side` |
