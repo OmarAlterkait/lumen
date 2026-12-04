@@ -33,7 +33,8 @@ apptainer pull lumen-sim.sif docker://ghcr.io/omaralterkait/lumen-sim@sha256:<di
 
 Apptainer mounts only your home, the current directory and `/tmp` into the container: bind every other directory a
 run reads or writes, `-B $LUMEN_CACHE` at least (converted detectors, kernels, references; it must exist: `mkdir -p
-$LUMEN_CACHE`), or the run stops with "Read-only file system". From lumen's clone, and from a directory holding the clones of lumen and lumen-wc:
+$LUMEN_CACHE`), or the run stops with "Read-only file system". The environment passes in: a `TMPDIR` or
+`JAX_COMPILATION_CACHE_DIR` outside those needs its `-B` too (else "ptxas ... Could not open output file"). From lumen's clone, and from a directory holding the clones of lumen and lumen-wc:
 
 ```bash
 apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
