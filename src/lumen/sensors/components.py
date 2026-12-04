@@ -560,7 +560,7 @@ class GaussExpCharge(_SPE):
 
     def _log_pdf2(self, p, q):
         w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
-        g2 = -0.25 * ((q - 2.0 * mu) / s) ** 2 - jnp.log(s) - 0.5 * math.log(2.0 * TWO_PI)
+        g2 = -0.5 * ((q - 2.0 * mu) / (math.sqrt(2.0) * s)) ** 2 - jnp.log(s) - 0.5 * math.log(2.0 * TWO_PI)
         pos = q > 0.0
         gam = jnp.where(pos, jnp.log(jnp.where(pos, q, 1.0)) - 2.0 * jnp.log(tau) - q / tau, -jnp.inf)
         emg = _log_emg(q, mu, s, tau)[0]
@@ -587,7 +587,7 @@ def _self_convolution(edges: tuple, table: tuple):
     e = np.asarray(edges, np.float64)
     dq = float(e[1] - e[0])
     k = (e[:-1] + e[1:]) / (2.0 * dq)
-    if not (np.allclose(np.diff(e), dq, rtol=1e-6, atol=0.0) and np.allclose(k, np.rint(k), rtol=0.0, atol=1e-4)):
+    if not (np.allclose(np.diff(e), dq) and np.allclose(k * dq, np.rint(k) * dq)):
         raise ValueError("a table's S * S is formed on the charge lattice: uniform edges, each cell centred on a "
                          f"multiple of the step; got edges {e[0]:g} .. {e[-1]:g} pe")  # fmt: skip
     k0 = int(math.floor(table[0] / dq + 0.5))
