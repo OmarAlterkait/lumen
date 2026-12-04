@@ -59,7 +59,7 @@ class Source:
 
     def check(self, params=None) -> None:
         """Check the source before a simulation (a source function's output at first use); its values are checked
-        with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``)."""  # noqa: D205, D209
+        with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``)."""
 
     def spectra(self) -> tuple:
         """Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/")."""
@@ -86,7 +86,7 @@ class Source:
         """Refuse a ``source/<field>`` key of ``params`` that holds another value than the source's field where the
         key would replace it silently: a field traced on the source (its derivative lost), or a key ``parameters()``
         added (the copy of a field, so another source's). A key set (``Params.set``, a dict) is the value given; the
-        key holding the field itself is one value. ``simulate`` and ``emit`` call it."""  # noqa: D205, D209
+        key holding the field itself is one value. ``simulate`` and ``emit`` call it."""
         p = {} if params is None else params
 
         def copied(k):  # a key parameters() added (its layer), not one set since
@@ -154,7 +154,7 @@ class Source:
 
     def _prepared(self, params, reference=None):
         """Return (the static structure, the guarded values with their ``ROWS`` padded, the reference's values or
-        None): what ``_EMIT`` takes."""  # noqa: D205, D209
+        None): what ``_EMIT`` takes."""
         v = self.values(params)
         name = type(self).__name__
         held = {k: refusing(_refusal(f"{name}.{k}", d)) for k, d in self.FIELDS.items() if not self._differentiable(k)}
@@ -196,7 +196,7 @@ class Source:
 
 def _same(a, b) -> bool:
     """Return whether a key's value is a field's: the same object, or equal concrete values in float32, as the source
-    reads them (``values``; a table's knots too)."""  # noqa: D205, D209
+    reads them (``values``; a table's knots too)."""
     if a is b:
         return True
     if traced((a, b)) or (a is None) != (b is None):
@@ -207,7 +207,7 @@ def _same(a, b) -> bool:
     )
 
 
-def _draw(s, v, ref, key, first_id, n, samples):  # noqa: PLR0913
+def _draw(s, v, ref, key, first_id, n, samples):  # noqa: PLR0913 -- Source.draw's arguments and the source
     ref = sg(v if ref is None else ref)  # every choice is drawn at the reference: the run's own values by default
     e = s.draw(v, ref, key, n, first_id, samples)
     if ROW_COUNT in v:  # one photon per row: the rows past the last (the padding) weigh nothing
@@ -239,7 +239,7 @@ def bucket(n: int) -> int:
 
 def _row_count(name, v, ranks) -> int | None:
     """Return the rows of the fields ``ranks`` ({field: rank of one row}) that have them, None when none has; refuse
-    fields of unequal row counts, or with more than one row axis."""  # noqa: D205, D209
+    fields of unequal row counts, or with more than one row axis."""
     n = {}
     for f, r in ranks.items():
         a = v.get(f)
@@ -256,7 +256,7 @@ def _row_count(name, v, ranks) -> int | None:
 
 def _pad_rows(v, ranks, lightless):
     """Return ``v`` with the row fields (``ranks``: {field: rank of one row}) padded to ``bucket`` rows: the last row
-    repeated, ``lightless`` fields zero. The row fields have one row count (``_row_count``)."""  # noqa: D205, D209
+    repeated, ``lightless`` fields zero. The row fields have one row count (``_row_count``)."""
     have = [f for f, r in ranks.items() if f in v and jnp.ndim(v[f]) > r]
     if not have:
         return v
@@ -298,8 +298,9 @@ def _refusal(name, declared=None) -> str:
 def lit(i, e):
     """Return the draw ``i`` (an index into the shares ``e``) moved to the first share above zero at or after it.
 
-    A draw by searching a cumulative sum can land on a share of zero: the device's cumsum (a parallel scan) is not
-    flat across zero entries (it can step by one float32 ulp there), and a normalised one can end below 1. Moving the
+    A draw by searching a cumulative sum can land on a share of zero: a long cumsum (hundreds of entries or more) is
+    summed as a tree on every backend and can step by one float32 ulp across zero entries, and a normalised one can
+    end below 1. Moving the
     draw to the next share with light moves at most that rounding's weight; a share of zero is never drawn.
     """
     ns = e.shape[0]
@@ -338,7 +339,7 @@ def wavelength(live, ref, rand):
     """Return (lam (nm), weight p(lam; live) / q(lam)) of a spectrum (``lumen.media.spectra``): drawn by Geant4's
     sampler of the reference table under the one defensive mixture (``spectra.covered``: its knot intervals without
     mass covered), weighted to the live one (``lumen._core.safe.ratio``: exactly 1 at the reference where nothing is
-    covered, its derivative the score; the live density is 0 outside its table)."""  # noqa: D205, D209
+    covered, its derivative the score; the live density is 0 outside its table)."""
     e_r, v_r = sg(ref.energy), sg(ref.value)
     lam = sg(spectra.sample(spectra.covered(e_r, v_r, DEFENSIVE_SHARE), rand))
     energy = HC / lam

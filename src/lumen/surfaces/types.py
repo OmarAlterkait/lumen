@@ -120,12 +120,12 @@ class SurfaceType:
     @property
     def detects(self) -> bool:
         """Return whether the type can detect: it reads a detection efficiency ``eff`` (a parameter, or a constant other
-        than 0; ``no_detection`` fixes it at 0)."""  # noqa: D205, D209
+        than 0; ``no_detection`` fixes it at 0)."""
         return "eff" in self.params or bool(dict(self.consts).get("eff", 0.0))
 
     def role(self, name):
         """Return the defensive role of the parameter ``name`` of this type (``Interaction.defensive``: "zero" it can
-        zero an outcome's probability, "support" it moves a lobe's support edge), or None."""  # noqa: D205, D209
+        zero an outcome's probability, "support" it moves a lobe's support edge), or None."""
         return self.model.defensive.get(self.column(name)) if name in self.params else None
 
     def range(self, name):
@@ -181,7 +181,7 @@ class TypeEval(NamedTuple):
 
 class Flags(NamedTuple):
     """A row's structure the kernel reads: ``model`` the index of its Interaction among the kernel's ``models``; the
-    rest as ``SurfaceType``."""  # noqa: D205, D209
+    rest as ``SurfaceType``."""
 
     model: object
     normal: object
@@ -242,7 +242,7 @@ MIRROR_AMPS8 = tuple(x for z in MIRROR_AMPS for x in (z.real, z.imag))  # the sa
 
 def _none(get, ctx, f):
     """No Fresnel interface: R splits by the reflection constants (spike, lobe, backscatter, Lambertian: Geant4's
-    cuts; at sigma_alpha 0 the lobe is the spike's mirror)."""  # noqa: D205, D209
+    cuts; at sigma_alpha 0 the lobe is the spike's mirror)."""
     ss, sl, bs, lm = chained_cuts(get("p_spike"), get("p_lobe"), get("p_back"))
     zero = F32(0.0)
     split = (jnp.where(f.normal, ss + sl, ss), jnp.where(f.normal, zero, sl), bs, lm, zero)
@@ -252,7 +252,7 @@ def _none(get, ctx, f):
 def _real(get, ctx, f):
     """Return the two media's interface (G4OpBoundaryProcess::DielectricDielectric): R splits into specular F and
     refraction 1 - F, F the Fresnel reflectance of the amplitudes (``fresnel.amplitudes``: total reflection included),
-    at the photon's own state when polarised."""  # noqa: D205, D209
+    at the photon's own state when polarised."""
     c = cos_incidence(ctx)
     amps = fresnel.amplitudes(c, ctx["n1"], ctx["n2"])
     fs, fp = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
@@ -268,13 +268,10 @@ def _complex(get, ctx, f):
     """Return a complex index (nr, nk) seen from a dielectric (Geant4's dielectric_metal with REALRINDEX and
     IMAGINARYRINDEX: a photocathode): its reflectance is the cut R, the reflection specular; the absorbed rest detected
     with eff. The angular dependence of detection is the Fresnel transmission; a separate angular efficiency would
-    count it twice."""  # noqa: D205, D209
+    count it twice."""
     amps = fresnel.amplitudes(cos_incidence(ctx), ctx["n1"], get("nr") + 1j * get("nk"))
-    if is_polarised(ctx):
-        fs_, fp_ = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"])
-        R = jnp.clip(fresnel.reflectance(fs_, fp_, amps[0], amps[1]), 0.0, 1.0)
-    else:
-        R = fresnel.unpolarised_absorbing_reflectance(cos_incidence(ctx), ctx["n1"], get("nr"), get("nk"))
+    fs, fp = polar.fractions(ctx["er"], ctx["ei"], ctx["wi"], ctx["n"]) if is_polarised(ctx) else (0.5, 0.5)
+    R = jnp.clip(fresnel.reflectance(fs, fp, amps[0], amps[1]), 0.0, 1.0)
     zero = F32(0.0)
     return R, (F32(1.0), zero, zero, zero, zero), _amps8(amps)
 
@@ -348,7 +345,7 @@ MODELS = (G4_REFLECT, G4_DIELECTRIC, G4_COMPLEX)  # the kernel's branch order
 # ------------------------------------------------------------------------------------------------------- the kernel
 def _shares(get, f, ctx, models):
     """Return (the continuing shares (6,), the detected share, the amplitudes (8,)) of a row: one
-    ``lax.switch`` over the ``models`` present (static; one model compiles no switch)."""  # noqa: D205, D209
+    ``lax.switch`` over the ``models`` present (static; one model compiles no switch)."""
     if len(models) == 1:
         return models[0].shares(get, f, ctx)
     return jax.lax.switch(f.model, [lambda _, m=m: m.shares(get, f, ctx) for m in models], None)
@@ -402,7 +399,7 @@ def _normal_incidence(ctx):
 
 def normal_absorptance(stype, p, ctx):
     """Return A_n: the share of ``stype`` (params ``p``) absorbed and detected at normal incidence with eff 1, at the
-    context's wavelength and indices (``_normal_incidence``)."""  # noqa: D205, D209
+    context's wavelength and indices (``_normal_incidence``)."""
     return stype.evaluate({**p, "eff": jnp.float32(1.0)}, _normal_incidence(ctx)).detect
 
 
@@ -417,7 +414,7 @@ def _base(name, params, outcomes, consts=(), model=G4_REFLECT, **kw):
 
 def _split_support(outs):
     """Return the support rule of a type whose reflection is split by f_spec into specular and diffuse: a fixed split
-    leaves out the share it makes 0 (f_spec 0: no SPECULAR; f_spec 1: no DIFFUSE)."""  # noqa: D205, D209
+    leaves out the share it makes 0 (f_spec 0: no SPECULAR; f_spec 1: no DIFFUSE)."""
 
     def support(c):
         fs = c.get("f_spec")
@@ -429,14 +426,14 @@ def _split_support(outs):
 
 def _painted_support(c):
     """Return the outcomes of ``PAINTED_T`` its fixed constants leave possible: the split's rule, and no straight share
-    with T fixed at 0."""  # noqa: D205, D209
+    with T fixed at 0."""
     kept = _split_support((STRAIGHT, SPECULAR, DIFFUSE))(c)
     return tuple(o for o in kept if not (o == STRAIGHT and c.get("T") == 0.0))
 
 
 def _lobes_support(c):
     """Return the outcomes of ``UNIFIED_METAL_NORMAL`` its fixed constants leave possible: no spike without p_spike
-    and p_lobe, no backscatter without p_back, no Lambertian share when the three fixed constants take it all."""  # noqa: D205, D209
+    and p_lobe, no backscatter without p_back, no Lambertian share when the three fixed constants take it all."""
     outs = {SPECULAR, BACKSCATTER, DIFFUSE}
     if c.get("p_spike") == 0.0 and c.get("p_lobe") == 0.0:
         outs.discard(SPECULAR)
@@ -520,7 +517,7 @@ def transmitting(stype):
 
 def _fixed_support(stype, consts):
     """Return the outcomes of ``stype`` with ``consts`` fixed that remain possible: the type's own ``support`` rule
-    (structure: which shares a fixed constant makes 0), else every declared outcome."""  # noqa: D205, D209
+    (structure: which shares a fixed constant makes 0), else every declared outcome."""
     kept = set(stype.support(consts)) if stype.support is not None else set(stype.outcomes)
     return tuple(o for o in stype.outcomes if o in kept)
 

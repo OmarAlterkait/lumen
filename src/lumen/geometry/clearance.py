@@ -54,7 +54,7 @@ def grid(nav, volumes, h):
 def mesh_boxes(nav):
     """Return (lo, hi) (n_mesh, 3) float64: each mesh's world box over the float32 world triangles the device tests
     (``host`` V0, V1, V2, by chunk), padded as the navigator pads its boxes. A mesh's surface lies in it.
-    """  # noqa: D205
+    """
     A = nav.arrays
     nm = int(A.n_mesh)
     lo, hi = np.full((nm, 3), np.inf), np.full((nm, 3), -np.inf)
@@ -95,7 +95,7 @@ def _leaf_tables(T):  # noqa: N803 -- T the CSG tables
 def _leaf_eval(L, g, xl):  # noqa: N803 -- L the leaf tables
     """Return (K, N) lower bounds of the distance from points xl (K, N, 3; each row in its volume's frame) to the
     surfaces of leaves g (K,) (the rule of the module docstring, vectorised; ``L`` the leaf tables on the device).
-    """  # noqa: D205
+    """
     import jax.numpy as jnp
 
     y0 = xl - L["O"][g][:, None, :]
@@ -129,7 +129,7 @@ def _planes(L, l0, nl):  # noqa: N803 -- L the leaf tables
     plane table (each row a plane of a leaf, its leaf's origin; the leaf tables' own values), the planes of a kind's
     leaves l0[k] .. l0[k] + nl[k] - 1 consecutive. Flat where that is under half the slots of the leaves padded to
     the most planes (speed only: either way the same terms).
-    """  # noqa: D205
+    """
     npl = L["PM"].sum(1)
     pk = np.array([max(1, int(npl[a : a + b].max(initial=1))) for a, b in zip(l0, nl, strict=True)], np.int64)
     g, j = np.nonzero(L["PM"])  # by leaf, then plane: a leaf's planes, then the next leaf's
@@ -147,7 +147,7 @@ def _kernels():
     evaluates a chunk of E flat evaluations e0 + arange(E) of the concatenated per-item node ranges (item k:
     ``start[k]`` its first evaluation, ``i0[k]`` its first node index, ``dim[k]`` its range) and min-reduces them into
     the flat grid; pass A (``boxes``) a chunk of pieces, each within one block of the grid by blocks.
-    """  # noqa: D205, D401
+    """  # noqa: D401
     import jax
     import jax.numpy as jnp
 
@@ -208,7 +208,7 @@ def _kernels():
 def _ranges(blo, bhi, lo, h, n, pad):
     """Return (first node index, range dims) per box of the nodes within ``pad`` of it, plus one node each side
     (a superset: whatever rounding gives the node coordinates).
-    """  # noqa: D205
+    """
     a = np.floor((blo - pad - lo) / h).astype(np.int64) - 1
     b = np.ceil((bhi + pad - lo) / h).astype(np.int64) + 1
     a, b = np.clip(a, 0, n - 1), np.clip(b, 0, n - 1)
@@ -260,7 +260,7 @@ def _near(U, it, i0, dim, blo, bhi, lo, h, n):  # noqa: N803, PLR0913 -- U the b
 def _pieces(i0, dim, B, nb):  # noqa: N803 -- B the block size
     """Return the ranges (first node i0, dims dim >= 1) cut at the ``B``-node blocks: per piece (its range, its flat
     block index in the (nb) blocks, the block's first node, the piece's first node in the block, its dims).
-    """  # noqa: D205
+    """
     a = i0 // B
     nk = (i0 + dim - 1) // B - a + 1
     tot = np.prod(nk, -1)
@@ -300,7 +300,7 @@ def _pass_a(boxes, U, vol, i0, dim, cap, dev):  # noqa: N803, PLR0913 -- U the b
 
 def _items(dim, seen):
     """Return the boxes with nodes in their ranges (dims dim), but the volumes the navigator cannot be in (``seen``
-    false: such a volume bounds nothing a photon meets); the meshes' boxes follow the volumes'."""  # noqa: D205, D209
+    false: such a volume bounds nothing a photon meets); the meshes' boxes follow the volumes'."""
     cnt = np.prod(dim, -1)
     cnt[: len(seen)] = np.where(seen, cnt[: len(seen)], 0)
     return np.flatnonzero(cnt > 0)

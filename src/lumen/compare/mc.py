@@ -92,13 +92,20 @@ def record(det, photons, keys, *, seed0: int = 0, k: int = SEEDS, n: int = PHOTO
                 seed0=seed0, roulette=float(ctl.roulette), names=np.array(det.parts.optics.sensor_pvs))  # fmt: skip
 
 
+def _pairs(ref: dict, new: dict) -> list | None:
+    """Return [(tag, ref's array, new's array)] of two records' arrivals and derivatives (None: other sensors, keys)."""
+    if list(ref["names"]) != list(new["names"]) or list(ref["keys"]) != list(new["keys"]):
+        return None
+    pairs = [("arrivals", ref["primal"], new["primal"])]
+    return pairs + [(f"d/d({key})", ref["tangent"][i], new["tangent"][i]) for i, key in enumerate(ref["keys"])]
+
+
 def compare(ref: dict, new: dict) -> tuple[bool, list]:
     """Return (whether every array is bitwise identical, one line per array) of two records on the same seeds."""
-    if list(ref["names"]) != list(new["names"]) or list(ref["keys"]) != list(new["keys"]):
+    pairs = _pairs(ref, new)
+    if pairs is None:
         return False, ["the sensors or the keys differ"]
     lines, same = [], True
-    pairs = [("arrivals", ref["primal"], new["primal"])]
-    pairs += [(f"d/d({key})", ref["tangent"][i], new["tangent"][i]) for i, key in enumerate(ref["keys"])]
     for tag, x, y in pairs:
         eq = x.shape == y.shape and bool(np.array_equal(x, y))
         same &= eq
@@ -113,7 +120,7 @@ def compare(ref: dict, new: dict) -> tuple[bool, list]:
 
 def environment_changes(ref: dict, new: dict) -> list:
     """Return one line per environment entry (``records.environment``'s versions and device) that differs between two
-    records (a record without one: none)."""  # noqa: D205, D209
+    records (a record without one: none)."""
     if "environment" not in ref or "environment" not in new:
         return []
     flat = lambda e: {**e.get("commits", {}), "gpu": e.get("gpu")} if "commits" in e else e  # noqa: E731
@@ -178,23 +185,6 @@ def base_env(repo, commit: str, envs, log=print):
     subprocess.run([sys.executable, "-m", "venv", str(d / "venv")], check=True, env=_isolated())
     spec = f"{src}[cuda]" if _gpu_extra() else str(src)
     pip = [str(py), "-m", "pip", "install", "-q", "--no-input", "--no-cache-dir", spec]
-    r = subprocess.run(pip, env=_isolated(cache=d / "cache"), capture_output=True, text=True, check=False)
-    if r.returncode:
-        raise RuntimeError(f"gate: installing {commit[:12]} failed:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
-    (d / "READY").write_text(f"{commit}\n")
-    log(f"gate: installed in {time.time() - t0:.0f} s")
-    return py, d
-    if d.exists():
-        shutil.rmtree(d)
-    (d / "src").mkdir(parents=True)
-    t0 = time.time()
-    log(f"gate: installing lumen {commit[:12]} with its pinned dependencies into {d}")
-    archive = subprocess.run(["git", "-C", str(repo), "archive", commit], capture_output=True, check=True).stdout
-    subprocess.run(["tar", "-x", "-C", str(d / "src")], input=archive, check=True)
-    subprocess.run([sys.executable, "-m", "venv", str(d / "venv")], check=True, env=_isolated())
-    spec = f"{d / 'src'}[cuda]" if _gpu_extra() else str(d / "src")
-    pip = [str(py), "-m", "pip", "install", "-q", "--no-input", "--no-cache-dir", spec]
-    # its version: the archive's .git_archival.txt (git describe at the commit), as installed from git
     r = subprocess.run(pip, env=_isolated(cache=d / "cache"), capture_output=True, text=True, check=False)
     if r.returncode:
         raise RuntimeError(f"gate: installing {commit[:12]} failed:\n{r.stdout[-3000:]}{r.stderr[-3000:]}")
@@ -299,11 +289,10 @@ def _groups(x, ng=GROUPS):
 
 def agree(ref: dict, new: dict) -> tuple[bool, list]:
     """Return (whether every array agrees, one line per array) of two records (``mean_test``; see the docstring)."""
-    if list(ref["names"]) != list(new["names"]) or list(ref["keys"]) != list(new["keys"]):
+    pairs = _pairs(ref, new)
+    if pairs is None:
         return False, ["the sensors or the keys differ"]
     paired = int(ref["seed0"]) == int(new["seed0"]) and ref["primal"].shape == new["primal"].shape
-    pairs = [("arrivals", ref["primal"], new["primal"])]
-    pairs += [(f"d/d({key})", ref["tangent"][i], new["tangent"][i]) for i, key in enumerate(ref["keys"])]
     results, lines = [], []
     for tag, x, y in pairs:
         gx, gy = _groups(np.asarray(x, np.float64)), _groups(np.asarray(y, np.float64))

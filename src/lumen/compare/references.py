@@ -72,7 +72,7 @@ REFERENCE_ENGINE = "g4ref"  # the producer of the references lumen follows: Gean
 
 def _entry(pid: str, extra=()) -> dict:
     """Return a product's manifest entry, or a recipe's as a product's (its producer: the tool, and the recipe of the
-    same sources on the original GDML when it runs the export; ``lumen.compare.recipes``)."""  # noqa: D205, D209
+    same sources on the original GDML when it runs the export; ``lumen.compare.recipes``)."""
     from lumen.compare import recipes
 
     table = recipes.recipes(extra)
@@ -94,7 +94,7 @@ def followed(pid: str, extra=()) -> bool:
 def export(pid: str, extra=()) -> dict | None:
     """Return the export record of product ``pid`` when it is the reference engine on the overlap-free export of the
     detector's geometry (its producer's ``export``: ``lumen.compare.ownership``'s record, the export's sha256), else
-    None."""  # noqa: D205, D209
+    None."""
     rec = (_entry(pid, extra).get("producer") or {}).get("export") if followed(pid, extra) else None
     return rec if isinstance(rec, dict) else None
 
@@ -102,7 +102,7 @@ def export(pid: str, extra=()) -> dict | None:
 def original(pid: str, extra=()) -> str | None:
     """Return the product on the original GDML that export product ``pid`` pairs with (its export record's
     ``original``: the engine's run of the same sources on the GDML the detector file was converted from), or None: not
-    an export, or an export written as the detector file is (nothing rewritten, no original run needed)."""  # noqa: D205, D209
+    an export, or an export written as the detector file is (nothing rewritten, no original run needed)."""
     rec = export(pid, extra)
     return rec.get("original") if rec else None
 
@@ -135,14 +135,14 @@ def names(check: str, extra=()) -> list:
 
 def store(spec_: dict | None = None) -> Path:
     """Return the store a spec's products live in: its manifest's, else ``LUMEN_DATA`` (``data`` under lumen's cache
-    root when unset)."""  # noqa: D205, D209
+    root when unset)."""
     return Path((spec_ or {}).get("_store") or _env.data_dir())
 
 
 def build_commands(recipes, package: str, chunks: str) -> str:
     """Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in
     lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without
-    ``--chunks`` completes them): the image, both repositories at their releases, the build."""  # noqa: D205, D209
+    ``--chunks`` completes them): the image, both repositories at their releases, the build."""
     import importlib
 
     import lumen
@@ -160,7 +160,7 @@ def build_commands(recipes, package: str, chunks: str) -> str:
 
 def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
     """Return the directory of product ``pid``, fetched from its release asset when the store lacks it (``fetch``),
-    after checking every file's sha256 against the manifest."""  # noqa: D205, D209
+    after checking every file's sha256 against the manifest."""
     from lumen.compare import recipes
 
     if pid in recipes.recipes(extra):  # a reference its user builds (python -m lumen.compare reference build)
@@ -194,7 +194,7 @@ def fetch(entry: dict, d: Path) -> Path:
     """Fetch a product's release asset (its entry's ``url``, or its file name under the ``LUMEN_ASSETS`` mirror) into
     directory ``d``: the archive checked against the entry's ``sha256``, only the files the entry lists taken from it,
     and ``d`` placed whole (a reader never sees part of it; of processes fetching it at once, the first to finish places
-    it)."""  # noqa: D205, D209
+    it)."""
     url, mirror = entry["url"], _env.assets_url()
     if mirror:
         url = f"{mirror.rstrip('/')}/{url.rsplit('/', 1)[-1]}"
@@ -239,7 +239,7 @@ def provenance(pid: str, extra=()) -> dict:
 
 def inside_store(path, extra=()) -> bool:
     """Return whether ``path`` lies inside a reference store (where a check never writes): ``store()``, or the store
-    of lumen's manifest or of an ``extra`` one."""  # noqa: D205, D209
+    of lumen's manifest or of an ``extra`` one."""
     roots = {Path(m["store"]) for m in manifests(extra) if m.get("store")} | {store()}
     p = Path(path).resolve()
     return any(p == r.resolve() or r.resolve() in p.parents for r in roots)

@@ -66,7 +66,7 @@ def read_columns(key_rows) -> dict:
 
 def detector_values(df: fmt.DetectorFile, key_rows: dict) -> tuple[dict, dict]:
     """Return (values, spec) of the detector file's own parameters that the built optics (its ``key_rows``) or a light
-    source reads (see the module docstring)."""  # noqa: D205, D209
+    source reads (see the module docstring)."""
     read = read_columns(key_rows)
     values, spec = {}, {}
     for kind, items in (("materials", df.materials), ("surfaces", df.surfaces)):

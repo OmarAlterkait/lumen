@@ -123,19 +123,17 @@ class Property:
     note: str = ""
 
 
-COMPONENT_KINDS = ("element", "material", "isotope")
-
-
 @dataclass(frozen=True)
 class Component:
     """One part of a composition: an element, material or isotope by name (``kind``: which table ``ref`` names), as a
-    mass fraction or a number of atoms. The GDML importer resolves the kind as Geant4 does (``lumen.gdml.importer``)."""  # noqa: D205, D209
+    mass fraction or a number of atoms. The GDML importer resolves the kind as Geant4 does (``lumen.gdml.importer``)."""
 
     ref: str
     _: KW_ONLY
     fraction: float | None = None
     atoms: int | None = None
-    kind: str = ""  # "": not yet resolved (a YAML or builder record: ``lumen.format.elements.with_elements``)
+    kind: str = ""  # "element", "material", "isotope"; "": not yet resolved (a YAML or builder record:
+    # ``lumen.format.elements.with_elements``)
 
 
 @dataclass(frozen=True)
@@ -354,7 +352,7 @@ def placement_path(df: DetectorFile, chain: tuple[int, ...]) -> str:
 
 def detector_lv(df: DetectorFile) -> str:
     """Return the logical volume of the detector volume (``detector_volume``: a logical volume, or the physvol name or
-    path that selects one of its placements)."""  # noqa: D205, D209
+    path that selects one of its placements)."""
     if df.detector_volume in df.volumes:
         return df.detector_volume
     chains = placements_of(df, df.detector_volume)

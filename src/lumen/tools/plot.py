@@ -166,7 +166,7 @@ def event(det, charge, time, *, title: str = "", charge_label: str = "expected p
           layout=None, select=None):  # fmt: skip
     """Draw an event's charge (log colour) and mean arrival time (ns) per sensor on the detector's layout: side by
     side, or one above the other for a wide layout. A sensor expecting under one hit (photoelectron) shows no time.
-    ``select``: some sensors only, in detail (``lumen.tools.layout.of``'s). Returns the figure."""  # noqa: D205, D209
+    ``select``: some sensors only, in detail (``lumen.tools.layout.of``'s). Returns the figure."""
     plt = _plt()
     lay = _layout(det, layout, select)
     x0, x1, y0, y1 = _frame(lay)
@@ -225,7 +225,7 @@ def compare_events(res: dict, *, title: str = "", names=("lumen", "Geant4")):
     """Draw ``lumen.compare.event.compare_events``' statistics: per event the totals and their pulls; per sensor and
     event the pulls against what an exact match gives (Poisson toys about lumen: skewed where counts are few), and
     Geant4 against lumen summed by expected hits; the arrival times of every event and their ratio. Returns the
-    figure."""  # noqa: D205, D209
+    figure."""
     plt = _plt()
     fig, ax = plt.subplots(2, 3, figsize=(15, 8.2), constrained_layout=True)
     (a, b, c), (d, e, f) = ax
@@ -293,7 +293,7 @@ def _vals(space, x, keys):
 def scan(s, *, space=None, truth=None, paths=None, ax=None):
     """Draw a ``lumen.tools.scan``: 1D the loss over its derivative (forward mode and finite differences); 2D the loss
     less its minimum with streamlines of -gradient, the fits' paths ({label: FitResult}, needs ``space``) and the
-    truth (a vector of ``space``) as a star; return the figure."""  # noqa: D205, D209
+    truth (a vector of ``space``) as a star; return the figure."""
     plt = _plt()
     keys = list(s.axes)
     tv = None if truth is None else _vals(space, truth, keys)
@@ -332,7 +332,7 @@ def scan(s, *, space=None, truth=None, paths=None, ax=None):
 
 def profile(pr, *, fit=None, space=None):
     """Draw a ``lumen.tools.profile`` (the likelihood less its minimum, the 1/2 line of 1 sigma) and a fit's value and
-    standard error (a FitResult of ``space``); return the figure."""  # noqa: D205, D209
+    standard error (a FitResult of ``space``); return the figure."""
     plt = _plt()
     fig, a = plt.subplots(figsize=(6, 3.5), constrained_layout=True)
     a.plot(pr.values, pr.nll - pr.nll.min(), "o-", ms=4, label="profile likelihood")
@@ -364,7 +364,7 @@ def convergence(space, fits: dict, truth=None):
 
 def errors(space, fits: dict, truth, crb_cov):
     """Draw each fit's error (fit - truth, with its standard error) against the Cramer-Rao bound (a band of ±1 sigma
-    from ``crb_cov``, the inverse Fisher information at the truth), one panel per key; return the figure."""  # noqa: D205, D209
+    from ``crb_cov``, the inverse Fisher information at the truth), one panel per key; return the figure."""
     plt = _plt()
     keys = [k for k, n in zip(space.keys, space.sizes, strict=True) if n == 1]
     bound = space.sigma(crb_cov, truth)
@@ -383,8 +383,7 @@ def errors(space, fits: dict, truth, crb_cov):
 def pulls(cov, space):
     """Draw a ``lumen.tools.coverage``'s pulls per key with the normal density, and each key's 1 sigma coverage."""
     plt = _plt()
-    starts = np.cumsum([0, *space.sizes[:-1]])  # each key's first column of the pulls (a vector key spans several)
-    keys = [(k, int(c)) for k, n, c in zip(space.keys, space.sizes, starts, strict=True) if n == 1]
+    keys = [(k, space.slice(k).start) for k, n in zip(space.keys, space.sizes, strict=True) if n == 1]
     fig, axs = plt.subplots(1, len(keys), figsize=(3.6 * len(keys), 3.0), constrained_layout=True, squeeze=False)
     g = np.linspace(-4, 4, 161)
     t = len(cov.pulls)

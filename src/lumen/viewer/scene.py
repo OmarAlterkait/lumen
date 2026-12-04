@@ -171,7 +171,7 @@ def read(path, recipe, inputs, errors, notes):
 
 def guess(df):
     """Return a recipe of the ``auto:`` detector volume over every transparent material, without sensors; None when no
-    material is transparent."""  # noqa: D205, D209
+    material is transparent."""
     media = [m for m, rec in df.materials.items() if _status(rec)[0] == "medium"]
     return Recipe(df.name, "auto:" + ",".join(media), groups=()) if media else None
 
@@ -293,7 +293,7 @@ def _scintillation(rec):
 
 def material_info(rec, state, lam):
     """Return a material for the page. ``state``: "" the detector volume holds it: as its optics model reads it;
-    else why nothing is read ("unused", "unread")."""  # noqa: D205, D209
+    else why nothing is read ("unused", "unread")."""
     status, message, entry, sources, warned = (state, "", None, {}, []) if state else _status(rec)
     reads, channels, emission, derived = {}, [], {}, []
     scint = None

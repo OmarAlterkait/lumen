@@ -87,7 +87,7 @@ def _clip01_jvp(primals, tangents):
 
 def ratio(live, ref):
     """Return live / sg(ref): value live / ref (1 when equal), derivative d live / ref; 0 where ref = 0 (the transport's
-    and the sources' one weight of a choice drawn at the reference, ``lumen.transport.estimator``)."""  # noqa: D205, D209
+    and the sources' one weight of a choice drawn at the reference, ``lumen.transport.estimator``)."""
     return safe_div(live, jax.lax.stop_gradient(ref))
 
 

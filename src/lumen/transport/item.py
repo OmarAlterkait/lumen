@@ -31,6 +31,3 @@ def start_photon(model, ops, row):
 def fates(dep):
     """Return a Deposit's fate weights (``HEALTH``, in order) as one (len(HEALTH),) array."""
     return jnp.stack([getattr(dep, k) for k in HEALTH])
-
-
-HEALTH_OUTPUTS = {k: (1, True) for k in HEALTH}

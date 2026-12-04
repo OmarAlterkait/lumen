@@ -48,7 +48,7 @@ def pmt_sphere(toy, tmp_path_factory):
     sset = dataclasses.replace(det0.sensor_set, groups=tuple(g if x is g0 else x for x in det0.sensor_set.groups))
     parts = build.build(det0.file, sset)
     params = build.parameters(det0.file, sset, parts)
-    return lumen.Detector(det0.name, det0.path, det0.file, sset, parts, det0._columns, det0.calibration, params)
+    return lumen.Detector(det0.name, det0.path, det0.file, sset, parts, det0.calibration, params)
 
 
 def point(z):

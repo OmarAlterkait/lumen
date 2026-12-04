@@ -43,7 +43,7 @@ SHARE = 2  # in a GPU's pool a launch's buffers take at most 1/SHARE of the byte
 
 def _pool(backend) -> dict | None:
     """Return the memory statistics of the JAX device pool the run's launches allocate from (a GPU's: JAX's allocator
-    reserves it), or None where they allocate from the host (the CPU: no pool, no statistics)."""  # noqa: D205, D209
+    reserves it), or None where they allocate from the host (the CPU: no pool, no statistics)."""
     import jax
 
     from lumen.run import _jax_on_cpu
@@ -56,7 +56,7 @@ def _pool(backend) -> dict | None:
 
 def free(backend) -> float:
     """Return the bytes free on the run's device now: a GPU's limit less the bytes in use (JAX's memory statistics;
-    the "xla" backend runs where JAX places it), else the host's available memory (``lumen._env.host_available``)."""  # noqa: D205, D209
+    the "xla" backend runs where JAX places it), else the host's available memory (``lumen._env.host_available``)."""
     from lumen import _env
 
     stats = _pool(backend)
@@ -65,7 +65,7 @@ def free(backend) -> float:
 
 def free_note(backend) -> str:
     """Return what ``free`` read, for an error message: a GPU's limit and bytes in use, else the host's numbers
-    (``lumen._env.host_note``)."""  # noqa: D205, D209
+    (``lumen._env.host_note``)."""
     from lumen import _env
 
     stats = _pool(backend)
@@ -76,13 +76,13 @@ def free_note(backend) -> str:
 
 def split(backend) -> int:
     """Return the share of the free bytes one launch may take, as its divisor: ``SHARE`` in a device pool (``_pool``),
-    1 on the host."""  # noqa: D205, D209
+    1 on the host."""
     return SHARE if _pool(backend) is not None else 1
 
 
 def share(free_bytes: float, kept: float = 0.0, parts: int = SHARE) -> float:
     """Return the bytes one launch may take: 1/``parts`` (``split``) of ``free_bytes`` less the ``kept`` bytes (0 at
-    least)."""  # noqa: D205, D209
+    least)."""
     return max(free_bytes - kept, 0.0) / parts
 
 
@@ -94,7 +94,7 @@ def floor2(n: float) -> int:
 def pieces(n: int, most: int) -> int:
     """Return how many equal pieces ``n`` units run in, each at most ``most`` units: a power of two (or n, one unit
     each), so one piece size serves every ``most`` within a factor of two (no new compile). MemoryError below one
-    unit."""  # noqa: D205, D209
+    unit."""
     if most < 1:
         raise MemoryError("not one unit fits")
     return min(1 << (-(-n // most) - 1).bit_length(), max(n, 1))
@@ -105,7 +105,7 @@ class Plan:
     """A run's memory: the bytes ``free`` when it started, the bytes it ``kept`` across its launches (its float32
     cells), the bytes of its ``least`` readout launch, the bytes one record slot holds after its launch
     (``slot_bytes``), tallymap's statement of the records (``records``: a launch's room in bytes -> the most slots
-    it holds), and the bytes of the run's ``end`` (its histograms, built from the kept cells beside them)."""  # noqa: D205, D209
+    it holds), and the bytes of the run's ``end`` (its histograms, built from the kept cells beside them)."""
 
     free: float
     kept: float
@@ -121,7 +121,7 @@ class Plan:
         """Return the plan of a run (one read of ``free``). MemoryError when the run's ``end`` does not fit its share
         beside the kept cells: its histograms (``lumen.readout.fill.histograms``: a copy of the groups' cells, in their
         shapes, which XLA cannot alias to the flat cells) are one more allocation in the device's memory, sized as a
-        launch is (``share``)."""  # noqa: D205, D209
+        launch is (``share``)."""
         f, parts = free(backend), split(backend)
         if end > share(f, kept, parts):
             raise MemoryError(f"the readout's cells need {kept / 1e9:.2f} GB (float32) and the histograms built from "
@@ -133,7 +133,7 @@ class Plan:
 
     def photons(self, size: int, row_bytes: float) -> int:
         """Return the photons per launch: ``size`` halved until their rows (``row_bytes`` each) fit their share and
-        leave a launch at least one record slot (``slots``)."""  # noqa: D205, D209
+        leave a launch at least one record slot (``slots``)."""
         room = share(self.free, self.kept, self.parts)
         while size > 1 and (size * row_bytes > room or self.slots(size * row_bytes) < 1):
             size //= 2
@@ -142,7 +142,7 @@ class Plan:
     def slots(self, rows: float) -> int:
         """Return the most record slots a photon-loop launch beside its ``rows`` bytes may have, a power of two (0:
         none): the launch at its peak (``records``) within its share beside the cells and the rows, and its records,
-        once it has run, leaving the readout's least launch its share beside them."""  # noqa: D205, D209
+        once it has run, leaving the readout's least launch its share beside them."""
         loop = self.records(share(self.free, self.kept + rows, self.parts))
         held = (self.free - self.kept - self.parts * self.least) / self.slot_bytes
         return floor2(min(loop, held))
@@ -175,11 +175,12 @@ def capacity(
     (``lumen.run.guard``). MemoryError when ``records`` does not fit; ``RecordsUnknown`` when not one slot does.
     ``why``: a callable returning the numbers ``room`` was decided from (``Plan.note``), stated in either error.
     """
-    from lumen.run import RecordsUnknown, pow2
+    from lumen.run import RecordsUnknown
+    from lumen.sources._base import bucket
 
     note = (lambda: f" ({why()})") if why is not None else (lambda: "")
     if records is not None:
-        slots = pow2(records)
+        slots = bucket(records)
         if slots > room:
             raise MemoryError(f"records={int(records)} need {slots} slots, over the {room} that fit the memory left "
                               f"for them: use a smaller chunk{note()}")  # fmt: skip
@@ -189,4 +190,4 @@ def capacity(
                              f"(or fewer jax.vmap members){note()}")  # fmt: skip
     if rows is None:
         return int(room)
-    return int(min(counted if counted is not None else pow2(rows), room))
+    return int(min(counted if counted is not None else bucket(rows), room))

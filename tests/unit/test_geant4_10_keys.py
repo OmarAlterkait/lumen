@@ -13,6 +13,7 @@ import lumen
 from lumen.build import import_rules as translate
 from lumen.format.schema import Material, Property
 from lumen.format.sensorsets import SensorGroup
+from lumen.gdml import exporter
 from lumen.recipe import Recipe
 from lumen.rules import keys, optics
 from lumen.sources import scintillation as sc
@@ -94,7 +95,7 @@ def test_the_reference_is_geant4_10_7s_reading():
 
 def test_a_translation_that_changes_the_light_is_never_written(monkeypatch):
     """The check reads the translation back with the source's own reader and compares it with the reference."""
-    real = keys.geant4_11_scintillation
+    real = translate.geant4_11_keys
 
     def swapped(props):
         out, note = real(props)
@@ -104,7 +105,7 @@ def test_a_translation_that_changes_the_light_is_never_written(monkeypatch):
                        SCINTILLATIONYIELD2=dataclasses.replace(y2, value=y1.value))  # fmt: skip
         return out, note
 
-    monkeypatch.setattr(keys, "geant4_11_scintillation", swapped)
+    monkeypatch.setattr(translate, "geant4_11_keys", swapped)
     m = Material("M", state="liquid", composition=None, temperature_k=None, pressure_pa=None, properties=g10())
     with pytest.raises(AssertionError, match="component 1's share"):
         translate.geant4_10_scintillation("M", m)
@@ -139,11 +140,11 @@ def test_an_untranslatable_gdml_set_is_refused_at_conversion(tmp_path):
 
 
 def test_the_exporters_geant4_10_keys_invert_the_import_translation():
-    """keys.geant4_10_scintillation (the exporter's keys for Geant4 10.7) gives back the Geant4-10 set the import
+    """The exporter's keys for Geant4 10.7 (``exporter._geant4_10_keys``) give back the Geant4-10 set the import
     translated: the same spectra, time constants and YIELDRATIO."""
     old = g10()
-    eleven, _ = keys.geant4_11_scintillation(old)
-    ten, note = keys.geant4_10_scintillation(eleven)
+    eleven, _ = translate.geant4_11_keys(old)
+    ten, note = exporter._geant4_10_keys(eleven)
     assert note is not None and set(ten) == set(old) - {"SCINTILLATIONYIELD"}
     for k, p in ten.items():
         np.testing.assert_allclose(p.value, old[k].value, rtol=1e-12, err_msg=k)
@@ -152,8 +153,8 @@ def test_the_exporters_geant4_10_keys_invert_the_import_translation():
 def test_both_releases_keys_giving_the_same_light_read_as_geant4_11s():
     """A material with both key sets (lumen's export) is read as its Geant4-11 keys, the 10 keys dropped and recorded;
     two sets giving different light are refused as before."""
-    eleven, _ = keys.geant4_11_scintillation(g10())
-    ten, _ = keys.geant4_10_scintillation(eleven)
+    eleven, _ = translate.geant4_11_keys(g10())
+    ten, _ = exporter._geant4_10_keys(eleven)
     m = Material("M", state="liquid", composition=None, temperature_k=None, pressure_pa=None,
                  properties=dict(eleven, **ten))  # fmt: skip
     out, rec, line = translate.geant4_10_scintillation("M", m)

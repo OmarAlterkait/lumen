@@ -2,7 +2,7 @@
 cell, time spread, SPE charge, threshold, pulse, dark rate, front end; ``lumen.sensors.features`` the features) and its
 value sets (a path, or ``<package>:<set>``); see ``lumen.sensors.value_sets``. ``group_model(group)`` is a sensor
 group's model, built from its value set (``SensorGroup.values``): a group with a value set is modelled.
-"""  # noqa: D205
+"""
 
 from lumen.sensors.value_sets import (
     SensorValuesError,
@@ -36,7 +36,7 @@ def normal_detection(sensor_set, parts, params) -> dict:
     applies its QE after tracking on a cathode read for it (``types.per_normal``): D the model's largest detection at a
     wavelength, over every other axis (``peak_detection``: a CE rising off axis counts) and the group's sensors, at the
     values ``params`` (possibly traced) (the run's check of
-    D <= A_n, ``lumen.build.values``, ``lumen.build.lookup.detection_margins``)."""  # noqa: D205, D209
+    D <= A_n, ``lumen.build.values``, ``lumen.build.lookup.detection_margins``)."""
     import jax
     import jax.numpy as jnp
     import numpy as np

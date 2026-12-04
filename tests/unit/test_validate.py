@@ -212,9 +212,6 @@ def test_the_pass_rules_and_the_statistics():
     assert stats.chi2_passes(1.04, 11096) and not stats.chi2_passes(1.041, 11096)
     assert stats.chi2_passes(1.7, 30) and not stats.chi2_passes(1.8, 30)
     assert stats.chi2_passes(1.07, 11096, 1.04, 2.2) and not stats.chi2_passes(1.09, 11096, 1.04, 2.2)
-    assert stats.t_null(32) == pytest.approx(31 / 29)
-    nu = 31
-    assert stats.t_var(32) == pytest.approx(2 * nu * nu * (nu - 1) / ((nu - 2) ** 2 * (nu - 4)))
 
 
 def test_the_per_sensor_terms_with_lumen_s_moment_variance_are_pearson_s():
@@ -240,7 +237,6 @@ def test_the_node_split_and_richardson():
     h, late, early = stats.node_split(np.array([0.5, 9.75, -0.5]), 1.0, 10)
     assert h.sum() + late + early == pytest.approx(3.0) and h[0] == pytest.approx(1.0) and late == pytest.approx(0.75)
     assert stats.richardson(lambda x: np.exp(2 * x), 1 / 16) == pytest.approx(2.0, rel=1e-5)
-    assert stats.richardson(lambda x: x**2 + x, 1 / 64, one_sided=True) == pytest.approx(1.0, abs=1e-12)
 
 
 def test_coincident_sensors_count_as_one():

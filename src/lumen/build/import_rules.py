@@ -4,10 +4,10 @@
 
 - **Geant4-10 scintillation keys are translated** (``geant4_10``): a material's FASTCOMPONENT, SLOWCOMPONENT,
   FAST/SLOWTIMECONSTANT, FAST/SLOWSCINTILLATIONRISETIME and YIELDRATIO as Geant4 11's SCINTILLATIONCOMPONENTi,
-  SCINTILLATIONTIMECONSTANTi, SCINTILLATIONRISETIMEi and SCINTILLATIONYIELDi (``lumen.rules.keys.
-  geant4_11_scintillation``): the light Geant4 10.7.4's G4Scintillation emits from them (``geant4_10_light``), which
-  Geant4 11 itself does not reproduce (its GDML reader adds the old names as new user keys, and G4Scintillation,
-  finding no SCINTILLATIONCOMPONENT1, emits nothing). The translated record is read back by lumen's own reader and
+  SCINTILLATIONTIMECONSTANTi, SCINTILLATIONRISETIMEi and SCINTILLATIONYIELDi (``geant4_11_keys``): the light Geant4
+  10.7.4's G4Scintillation emits from them (``geant4_10_light``), which Geant4 11 itself does not reproduce (its GDML
+  reader adds the old names as new user keys, and G4Scintillation, finding no SCINTILLATIONCOMPONENT1, emits
+  nothing). The translated record is read back by lumen's own reader and
   compared with a reference implementation of how Geant4 10.7 reads the original (``check_scintillation``); a
   translation that would change the light is never written (AssertionError). Each is a ``report`` line
   ("translated: ...") and an entry of ``provenance["translations"]`` (neither is in the content digest; the
@@ -90,7 +90,7 @@ def _scales(df, lvs) -> dict:
 
 def thin_layers(df: schema.DetectorFile, is_sensor=None) -> schema.DetectorFile:
     """Return the detector file in float64 if a WLS or sensor volume's wall is thinner than float32's contact tolerance
-    where it is placed (see the module docstring); ``is_sensor(lv)``: the sensor set's (None: no sensors)."""  # noqa: D205, D209
+    where it is placed (see the module docstring); ``is_sensor(lv)``: the sensor set's (None: no sensors)."""
     from lumen.geometry import walls
 
     def counts(lv):
@@ -173,7 +173,7 @@ def geant4_10_light(props: dict) -> list:
     FASTSCINTILLATIONRISETIME, read under the finite-rise-time switch), numPhot = G4int(min(yieldRatio, 1) *
     fNumPhotons); then the slow one with SLOWTIMECONSTANT, fNumPhotons - numPhot. With one of them: that one with its
     own time constants, all the photons. The yield (SCINTILLATIONYIELD) is the same key in 10.7 and 11.
-    """  # noqa: D205
+    """
     fast, slow = props.get("FASTCOMPONENT"), props.get("SLOWCOMPONENT")
     if fast is not None and slow is not None:
         r = min(float(props["YIELDRATIO"].value), 1.0)
@@ -190,7 +190,7 @@ def check_scintillation(old: dict, new: dict, what: str) -> None:
     """Check that lumen's scintillation source reads the translated keys ``new`` as Geant4 10.7 reads ``old``
     (``geant4_10_light``): the same components in order, each spectrum's energies and values bit for bit, its decay
     and rise times exactly, its share to float32 rounding (lumen computes it in float32), and the same
-    SCINTILLATIONYIELD. Raises AssertionError naming the difference."""  # noqa: D205, D209
+    SCINTILLATIONYIELD. Raises AssertionError naming the difference."""
     from lumen.sources import scintillation as sc  # lazily: the sources import the rules
 
     k = keys.SCINTILLATION_KEYS
@@ -219,8 +219,8 @@ def check_scintillation(old: dict, new: dict, what: str) -> None:
 
 def _same_light_both(props: dict, what: str):
     """Return, for a material with both releases' scintillation keys that give the same light (lumen's export writes
-    both: ``lumen.rules.keys.geant4_10_scintillation``), the rule dropping the Geant4-10 keys; else None (one set, or
-    two readings: ``refuse_geant4_10`` refuses it)."""  # noqa: D205, D209
+    both: ``lumen.gdml.exporter._geant4_10_keys``), the rule dropping the Geant4-10 keys; else None (one set, or
+    two readings: ``refuse_geant4_10`` refuses it)."""
     old = sorted(k for k in props if k in keys.G4_10_KEYS)
     if not old or not any(k in G4_11_SCINTILLATION for k in props):
         return None
@@ -245,6 +245,51 @@ def _same_light_both(props: dict, what: str):
     return drop
 
 
+def geant4_11_keys(props: dict) -> tuple[dict, str | None]:
+    """Return a material's properties with its Geant4-10 scintillation keys as Geant4 11 names them, and a note.
+
+    Geant4 10.7's G4Scintillation emits each of FASTCOMPONENT and SLOWCOMPONENT the material has, with its
+    FAST/SLOWTIMECONSTANT (and rise time), sharing the light min(YIELDRATIO, 1) and the rest when it has both; Geant4
+    11 emits SCINTILLATIONCOMPONENT1 (2, 3) in order, shared by SCINTILLATIONYIELD1 (2, 3) over their sum. The
+    components the material has are numbered 1, 2 in that order, and YIELDRATIO r becomes the yields (min(r, 1),
+    1 - min(r, 1)): the same light. A material with Geant4 11 keys, or whose 10.7 reading is incomplete (a component
+    without its time constant, two without YIELDRATIO: Geant4 10.7 aborts), is returned as it is (its 10 keys stay
+    inert under Geant4 11, and the source refuses it, naming them). ``props``: {key: format.schema.Property}.
+    """
+    old = [k for k in props if k in keys.G4_10_KEYS]
+    if not old or any(k.startswith("SCINTILLATION") and k != "SCINTILLATIONYIELD" for k in props):
+        return props, None
+    present = [c for c in ("FAST", "SLOW") if f"{c}COMPONENT" in props]
+    if (
+        not present
+        or any(f"{c}TIMECONSTANT" not in props for c in present)
+        or (len(present) == 2 and "YIELDRATIO" not in props)
+    ):
+        return props, None
+    out = {k: v for k, v in props.items() if k not in keys.G4_10_KEYS}
+    renamed = (
+        ("COMPONENT", "SCINTILLATIONCOMPONENT"),
+        ("TIMECONSTANT", "SCINTILLATIONTIMECONSTANT"),
+        ("SCINTILLATIONRISETIME", "SCINTILLATIONRISETIME"),
+    )
+    for i, c in enumerate(present, 1):
+        for suffix, key in renamed:
+            v = props.get(f"{c}{suffix}")
+            if v is not None:
+                out[f"{key}{i}"] = schema.Property(f"{key}{i}", v.value, energy=v.energy, origin=v.origin, note=v.note)
+    if len(present) == 2:
+        r = min(float(props["YIELDRATIO"].value), 1.0)
+        y = props["YIELDRATIO"]
+        out["SCINTILLATIONYIELD1"] = schema.Property(
+            "SCINTILLATIONYIELD1", np.asarray(r), energy=None, origin=y.origin, note=y.note
+        )
+        out["SCINTILLATIONYIELD2"] = schema.Property(
+            "SCINTILLATIONYIELD2", np.asarray(1.0 - r), energy=None, origin=y.origin, note=y.note
+        )
+    nums = ", ".join(str(i) for i in range(1, len(present) + 1))
+    return out, f"Geant4-10 scintillation keys {sorted(old)} read as Geant4 11's (components {present} as {nums})"
+
+
 def geant4_10_scintillation(name: str, m: schema.Material):
     """Return (material, translation record or None, report line or None) for a material's Geant4-10 keys."""
     what = f"material {name!r}"
@@ -252,7 +297,7 @@ def geant4_10_scintillation(name: str, m: schema.Material):
     if both is not None:
         return both(m)
     refuse_geant4_10(m.properties, what)
-    props, note = keys.geant4_11_scintillation(m.properties)
+    props, note = geant4_11_keys(m.properties)
     if note is None:
         return m, None, None
     check_scintillation(m.properties, props, what)
@@ -277,7 +322,7 @@ def geant4_10_scintillation(name: str, m: schema.Material):
 def geant4_10(df: schema.DetectorFile) -> schema.DetectorFile:
     """Return the detector with every material's Geant4-10 scintillation keys translated, each reported and recorded
     (see the module docstring); keys with no single reading are refused (TranslationRefused, naming what to change).
-    A detector with nothing to translate is returned as it is."""  # noqa: D205, D209
+    A detector with nothing to translate is returned as it is."""
     mats, recs, rep = dict(df.materials), [], list(df.report)
     for name in df.materials:
         m, rec, line = geant4_10_scintillation(name, mats[name])

@@ -158,7 +158,7 @@ def at(params, fam, th):
 
 def groups(c):
     """Return (..., 2, G + 1) of per-photon outputs c (..., N, G, 2): each group's Q and Tw over the photons, and the
-    totals last."""  # noqa: D205, D209
+    totals last."""
     s = np.swapaxes(np.asarray(c).sum(axis=-3, dtype=np.float64), -1, -2)
     return np.concatenate([s, s.sum(-1, keepdims=True)], -1)
 
@@ -188,7 +188,7 @@ class _PhotonGroups:
 
 def photon_sums(c):
     """Return (2, 3, G + 1) of one run's per-photon outputs c (N, G, 2): sum |c|, sum c^2 and the photons that
-    contribute, per output (Q and Tw, the groups and the total), the layout of ``groups``."""  # noqa: D205, D209
+    contribute, per output (Q and Tw, the groups and the total), the layout of ``groups``."""
     c = np.asarray(c, np.float64)
     c = np.concatenate([c, c.sum(1, keepdims=True)], 1).transpose(2, 1, 0)  # (2, G + 1, N)
     return np.stack([np.abs(c).sum(-1), (c * c).sum(-1), (c != 0).sum(-1).astype(np.float64)], 1)
@@ -204,7 +204,7 @@ def disagreement(ca, cb):
     the agreement equals the flip times its chance). That flip's Bernoulli variance, c^2 p (1 - p) with p = |d| / c,
     is |d| (c - |d|): known from the offsets whether or not a flip was drawn, 0 for a flip that was (already in the
     seeds' spread).
-    """  # noqa: D205
+    """
     tot = lambda c: np.concatenate([c, c.sum(1, keepdims=True)], 1).transpose(2, 1, 0)  # noqa: E731
     a, b = tot(np.asarray(ca, np.float64)), tot(np.asarray(cb, np.float64))
     d, c = np.abs(a - b), np.maximum(np.abs(a), np.abs(b))
@@ -239,7 +239,7 @@ class _Runs:
 
     def _blocks(self, f, seeds):
         """Return the arrays (seeds, N, G, 2) of f(j, m) (a tuple of per-photon groups) over the launches holding the
-        first ``seeds`` seeds."""  # noqa: D205, D209
+        first ``seeds`` seeds."""
         out, n = [], self.o["photons"]
         for j in range(-(-seeds // self.per_launch)):
             m = min(self.per_launch, seeds - j * self.per_launch)
@@ -248,7 +248,7 @@ class _Runs:
 
     def value(self, p, seeds, reference=None, eps=None):
         """Return each photon's Q and Tw per group (seeds, N, G, 2) at ``p``, drawn at ``reference`` (None: at
-        ``p``), at the roulette ``eps`` (None: default)."""  # noqa: D205, D209
+        ``p``), at the roulette ``eps`` (None: default)."""
         return self._blocks(lambda j, m: (self._light(p, j, m, reference, eps),), seeds)[0]
 
     def jvp(self, fam_p, seeds, eps=None):
@@ -263,7 +263,7 @@ class _Runs:
     @staticmethod
     def ladder(f, one_sided):
         """Return {step: f(step)} on the finite differences' ladder: +-h0 / 2^k, k = 0..3 (central, h0 ``H``), or
-        h0 / 2^k (one-sided, h0 ``H_EDGE``; its f(0) is the caller's, the AD run's value)."""  # noqa: D205, D209
+        h0 / 2^k (one-sided, h0 ``H_EDGE``; its f(0) is the caller's, the AD run's value)."""
         h0 = H_EDGE if one_sided else H
         hs = [h0 / 2**k for k in range(4)]
         return {x: np.asarray(f(F32(x)), np.float64) for x in (hs if one_sided else hs + [-h for h in hs])}
@@ -300,7 +300,7 @@ def family(runs, fam, tests=1) -> dict:
 def _seeds(runs, fam) -> tuple:
     """Return a family's runs over the seeds: the grouped outputs {name: (seeds, 2, G + 1)} (AD, its TINY run, the
     value, the values at H_VALUE against the reference and their own), the FD ladder {h: (K, 2, G + 1)} and the photon
-    sums over the seeds."""  # noqa: D205, D209
+    sums over the seeds."""
     edge, p = fam[1] == "edge", runs.p0
     fp = lambda t: at(p, fam, t)  # noqa: E731
     k = runs.o["seeds"]

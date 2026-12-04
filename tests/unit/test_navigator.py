@@ -27,7 +27,7 @@ from nav_toys import (
     walk_check,
 )
 
-from lumen.build import lowering, tracked
+from lumen.build import lowering
 from lumen.compare import oracle
 from lumen.geometry import navigate, solids, surface_id
 from lumen.rules import navigation
@@ -174,62 +174,6 @@ def test_live_t_second_derivative_matches_float64_fd(toys):
     # float32 jets against float64 second differences (h^2 and rounding / h^2 about 1e-8), every ray tested
     # (measured on the CPU: median 9.0e-8, largest 1.2e-4 over the 300 rays)
     assert len(errs) == len(O_) and np.median(errs) < 1e-5 and np.max(errs) < 1e-2, (np.median(errs), np.max(errs))
-
-
-def held_and_query(nav, o, d, v, u):
-    """[(t, normal), first and second derivatives along u] of the query (fq) and of the held surface (fs)"""
-    G = tracked.TrackedGeometry(nav, nav.n + 1, np.full(nav.n + 1, -1, np.int32))
-    q = G.query(o, d, 10.0, vol=v)
-
-    def fq(oo, dd):
-        r = G.query(oo, dd, 10.0, vol=v)
-        return r["t"], r["normal"]
-
-    def fs(oo, dd):
-        return G.surface(q, oo, dd)
-
-    out = []
-    for f in (fq, fs):
-
-        def g1(oo, dd, f=f):
-            return jax.jvp(f, (oo, dd), (u[:3], u[3:]))[1]
-
-        out.append((f(o, d), g1(o, d), jax.jvp(g1, (o, d), (u[:3], u[3:]))[1]))
-    return out
-
-
-def test_held_surface_is_the_query_in_value_and_jets(toys):
-    """surface_at (the winner held, no second walk) gives the query's own t and normal and their first derivatives
-    along a tangent bit for bit, the second to float32 rounding"""
-    sc, nav = toys("nest")
-    nav = navigate.Navigator(nav.arrays.with_classes(list(range(nav.n)), [], nav.n))
-    O_, Dr = rays(300, 9, half=0.6)
-    vol = locate(nav, O_)
-    tg = np.random.default_rng(11).normal(size=(300, 6)).astype(np.float32)
-    a, b = per_ray(held_and_query, nav, O_, Dr, vol, tg)
-    la, lb = jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)
-    for x, y in zip(la[:4], lb[:4], strict=False):  # t, normal and their first derivatives: bit for bit
-        assert np.array_equal(np.asarray(x), np.asarray(y))
-    for x, y in zip(la[4:], lb[4:], strict=False):  # second: to float32 rounding (fusion order)
-        x, y = np.asarray(x), np.asarray(y)
-        assert np.allclose(x, y, rtol=1e-4, atol=1e-6 * np.max(np.abs(x))), np.max(np.abs(x - y))
-
-
-def query_and_surface(nav, o, d, v):
-    """the query's dict, and surface_at on its winner"""
-    r = nav.query(o, d, v, t_max=10.0)
-    win = jnp.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(I32)])
-    return r, navigate.surface_at(nav, dict(t=r["t"], hit=r["hit"], win=win), o, d)
-
-
-def test_surface_at_gives_the_query_s_crossing(toys):
-    """surface_at on the query's winner gives the query's t and normal, without walking again"""
-    nav = toys("nest")[1]
-    o, d = np.array([[0.1, 0.0, -0.8]]), np.array([[0.0, 0.0, 1.0]])
-    v = locate(nav, o)
-    _, (t, n) = one(per_ray(query_and_surface, nav, o, d, v))
-    r = one(query(nav, o, d, v))
-    assert float(t) == float(r["t"]) and np.array_equal(np.asarray(n), np.asarray(r["normal"]))
 
 
 def _q(nav):

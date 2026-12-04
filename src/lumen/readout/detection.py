@@ -65,7 +65,7 @@ def _group(light) -> Histograms:
 
 def values(h: Histograms, params) -> dict:
     """Return the group's values split by component ({"tts": {"sigma": ...}, "qe": ..., ...}) as float arrays: float32,
-    or float64 where a value is float64 under jax_enable_x64 (a float64 derivative check, ``lumen.tools``)."""  # noqa: D205, D209
+    or float64 where a value is float64 under jax_enable_x64 (a float64 derivative check, ``lumen.tools``)."""
     v = h.model.split(params, h.group)
 
     def flt(x):
@@ -98,7 +98,7 @@ def expected_pe(h: Histograms, v: dict):
 def pe(light, params):
     """Return the expected photoelectrons per sensor: of a group's Histograms (its sensors), or of a Light (every
     sensor of the detector, in ``Light.arrivals``' order: each modelled group's at its sensors, 0 at a sensor of no
-    modelled group)."""  # noqa: D205, D209
+    modelled group)."""
     if isinstance(light, Histograms):
         h = histograms(light)
         return expected_pe(h, values(h, params))
@@ -117,7 +117,7 @@ def pe_error(light):
 
     From each sensor's per-photon second moment of its pe at those values (``lumen.readout.grid.moment_error``,
     unbiased for i.i.d. photons); the error of the pe at other values is not kept: run at them, or compare seeds.
-    """  # noqa: D205
+    """
     if isinstance(light, Histograms):
         return _group(light).pe_error
     n = jnp.shape(light.arrivals)[-1]
@@ -132,7 +132,7 @@ def pe_moment_error(h: Histograms, v: dict, pe2, n):
     """Return the pe error per sensor of a group's histograms ``h`` at its split values ``v`` (those its pe moment
     was weighted by, ``lumen.readout.fill.readout``'s "pe2") from that moment ``pe2`` (per detector sensor, the
     detector's order; per event first with events) over ``n`` photons (``moment_error``'s: an int or per event):
-    the efficiency times ``moment_error``."""  # noqa: D205, D209
+    the efficiency times ``moment_error``."""
     from lumen.readout.grid import moment_error
 
     ids = slice(None) if h.sensors is None else jnp.asarray(h.sensors, jnp.int32)
@@ -163,7 +163,7 @@ def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
     the output in place (``dynamic_update_slice``) and rematerialised in reverse mode (``jax.checkpoint``), so neither a
     value nor a derivative holds more than one block's intermediates. MemoryError when one row does not fit. A
     jax.vmap of a stage holds each member's rows: its members are not seen here.
-    """  # noqa: D205
+    """
     from lumen import _memory
 
     budget = _memory.share(_memory.free("auto"), n * out_row_bytes * DERIVATIVE, _memory.split("auto"))
@@ -190,7 +190,7 @@ def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
 
 def sensors(h: Histograms, v: dict, start, size: int):
     """Return (histograms, values) of the group's sensors [start, start + size): the histograms' sensor axis and the
-    per-sensor values (``lumen.sensors.value_sets.PER_SENSOR``, when given per sensor) cut; the whole group itself."""  # noqa: D205, D209
+    per-sensor values (``lumen.sensors.value_sets.PER_SENSOR``, when given per sensor) cut; the whole group itself."""
     from lumen.sensors.value_sets import PER_SENSOR
 
     n = h.charge.shape[0]
@@ -224,7 +224,7 @@ def density_row_bytes(h: Histograms) -> float:
 
 def masses(h: Histograms, v: dict):
     """Return the time histogram as photoelectrons after the delay: (node masses (S, nt), late (S, 2), early (S, 2)),
-    per block of sensors (``rows_map``: ``block_masses`` of each)."""  # noqa: D205, D209
+    per block of sensors (``rows_map``: ``block_masses`` of each)."""
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
     g = h.grid
@@ -283,7 +283,7 @@ def _f32_grid(i0: int, i1: int, dt: float, t0: float, dtype):
     """Return the float32 times t0 + i dt, i in [i0, i1), formed on the host in float32 (the device's own float32
     product and sum), as ``dtype`` (the histograms': float32, or float64 in 64-bit mode, where the times' sums with
     other values are then formed in float64 whether or not XLA keeps a float32 intermediate at a higher precision,
-    as it may inside the loop over blocks)."""  # noqa: D205, D209
+    as it may inside the loop over blocks)."""
     import numpy as np
 
     return jnp.asarray(np.arange(i0, i1, dtype=np.float32) * np.float32(dt) + np.float32(t0), dtype)
@@ -292,7 +292,7 @@ def _f32_grid(i0: int, i1: int, dt: float, t0: float, dtype):
 def density(h: Histograms, v: dict, dark: bool = False):
     """Return the expected photoelectrons per bin (S, nf) over the gate, bin k [g0 + k dt, g0 + (k + 1) dt): the delayed
     node masses (``masses``) through the spread (``spread``) and the transit offset, plus with ``dark`` the dark
-    counts. Per block of sensors (``rows_map``: ``block_density`` of each)."""  # noqa: D205, D209
+    counts. Per block of sensors (``rows_map``: ``block_density`` of each)."""
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
     nf, _ = n_bins(h)

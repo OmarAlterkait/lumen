@@ -76,7 +76,7 @@ def run_source(det, diag, source, per_call, seed):
     """Return one source's lumen run (``lumen.simulate`` in calls of ``per_call`` photons, the default controls, as
     production runs): per sensor and band the detected weight and its variance, the totals', the times, the health and
     the photons (independent calls: their sums and their variances add). ``source``: (position m, wavelength nm,
-    photons)."""  # noqa: D205, D209
+    photons)."""
     x_m, lam, nph = source
     acc, n_calls = None, max(1, int(round(nph / per_call)))
     for i in range(n_calls):
@@ -157,7 +157,7 @@ def geant4_ratio(a, b, launched_a, launched_b) -> dict:
     """Return one Geant4 run against another of the same sources (``a`` and ``b``: hits per sensor, photons launched
     each): the total ratio, photons normalised, with its Poisson error and z, and the per-sensor Pearson chi2 / ndf
     (sensors with at least ``PEARSON_MIN`` hits in both, normalised; variance a + k^2 b, k = launched_a /
-    launched_b)."""  # noqa: D205, D209
+    launched_b)."""
     k = float(launched_a) / float(launched_b)
     ta, tb = float(a.sum()), float(b.sum())
     ratio = ta / (k * tb) if tb > 0 else float("nan")
@@ -174,8 +174,8 @@ RESPONSES = ("absorbed", "qe")
 def response(spec, det, energy=None) -> np.ndarray:
     """Return per sensor (the photon loop's order) the factor on lumen's deposit that gives the reference's count of
     a photon of ``energy`` eV (the module docstring: ``response``). The one rule for every comparison with a
-    reference's hits (``lumen.compare.event`` too): "absorbed" counts the deposit as it is, 1 on every sensor, at any
-    energy."""  # noqa: D205, D209
+    reference's hits (``lumen.compare.event`` counts as "absorbed" does): "absorbed" counts the deposit as it is, 1 on
+    every sensor, at any energy."""
     kind = spec.get("response", "absorbed")
     if kind not in RESPONSES:
         raise ValueError(f"charge entry {spec['name']!r}: response {kind!r} is not one of {RESPONSES}")
@@ -319,7 +319,7 @@ def _rows(name, spec, out, health, run, orig_id=None):
 def _original_rows(name, out, orig_id):
     """Return the reported rows against the same sources on the original GDML: G4(export) / G4(original) per source
     and band and in total, and lumen / G4(original) in total (``passed`` None: the overlap effect is shown, not
-    gated)."""  # noqa: D205, D209
+    gated)."""
     rows = []
     for r in out:
         tag = f"source {r['src']}" + (f" band {r['band']}" if any(x["band"] for x in out) else "")

@@ -27,8 +27,7 @@ now, and what to do.
   is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
   Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
   width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
-  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. The
-  charge forms have a `log_pdf(values, q)`. Sets with noise (the water Cherenkov PMTs) keep the lattice.
+  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. Sets with noise (the water Cherenkov PMTs) keep the lattice.
 - **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
   side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
   about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
@@ -143,6 +142,34 @@ now, and what to do.
 - Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
   images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
   noise and that the model's `samples` shrink it.
+
+### Removed
+
+A pass over lumen's own code for a new reader (fewer names, fewer knobs, one way to do a thing); results are bitwise
+unchanged. Each name below had no caller outside lumen's tests (the families' tests and notebooks included).
+
+- **`lumen.DetectorEntry.of`** (an entry from a `(recipe, gdml, inputs)` tuple): a package's `DETECTORS` holds
+  `lumen.DetectorEntry` values; anything else is refused with a TypeError.
+- `lumen.tools.stats.t_null` and `t_var`, `richardson(one_sided=)`; `lumen.tools.layout.under` and `containers`.
+- `lumen.compare.recipes.sha256` (use `lumen.inputs.sha256`); `lumen.compare.oracle.Oracle`'s `cell`,
+  `global_frac` and `max_cells` and `Oracle.label_among(with_instance=)` (none was set).
+- Geometry: `lumen.geometry.navigate.surface_at`, `TrackedGeometry.surface` and the `win` entry of its query;
+  `lumen.build.lookup.normal_absorptance` (`detection_margins` gives the detection share); `lumen.format.io.equal`,
+  `lumen.format.apply.sensor_set`, `lumen.format.sensorsets.from_json` (`read` reads a set), `Optics.signatures`,
+  `schema.COMPONENT_KINDS`, `tolerances.HOLE_KEY_DECIMALS`. `placements.check` and `check_meshes` take `n_pts` and
+  `backend` only (the rest were never set); `bvh.frame_groups_all` and `solids.merge_affine` lose their unset knobs.
+  `rules.keys.geant4_11_scintillation` and `geant4_10_scintillation` moved to their one caller each
+  (`build.import_rules.geant4_11_keys`, the GDML exporter); `solids._leaf_inside` is `solids.leaf_inside`.
+- Sensors and readout: the TTS forms' and `DelayTable`'s `sample` and `moments`; the charge forms' `cdf`, `log_pmf`
+  and `log_pdf` (`hits_charge_error` gives a hit's charge log f); `component_cdf` / `component_sf` lose `tau_r`
+  (always 0); `lumen.readout.hits.window_charge`; `value_sets.SUFFIXES`, `GRID_RANGES` and `WIDTHS`;
+  `SensorValuesModel`'s field defaults (its loader gives every field).
+- Surfaces and media: `fresnel.unpolarised_absorbing_reflectance`, `outcomes.DELTA`, `facets.UNIFIED` / `GLISUR`
+  (`facets.FACET_LOBES["unified"]`), `media.bulk.CHANNEL_ORDER`.
+- Internal: `lumen.run.pow2` (`sources._base.bucket`), `_env.host_memory`, `run.VECTORS`,
+  `transport.item.HEALTH_OUTPUTS`; `Detector` no longer holds a second copy of the sensor ids (`_columns`).
+- Added, replacing seven copies of the computation: `lumen.tools.Space.slice(key)`, the key's entries in the vector.
+- ruff ignores D205 and D209 in `pyproject.toml` (the house docstring style) instead of on 443 lines.
 
 ### Refused
 

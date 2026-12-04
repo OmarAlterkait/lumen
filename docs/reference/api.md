@@ -17,7 +17,6 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Detector.save_calibration` | `(self, params, name: 'str', directory=None, *, note: 'str' = '') -> 'Path'` | Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its path. |
 | `lumen.Detector.sensor_table` | `(self) -> 'SensorTable'` | Return the sensors in the order of ``Light.arrivals`` (``SensorTable``: placed volume, sensor entry, world position (m), axis, and the id map's columns). |
 | `lumen.DetectorEntry` | `(recipe, gdml, inputs)` | A detector package's detector (an entry of its ``DETECTORS``, ``lumen.convert("package:name")``). |
-| `lumen.DetectorEntry.of` | `(value) -> 'DetectorEntry'` | Return an entry, or the entry of a (recipe, gdml, inputs) tuple. |
 | `lumen.Light` | `(arrivals, arrivals_error, mean_arrival_time, health, provenance, diagnostics, groups, truth)` | What ``simulate`` returns: per sensor the expected photon arrivals at the sensor (before its model), their Monte Carlo error (from their per-photon second moment, ``lumen.readout.grid.moment_error``), the mean arrival time (ns), the histograms (``lumen.readout``) of each group with a sensor model and the run's health; ``provenance`` (static) says how it was made (the seed, samples, chunk, backend, detector, calibration, the step's controls, each group's gate, and the loop run: "fast" (the diffusion jump, ``lumen.transport.fastpath``), or "exact (diagnostics)" for a probe run the jump cannot serve). Readout functions take ``(light.group(name), params)``. ``groups``: {group: Histograms} of every modelled group (None without). ``diagnostics``: the diagnostics' cells by output name (``simulate(..., diagnostics=)``; None without). ``truth``: the truth rows (``simulate(..., truth=)``: ``lumen.readout.TruthHits``; None without). With ``simulate(..., events=E)`` every array but the health has a leading event axis (E, ...): ``event(e)`` is event e's Light. |
 | `lumen.Light.events` | `property` | Return the number of events of an event axis (0: none). |
 | `lumen.Light.event` | `(self, e: 'int') -> 'Light'` | Return event ``e``'s Light (of ``simulate(..., events=E)``): its arrays, histograms and truth rows. |
@@ -189,7 +188,7 @@ The GDML reader: one parser, one CLHEP evaluator, lengths converted to metres by
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.gdml.reader.GDMLDocument` | `(path)` | A parsed GDML file. See the module docstring for units; ``report`` lists every normalisation. |
-| `lumen.gdml.reader.GDMLDocument.refuse` | `(self, kind, where)` | Raise the GDMLError of what Geant4 refuses (``kind``: a repair of ``lumen.gdml.repair``, or another). |
+| `lumen.gdml.reader.GDMLDocument.refuse` | `(self, kind, where)` | Raise the GDMLError of what Geant4 refuses (measured: ``tests/data/gdml_repairs``), naming the repair ``kind`` where there is one (``lumen.gdml.repair.REPAIRS``). |
 | `lumen.gdml.reader.GDMLDocument.num` | `(self, s, what)` | Return the value of an expression in Geant4's internal units; the error names ``what``. |
 | `lumen.gdml.reader.GDMLDocument.integer` | `(self, s, what)` | Return an integer expression's value, refusing one with a fractional part, as Geant4 does (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N). |
 | `lumen.gdml.reader.GDMLDocument.unit` | `(self, name, category, what)` | Return a unit attribute's value in Geant4's internal units: a name of Geant4's units table, looked up exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any). |
@@ -388,6 +387,7 @@ Tools for derivatives and fits: the gradient check, named keys as a vector, the 
 | `lumen.tools.Space.entry` | `(self, key, v)` | Return the vector's entry of a value ``v`` of ``key`` (a factor key: the factor; host numpy, or traced: jax.numpy). |
 | `lumen.tools.Space.outside` | `(self, x) -> 'list'` | Return the keys whose values at the vector ``x`` are outside their declared ranges or not finite (what a run counts in ``health.invalid``); a factor key's whole value is checked. |
 | `lumen.tools.Space.sizes` | `property` | Return each key's number of entries in the vector. |
+| `lumen.tools.Space.slice` | `(self, key) -> 'slice'` | Return the entries of ``key`` in the vector: ``x[space.slice(key)]``. |
 | `lumen.tools.Space.vector` | `(self, params=None) -> 'np.ndarray'` | Return the vector of ``params`` (default: the space's own) at the space's keys (float64, host). |
 | `lumen.tools.Space.params` | `(self, x)` | Return the space's ``Params`` with its keys set from the vector ``x`` (traceable). |
 | `lumen.tools.Space.values` | `(self, x) -> 'dict'` | Return {key: its value at the vector ``x``} (a factor key: the factor; a table: its values), host numpy. |

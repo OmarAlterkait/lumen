@@ -83,7 +83,7 @@ class TimeProfile:
 class Tables(NamedTuple):
     """What an emission reads of a record's values, none of it the photon's (``EmissionRecord.tables``): the live
     sampler (``spectra.g4_arrays``) and density per knot interval, and the sampler drawn from (the reference under the
-    one defensive mixture, ``spectra.covered``) and its density per knot interval, each with its knots (eV)."""  # noqa: D205, D209
+    one defensive mixture, ``spectra.covered``) and its density per knot interval, each with its knots (eV)."""
 
     live: tuple
     live_density: jax.Array
@@ -95,7 +95,7 @@ class Tables(NamedTuple):
 
 class Emitted(NamedTuple):
     """An emission (``EmissionRecord.sample``): wavelength (nm), delay (ns) and weight, and the weight at the reference
-    values (stop-gradient: what the reference weight takes)."""  # noqa: D205, D209
+    values (stop-gradient: what the reference weight takes)."""
 
     lam: jax.Array
     delay: jax.Array
@@ -108,7 +108,7 @@ class EmissionRecord:
     """An emitter's record (see the module docstring): ``profile`` its time profile, ``conserving`` drawn at or below
     the absorbed energy (G4OpWLS), ``spectrum`` a constant table of the build (``spectra.Spectrum``) when the emitter
     has no spectrum parameter: the step passes its table as an operand in the values' ``spectrum`` (None: the
-    emitter's parameter)."""  # noqa: D205, D209
+    emitter's parameter)."""
 
     name: str
     profile: TimeProfile

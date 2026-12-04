@@ -104,7 +104,7 @@ def navigable(arrays: NavArrays) -> np.ndarray:
     """Return the volumes the navigator can be in (ascending): those reachable from the outside's candidates through
     the candidates of the volumes reached (``kids``). A transparent volume (dissolved: module docstring) is none of
     them: it is no candidate of a volume reached (its own row keeps its daughters, but no walk visits it). What the
-    navigator can meet is these volumes and every mesh (``lumen.geometry.clearance``)."""  # noqa: D205, D209
+    navigator can meet is these volumes and every mesh (``lumen.geometry.clearance``)."""
     n = int(arrays.n)
     seen, todo = np.zeros(n, bool), [n]
     while todo:
@@ -189,7 +189,7 @@ def _pad(c, h):
 
 def _ownership(scene, V, kinds, tables, geo, prec):  # noqa: N803 -- V the volumes' columns
     """Return the Ownership (``lumen.geometry.ownership``) of the volumes, then the meshes (units n, n + 1, ...), at
-    the contact tolerance of precision ``prec``."""  # noqa: D205, D209
+    the contact tolerance of precision ``prec``."""
     kind, parent, Rh, th, lo, hi, meshes = geo
     n = len(kind)
     nodes = list(kinds) + [sc.Mesh(m[0]) for m in meshes]  # a mesh: its world triangles
@@ -210,7 +210,7 @@ def _ownership(scene, V, kinds, tables, geo, prec):  # noqa: N803 -- V the volum
 
 def _transparent(n, parent, own, classes):
     """Return per volume whether it is transparent (module docstring): ``classes`` = (per volume, per mesh, the
-    outside's class, the volumes never transparent, per class the class it is interchangeable with)."""  # noqa: D205, D209
+    outside's class, the volumes never transparent, per class the class it is interchangeable with)."""
     vol_cls, mesh_cls, out_cls, kept, canon = classes
     cls = np.asarray(canon, np.int64)[np.r_[np.asarray(vol_cls, np.int64), [int(out_cls)],
                                              np.asarray(mesh_cls, np.int64)].astype(np.int64)]  # fmt: skip
@@ -231,7 +231,7 @@ def _transparent(n, parent, own, classes):
 
 def _dissolve(kids, parent, clear, clips):
     """Return (the candidates, the exit parents) with the transparent volumes ``clear`` replaced by their candidates
-    (its daughters and owners; not the ancestors it is not proved inside: its listers lie inside them)."""  # noqa: D205, D209
+    (its daughters and owners; not the ancestors it is not proved inside: its listers lie inside them)."""
     n = len(clear)
     memo = {}
 
@@ -352,7 +352,7 @@ def _group_boxes(E, n, mesh, poses):  # noqa: N803 -- E the daughter entries
 
 def _trees(E, boxes):  # noqa: N803 -- E the daughter entries
     """Return every group's BVH, built in one level-synchronous pass: the node arrays, each group's first and
-    past-the-end node (g0, g1) and the depth; None when there are no groups."""  # noqa: D205, D209
+    past-the-end node (g0, g1) and the depth; None when there are no groups."""
     blo, bhi, ge = boxes
     if not len(E["gs"]):
         return None
@@ -435,7 +435,7 @@ def _volume_boxes(tables, V):  # noqa: N803 -- V the volumes' columns
 
 def _candidates(own, n, kids, mesh, n_mesh):
     """Add each volume's owners (a mesh: its triangle chunks) and the ancestors it is not proved inside to its
-    candidates."""  # noqa: D205, D209
+    candidates."""
     chunks_of = [[] for _ in range(n_mesh)]
     for c, m_ in enumerate(mesh["cmesh"]):
         chunks_of[m_].append(mesh["ch0"] + c)
@@ -468,7 +468,7 @@ class Stage:
 
 def prepare(scene, own=None, precision="float32") -> Stage:
     """Return the class-free Stage of a lowered Scene in ``precision`` ("float32" or "float64"); ``own``: its
-    Ownership if already known (a Stage's ``own``, of the same precision)."""  # noqa: D205, D209
+    Ownership if already known (a Stage's ``own``, of the same precision)."""
     prec = rules.precision(precision)
     V, kinds, meshes = _volumes(scene, sc.instances(scene))
     n = len(V["kind"])

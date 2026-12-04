@@ -24,7 +24,7 @@ build/placements.py | <module> | 1000 | 1 | choice | stated in place: points per
 build/placements.py | <module> | 16 | 2 | choice | stated in place: ... at least this many per instance
 build/placements.py | <module> | 4 | 1 | choice | stated in place: holders recorded per point
 build/placements.py | <module> | 8 | 1 | choice | stated in place: the report shows at most this many families
-build/placements.py | _point | 1e-06 | 1 | choice | no stated reason in place
+build/placements.py | <module> | 1e-06 | 1 | choice | stated in place: a probe line's start strictly outside the box
 build/placements.py | _sample | 4 | 1 | choice | line comment (shared by its literals): twice the step in: its neighbours one in
 build/tracked.py | <module> | 3 | 1 | choice | stated in place: error messages show at most this many names
 compare/charge.py | <module> | 20261107 | 1 | choice | no stated reason in place
@@ -182,8 +182,6 @@ sensors/components.py | component_cdf | 1e-06 | 1 | choice | no stated reason in
 sensors/components.py | component_sf | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | component_pdf | 1e-06 | 1 | choice | the width floor of component_cdf (the same kernel)
 sensors/components.py | component_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
-sensors/components.py | TableTTS.moments | 12.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
-sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | no stated reason in place
 sensors/components.py | <module> | 3.0 | 1 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | -2.0 | 2 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | 6.0 | 2 | structural | exact math (cubic B-spline pieces)
@@ -193,9 +191,7 @@ sensors/components.py | GaussExpCharge._log_pdf2 | -0.5 | 1 | structural | exact
 sensors/components.py | TableCharge._moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | BiGaussPulse.shape | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/features.py | polar_angle | 1e-30 | 1 | choice | no stated reason in place
-sensors/value_sets.py | <module> | 180.0 | 1 | derivable | deg -> rad (np.deg2rad / math.radians)
-sensors/value_sets.py | SensorValuesModel | 32.0 | 1 | choice | no stated reason in place
-sensors/value_sets.py | SensorValuesModel | 128.0 | 1 | choice | no stated reason in place
+sensors/value_sets.py | _axis | 180.0 | 1 | derivable | deg -> rad (np.deg2rad / math.radians)
 sensors/value_sets.py | SensorValuesModel.grid | 1e-09 | 1 | choice | no stated reason in place
 sources/function.py | _check_shapes | 3 | 3 | structural | the 3 components of a vector (a shape)
 sources/point.py | Point.draw | 4 | 1 | structural | uniforms per photon (a count)
@@ -307,10 +303,7 @@ tools/plot.py | pulls | 4 | 2 | structural | presentation (plot limits, bins, si
 tools/plot.py | pulls | 161 | 1 | structural | presentation (plot limits, bins, sizes)
 tools/plot.py | pulls | 12 | 1 | structural | presentation (plot limits, bins, sizes)
 tools/space.py | Space._factor | 1e-05 | 1 | choice | no stated reason in place
-tools/stats.py | t_null | 3 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | t_var | 4 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | richardson | -3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | richardson | 4.0 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
+tools/stats.py | richardson | 4.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | richardson | 3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | variance_df | 3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | _scores | 1e-300 | 1 | choice | no stated reason in place

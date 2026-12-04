@@ -151,7 +151,7 @@ class _Instances:
 
 def _flatten(scene):
     """Read the Scene's instances (``scene.instances``, Geant4's locate order): the member instances, meshes and clip
-    chains (a definition instance's clipper: the nearest instance above it with a member)."""  # noqa: D205, D209
+    chains (a definition instance's clipper: the nearest instance above it with a member)."""
     acc = _Instances(*([] for _ in range(15)))
     T = sc.instances(scene)
     sid = {}
@@ -211,7 +211,7 @@ class Oracle:
     Notation: R the instances' world rotations (n, 3, 3).
     """
 
-    def __init__(self, scene, cell=None, global_frac=GLOBAL_FRAC, max_cells=MAX_CELLS):
+    def __init__(self, scene):
         self.scene = scene
         self.outside = (int(scene.outside.medium), int(scene.outside.sensor))
         acc = _flatten(scene)
@@ -229,7 +229,7 @@ class Oracle:
         self.inst_volume = np.asarray(acc.vol + [scene.outside.volume], object)  # [-1]: the outside
         self.inst_placement = np.asarray(acc.pv + [""], object)
         self._boxes()
-        self._grid(cell, global_frac, max_cells)
+        self._grid()
         self._ownership(acc)
 
     def _ownership(self, acc):
@@ -278,19 +278,18 @@ class Oracle:
             lo[i], hi[i] = cs.min(0) - BOX_PAD, cs.max(0) + BOX_PAD
         self.lo, self.hi = lo, hi
 
-    def _grid(self, cell, global_frac, max_cells):
+    def _grid(self):
         lo, hi = self.lo, self.hi
         fin = np.all(np.isfinite(lo), 1)
         glo, ghi = lo[fin].min(0), hi[fin].max(0)
-        if cell is None:
-            cell = float(np.median((hi[fin] - lo[fin]).max(1)))
-            cell = max(cell, float((np.prod(ghi - glo) / max_cells) ** (1 / 3)))
+        cell = float(np.median((hi[fin] - lo[fin]).max(1)))
+        cell = max(cell, float((np.prod(ghi - glo) / MAX_CELLS) ** (1 / 3)))
         dims = np.maximum(1, np.ceil((ghi - glo) / cell)).astype(np.int64)
         self.glo, self.cell, self.dims = glo, cell, dims
         c0 = np.clip(np.floor((lo - glo) / cell), 0, dims - 1).astype(np.int64)
         c1 = np.clip(np.floor((hi - glo) / cell), 0, dims - 1).astype(np.int64)
         ncov = np.where(fin, np.prod(c1 - c0 + 1, 1), np.inf)
-        glob = ncov > global_frac * np.prod(dims)
+        glob = ncov > GLOBAL_FRAC * np.prod(dims)
         self.glob = np.flatnonzero(glob)
         cells, objs = [], []
         for i in np.flatnonzero(~glob):
@@ -326,17 +325,14 @@ class Oracle:
         return ids[ok]
 
     # ---------------------------------------------------------------------------------------------------- labels
-    def label_among(self, x, ids, with_instance=False):
-        """Return the labels (medium, sensor) of points x given a candidate set holding every instance containing them.
-
-        ``with_instance``: also the holding instance (-1 outside).
-        """
+    def label_among(self, x, ids):
+        """Return the labels (medium, sensor) of points x, given candidates holding every instance containing them."""
         x = np.asarray(x, float).reshape(-1, 3)
         n = len(x)
         med = np.full(n, self.outside[0], np.int64)
         sen = np.full(n, self.outside[1], np.int64)
         if not len(ids):
-            return (med, sen, np.full(n, -1, np.int64)) if with_instance else (med, sen)
+            return med, sen
         us = np.unique(self.u_of_di[self.di[ids]])
         col = {int(u): j for j, u in enumerate(us)}
         hold = np.zeros((n, len(us)), bool)
@@ -346,12 +342,11 @@ class Oracle:
             j = col[int(self.u_of_di[self.di[i]])]
             hold[:, j] |= ins
             inst[:, j] = np.where(ins, np.maximum(inst[:, j], i), inst[:, j])
-        eff = hold
         par, key = self.u_par[us], self.u_key[us]
         cur = np.full(n, -1, np.int64)  # the unit holding each point so far (-1: the root's level)
         best = np.full(n, -1, np.int64)
         while True:  # one level down: among the daughters of cur holding the point, the first in the rule's order
-            cand = eff & (par[None, :] == cur[:, None])
+            cand = hold & (par[None, :] == cur[:, None])
             go = cand.any(1)
             if not go.any():
                 break
@@ -362,8 +357,6 @@ class Oracle:
         holder = np.where(hit, inst[np.arange(n), np.maximum(best, 0)], -1)
         med[hit] = self.med[holder[hit]]
         sen[hit] = self.sen[holder[hit]]
-        if with_instance:
-            return med, sen, holder
         return med, sen
 
     def label(self, x):

@@ -112,7 +112,7 @@ def structure(obj: Any) -> Any:  # noqa: C901 -- one case per kind of value
 
 def _canonical(s: Any) -> str:
     """Return a ``structure`` as text that is the same in every process: a set's items in sorted order (a frozenset
-    iterates in the order of its hashes, which change between processes)."""  # noqa: D205, D209
+    iterates in the order of its hashes, which change between processes)."""
     if isinstance(s, tuple):
         return "(" + ",".join(_canonical(v) for v in s) + ")"
     if isinstance(s, frozenset):
@@ -122,7 +122,7 @@ def _canonical(s: Any) -> str:
 
 def digest(obj: Any) -> str:
     """Return 'sha256:' and the hex digest of obj's ``structure``: equal for objects of one structure, in any process
-    of the same Python (a function's structure is its bytecode)."""  # noqa: D205, D209
+    of the same Python (a function's structure is its bytecode)."""
     return "sha256:" + hashlib.sha256(_canonical(structure(obj)).encode()).hexdigest()
 
 
@@ -131,7 +131,7 @@ _GONE = object()
 
 def _hold(o: Any):
     """Return a function giving back ``o`` (``_GONE`` once it is gone), holding it weakly where it allows: a tuple or
-    list (not weakly referable) by its items, each held so."""  # noqa: D205, D209
+    list (not weakly referable) by its items, each held so."""
     try:
         r = weakref.ref(o)
         return lambda: _GONE if (x := r()) is None else x

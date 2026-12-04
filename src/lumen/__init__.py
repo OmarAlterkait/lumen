@@ -17,7 +17,7 @@ from lumen.sources import Photons, concat, source
 class _NoGpuPluginNoise(logging.Filter):
     """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails): with ``lumen[cuda]`` on a machine
     without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. A run that expects a GPU still raises
-    ``lumen.run.DeviceError``; every other jax message, a plugin that is missing or cannot load among them, is kept."""  # noqa: D205, D209
+    ``lumen.run.DeviceError``; every other jax message, a plugin that is missing or cannot load among them, is kept."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         exc = record.exc_info[1] if record.exc_info else None
@@ -54,7 +54,7 @@ def __dir__():
 def _version() -> str:
     """Return the version of the lumen imported: the installed metadata's when it was installed from this source tree,
     else the tree's own (hatch-vcs's form from ``git describe``, or a git archive's ``.git_archival.txt``; "0.0.0",
-    the fallback, without either)."""  # noqa: D205, D209
+    the fallback, without either)."""
     import json
     import subprocess
     from pathlib import Path

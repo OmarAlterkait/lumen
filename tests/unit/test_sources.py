@@ -259,9 +259,9 @@ def test_scintillation_segment_birks_and_positions():
 
 
 def test_scintillation_reads_geant4_10_keys_as_geant4_11_s():
-    """Geant4-10 keys mapped at import (lumen.rules.keys.geant4_11_scintillation) give Geant4 10.7's light."""
+    """Geant4-10 keys mapped at import (lumen.build.import_rules.geant4_11_keys) give Geant4 10.7's light."""
+    from lumen.build.import_rules import geant4_11_keys
     from lumen.format.schema import Property
-    from lumen.rules import keys
 
     tab = lambda k: Property(k, np.asarray(FAST, float), energy=np.asarray(E_TAB, float))  # noqa: E731
     one = lambda k, v: Property(k, np.asarray(v))  # noqa: E731
@@ -273,7 +273,7 @@ def test_scintillation_reads_geant4_10_keys_as_geant4_11_s():
         "FASTTIMECONSTANT": one("FASTTIMECONSTANT", 2.0),
         "SLOWTIMECONSTANT": one("SLOWTIMECONSTANT", 20.0),
     }
-    props, note = keys.geant4_11_scintillation(old)
+    props, note = geant4_11_keys(old)
     assert note and "YIELDRATIO" not in props and float(props["SCINTILLATIONYIELD2"].value) == pytest.approx(0.2)
     m = "materials/LS/"
     p = {m + k: (Table(v.energy, v.value) if v.energy is not None else float(v.value)) for k, v in props.items()}

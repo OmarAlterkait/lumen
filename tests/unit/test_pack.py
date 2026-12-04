@@ -3,12 +3,14 @@ Its arrays are, bit for bit, those of the library rebuilt from the values applie
 here: what pack did before), at the detector's values, at a new value of any key, for a calibrated detector, and under
 ``jax.jit``."""
 
+import dataclasses
+
 import numpy as np
 from test_yaml import tank  # noqa: F401 -- the tutorial tank, converted once
 
 import lumen
 from lumen.build import library, lookup, pack
-from lumen.format.apply import apply, sensor_set
+from lumen.format.apply import apply
 from lumen.format.calibrations import Table
 from lumen.rules.optics import VALUE_RULES
 
@@ -17,6 +19,15 @@ def _bits(tree):
     import jax
 
     return [np.asarray(x).tobytes() for x in jax.tree_util.tree_leaves(tree)]
+
+
+def sensor_set(sset, values):
+    """The sensor set with each group setting that ``values`` holds (``sensors/<group>/<setting>``) replaced."""
+    groups = tuple(dataclasses.replace(g, settings={k: float(values[f"sensors/{g.name}/{k}"])
+                                                    if f"sensors/{g.name}/{k}" in values else v
+                                                    for k, v in g.settings.items()})
+                   for g in sset.groups)  # fmt: skip
+    return dataclasses.replace(sset, groups=groups)
 
 
 def rebuilt(det, params):

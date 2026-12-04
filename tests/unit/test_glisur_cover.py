@@ -10,6 +10,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from helpers import grid_uniforms
 
 from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.surfaces import facets
@@ -17,11 +18,6 @@ from lumen.tools import stats
 
 R0, N = 0.5, 1 << 16
 UP = jnp.array([0.0, 0.0, 1.0], jnp.float32)
-
-
-def _uniforms(key, n):
-    u = jax.random.uniform(jax.random.PRNGKey(key), (n, 3), jnp.float32, 1e-7, 1 - 1e-7)
-    return ((u * 2.0**23).astype(jnp.int32).astype(jnp.float32) + 0.5) * 2.0**-23  # seed_key's exact grid
 
 
 def _paths(theta):
@@ -44,7 +40,7 @@ def _paths(theta):
         (v, d, k), (t, _, _) = jax.jvp(w, (jnp.float32(R0),), (jnp.float32(1.0),))
         return v, t, d, k
 
-    return jax.jit(jax.vmap(one))(_uniforms(3, N))
+    return jax.jit(jax.vmap(one))(grid_uniforms(3, N))
 
 
 @pytest.mark.parametrize("theta", [0.0, 1.3])  # h = cos(theta) above r, and below it (the V . M cut bites)
@@ -64,10 +60,10 @@ def test_the_derivative_is_geant4s():
 
     def analog(r):
         def one(u):
-            wo = facets.GLISUR.path({"sigma_alpha": r}, wi, UP, u, lambda c, w0, w1: c, ())[2]
+            wo = facets.FACET_LOBES["glisur"].path({"sigma_alpha": r}, wi, UP, u, lambda c, w0, w1: c, ())[2]
             return wo[2] * (wo[2] >= 0.0)
 
-        return np.asarray(jax.jit(jax.vmap(one))(_uniforms(4, 4 * N)), np.float64)
+        return np.asarray(jax.jit(jax.vmap(one))(grid_uniforms(4, 4 * N)), np.float64)
 
     fd = [(analog(jnp.float32(R0 + h)) - analog(jnp.float32(R0 - h))) / (2 * h) for h in (0.02, 0.01)]
     rich = (4 * fd[1] - fd[0]) / 3

@@ -148,7 +148,7 @@ def _meets(R, n_nodes, x, inv, t1):  # noqa: N803 -- R the reach arrays
 
 class ReachNav:
     """The wrapped geometry's navigator plus the reach arrays in its operands (the step binds both); attributes are the
-    navigator's."""  # noqa: D205, D209
+    navigator's."""
 
     def __init__(self, base, rh, rd=None):
         self.__dict__.update(base=base, _rh=rh, _rd=rd)
@@ -173,7 +173,7 @@ class ReachNav:
 
 class ReachGeometry:
     """A geometry whose query, given the free path (``s_free``), stops just past it where the crossing beyond cannot
-    deposit (module docstring); every other attribute is the wrapped geometry's."""  # noqa: D205, D209
+    deposit (module docstring); every other attribute is the wrapped geometry's."""
 
     def __init__(self, inner, host=None, report=None, rd=None):
         """``inner``: lumen's TrackedGeometry or a drop-in (the RegionGeometry)."""

@@ -220,7 +220,7 @@ def time_cells(dep, grid: Grid):
     1 early). A cubic split's outer weights are signed: a deposit within two nodes of the grid's ends puts a signed
     share in an overflow cell (the total stays exact). Tracking adds ``q w`` to the overflow's charge and ``q w t`` to
     its time weight.
-    """  # noqa: D205
+    """
     tc = _time_weights(grid, dep.time)
     late = sum(jnp.where(n >= grid.nt, f, 0.0) for n, f in tc)
     early = sum(jnp.where(n < 0, f, 0.0) for n, f in tc)
@@ -244,7 +244,7 @@ def check_times(grids, times) -> None:
     timed grid's node spacing over ``TIME_ULPS``: a photon's time is a float32 counted from the source's own zero, so
     at 1e9 ns it moves in steps of 64 ns and the time spread's structure is gone. Times are given relative to the
     event (its start subtracted from the source's times and the gate): a float32 input has lost the resolution before
-    lumen sees it, so lumen cannot restore it."""  # noqa: D205, D209
+    lumen sees it, so lumen cannot restore it."""
     dts = [g.dt for g in grids if g.nt]
     if not dts:
         return
@@ -274,7 +274,8 @@ def node_spacing(sigma_min: float) -> float:
 
 
 class GateError(ValueError):
-    """A readout gate a timed grid cannot read light in (reversed, zero-width, or not finite)."""
+    """A readout gate or event time a timed grid cannot read light at: a reversed, zero-width or non-finite gate, or
+    times whose float32 steps are coarser than the time nodes resolve (``check_times``)."""
 
 
 @jax.tree_util.register_pytree_node_class

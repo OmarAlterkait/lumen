@@ -12,7 +12,7 @@ What it reads, and the function that reads it:
   on clusters); a directory you name yourself is used as named.
 - ``JAX_PLATFORMS``, else Slurm's ``SLURM_JOB_GPUS``, ``SLURM_STEP_GPUS``, ``SLURM_GPUS_ON_NODE`` (``gpu_expected``):
   whether a GPU is expected, so a run that expects one never falls back to the CPU silently (``DeviceError``).
-- the process's memory limit (``host_memory``): the nearest cgroup limit, its own or an ancestor's; where no limited
+- the process's memory limit (``_limit``): the nearest cgroup limit, its own or an ancestor's; where no limited
   cgroup is visible (a container that mounts its own /sys without the cgroup filesystem), Slurm's
   ``SLURM_MEM_PER_NODE``, ``SLURM_MEM_PER_CPU`` x ``SLURM_CPUS_ON_NODE`` or ``SLURM_MEM_PER_GPU`` x
   ``SLURM_GPUS_ON_NODE``; else the RAM. What it leaves now (``host_available``): a CPU run's memory.
@@ -128,7 +128,7 @@ def _limited_cgroup() -> tuple[float, float] | None:
     own or an ancestor (a Slurm job's limit sits on the job, its steps below it); None when no visible one has a
     limit. In use: the cgroup's usage less its inactive file cache, which the kernel reclaims before it would refuse
     an allocation (cgroup v2 ``memory.current`` - ``inactive_file``; v1 ``memory.usage_in_bytes`` -
-    ``total_inactive_file``)."""  # noqa: D205, D209
+    ``total_inactive_file``)."""
     try:
         own = [ln.split(":", 2) for ln in PROC_CGROUP.read_text().splitlines()]
     except OSError:
@@ -169,7 +169,7 @@ def _resident() -> float | None:
 
 def _slurm_limit() -> tuple[float, str] | None:
     """Return (bytes, the variables read) of Slurm's memory request for this job on this node (``SLURM_MEMORY``), None
-    when none is set or it is 0 (the whole node)."""  # noqa: D205, D209
+    when none is set or it is 0 (the whole node)."""
     for var, per in SLURM_MEMORY:
         mb, n = os.environ.get(var, "").strip(), os.environ.get(per, "").strip() if per else "1"
         if mb.isdigit() and n.isdigit():
@@ -183,7 +183,7 @@ def _limit() -> tuple[float, float, str] | None:
     None when none is known: the nearest limited cgroup (``_limited_cgroup``); where none is visible, Slurm's request
     (``_slurm_limit``: a container that mounts its own /sys has no cgroup filesystem, and the job's limit is enforced
     outside it), less this process's resident memory (the job's other processes are not visible
-    there)."""  # noqa: D205, D209
+    there)."""
     lim = _limited_cgroup()
     if lim is not None:
         return lim[0], lim[1], "cgroup"
@@ -193,20 +193,13 @@ def _limit() -> tuple[float, float, str] | None:
     return slurm[0], _resident() or 0.0, slurm[1]
 
 
-def host_memory() -> float:
-    """Return the bytes of host memory this process may use: its memory limit (``_limit``: a batch job's), else the
-    RAM."""  # noqa: D205, D209
-    lim = _limit()
-    return host_ram() if lim is None else min(lim[0], host_ram())
-
-
 def host_available() -> float:
     """Return the bytes of host memory available to this process now: the machine's available memory
     (``MemAvailable``, reclaimable page cache counted as available) and, under a known limit (``_limit``), no more
     than the limit less what is held against it and cannot be reclaimed. Without a limit a cgroup's usage is not
     subtracted: it counts page cache, which on a CI runner (every process of the job in one cgroup, after the installs)
     is most of the RAM, and left a run no memory at all. The memory of a device without memory statistics (the CPU),
-    as a GPU's limit less JAX's use is."""  # noqa: D205, D209
+    as a GPU's limit less JAX's use is."""
     try:
         info = dict(ln.split(":", 1) for ln in MEMINFO.read_text().splitlines() if ":" in ln)
         out = float(info["MemAvailable"].split()[0]) * 1024.0
@@ -221,7 +214,7 @@ def host_available() -> float:
 def host_note() -> str:
     """Return the numbers ``host_available`` decides from, for an error message: the machine's ``MemAvailable``, the
     nearest cgroup memory limit and the bytes it holds that cannot be reclaimed (or that none has a limit), and this
-    process's resident memory (``VmRSS``)."""  # noqa: D205, D209
+    process's resident memory (``VmRSS``)."""
     gb = lambda b: f"{b / 1e9:.2f} GB"  # noqa: E731
     try:
         info = dict(ln.split(":", 1) for ln in MEMINFO.read_text().splitlines() if ":" in ln)
@@ -245,7 +238,7 @@ def tallymap_cache() -> Path:
 
 def gate_envs() -> Path:
     """Return where the MC gate installs a base ref's environment: ``LUMEN_GATE_ENVS``, else ``gate`` under the cache
-    root."""  # noqa: D205, D209
+    root."""
     value = os.environ.get("LUMEN_GATE_ENVS")
     return Path(value) if value else cache_dir() / "gate"
 
@@ -268,7 +261,7 @@ def child_environment(
 ) -> dict[str, str]:
     """Return the environment of a gate side: the caller's JAX platforms back (``gate_parent_environment``); with
     ``path`` (the base side) one that imports only its own packages: no PYTHONPATH, PYTHONHOME, VIRTUAL_ENV or user
-    site from here, ``path`` as its PYTHONPATH, each of ``caches`` under ``cache`` (its own)."""  # noqa: D205, D209
+    site from here, ``path`` as its PYTHONPATH, each of ``caches`` under ``cache`` (its own)."""
     env = dict(os.environ)
     platforms = env.pop(GATE_PLATFORMS, None)
     if platforms is not None:

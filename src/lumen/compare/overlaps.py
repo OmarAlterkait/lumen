@@ -34,10 +34,9 @@ TOYS = Path(__file__).with_name("toys")  # the toys' GDMLs and sources (their re
 SEED = 3
 
 
-def toy_detector(gdml, spec, toy=None):
+def toy_detector(gdml, spec, toy):
     """Return the toy's detector, converted once into the cache (keyed by the GDML's content)."""
     group = SensorGroup("slab", rule="any_entry", lv=spec["sensor_lv"], settings={"entry_efficiency": 1.0})
-    toy = toy or gdml.stem
     recipe = Recipe(toy, spec["world"], groups=(group,))
     sha = sha256_file(gdml).removeprefix("sha256:")[:16]  # and the file's name, which the detector file records
     out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{Path(gdml).stem}-{sha}.lumen"
@@ -57,7 +56,7 @@ def geant4(d):
 def lumen_toy(det, spec, isotropic):
     """Return lumen's detected fraction and its error, mean time and its error, and the detected weight of one toy
     (``lumen.simulate`` at its defaults; the errors from the totals' per-photon moments, the mean time's by the delta
-    method of the ratio of its two totals)."""  # noqa: D205, D209
+    method of the ratio of its two totals)."""
     lam = HC / spec["energy_ev"]
     x = np.asarray(spec["source_mm"]) * 1e-3
     src = sources.Point(x, n_photons=float(PHOTONS), lam=lam, direction=None if isotropic else spec["direction"])

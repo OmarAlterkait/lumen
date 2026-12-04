@@ -5,7 +5,7 @@
     base.with_absorption("L_abs")                                  # a constant absorption length L_abs (m)
 
 Each name given (a lobe's ``params``, a length) is one of the model's declared parameters; the spec records where it
-is read (``used``), and the build maps that leaf to its key. A new channel comes after Geant4's (``CHANNEL_ORDER``),
+is read (``used``), and the build maps that leaf to its key. A new channel comes after Geant4's (``lumen.media.bulk``),
 so the existing channels keep their random numbers.
 """
 

@@ -70,5 +70,3 @@ def test_specular_and_refraction_maps_against_float64():
 def test_outcome_tables_are_consistent():
     assert len(outcomes.NAMES) == outcomes.N_OUTCOMES
     assert [outcomes.INDEX[k] for k in outcomes.NAMES] == list(range(outcomes.N_OUTCOMES))
-    for i in range(outcomes.N_OUTCOMES):
-        assert outcomes.DELTA[i] or i in (outcomes.GLOSSY, outcomes.DIFFUSE)  # the two drawn ones

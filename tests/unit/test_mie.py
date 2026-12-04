@@ -258,7 +258,7 @@ def test_the_mie_channel_comes_between_rayleigh_and_wls(liq):
     m = _with(liq, _mie_props(MIEHG_FORWARD=0.6, MIEHG_BACKWARD=0.3, MIEHG_FORWARD_RATIO=0.7))
     e = rules.medium(m)
     assert [c.name for c in e.medium.channels] == ["rayleigh", "mie"]
-    assert e.medium.channels[1].lobe is phase.MIE_HG and bulk.CHANNEL_ORDER == ("rayleigh", "mie", "wls")
+    assert e.medium.channels[1].lobe is phase.MIE_HG
     assert e.params["mie"]["lobe"] == {"g_forward": 0.6, "g_backward": 0.3, "forward_ratio": 0.7}
     ev = bulk.evaluate(e.medium, jax.tree_util.tree_map(lambda x: jnp.asarray(x, F32), e.params), F32(1239.841984 / 4))
     assert abs(float(ev["mu"][1]) - 1 / np.interp(4.0, [2.0, 4.5], [20.0, 5.0])) < 1e-6

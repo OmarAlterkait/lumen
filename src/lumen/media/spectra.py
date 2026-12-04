@@ -38,7 +38,7 @@ def kept(f):
 
 def g4_arrays(energy, intensity):
     """Return Geant4's sampler of a spectrum table as float32 arrays (interval starts e0, widths h, densities d, CDF
-    at the starts c): each knot interval drawn with its trapezoid mass, uniform in energy within it."""  # noqa: D205, D209
+    at the starts c): each knot interval drawn with its trapezoid mass, uniform in energy within it."""
     e, s = jnp.asarray(energy, F32), jnp.asarray(intensity, F32)
     h = e[1:] - e[:-1]
     mass = 0.5 * (s[1:] + s[:-1]) * h
@@ -50,7 +50,7 @@ def g4_arrays(energy, intensity):
 
 def invert(arrays, rand):
     """Return the coordinate (energy eV, or a table's own) of Geant4's sampler at a uniform in (0, 1): the exact
-    inverse CDF of ``g4_arrays``' tables."""  # noqa: D205, D209
+    inverse CDF of ``g4_arrays``' tables."""
     e0, h, d, c = arrays
     k = jnp.clip(jnp.searchsorted(c, rand, side="right") - 1, 0, e0.shape[0] - 1)
     x = jnp.where(d[k] > 0.0, jnp.maximum(rand - c[k], 0.0) / jnp.where(d[k] > 0.0, d[k], 1.0), 0.0)
@@ -75,7 +75,7 @@ def density(energy, intensity, at):
     """Return the normalised density (1/eV) of Geant4's sampler of a table at photon energies ``at``: 0 outside the
     table's span (never its end values). Reads the two knots of each energy's interval, not the whole table's
     ``interval_density``, so a caller inside the photon loop (a source's wavelength draw) holds no table of its
-    own."""  # noqa: D205, D209
+    own."""
     e, s = jnp.asarray(energy, F32), jnp.asarray(intensity, F32)
     tot = jnp.sum((s[1:] + s[:-1]) * (e[1:] - e[:-1]))
     i = _interval(e, at)
@@ -91,7 +91,7 @@ def interval_density(energy, intensity):
 
 def on_intervals(energy, values, at):
     """Return the value of the knot interval holding each photon energy ``at`` (``values`` one per interval of the
-    knots ``energy``): 0 outside the knots' span."""  # noqa: D205, D209
+    knots ``energy``): 0 outside the knots' span."""
     e = jnp.asarray(energy, F32)
     return jnp.where((at >= e[0]) & (at <= e[-1]), values[_interval(e, at)], 0.0)
 
@@ -111,7 +111,7 @@ def _zero_intervals(e, s):
 def covered(energy, intensity, e):
     """Return Geant4's sampler (``g4_arrays``) of a reference spectrum under the one defensive mixture
     (``lumen.transport.estimator``): (1 - e) p_ref + e c, c uniform in energy over the knot intervals without mass (a
-    live spectrum on the same knots can put light there); the sampler itself where there are none (e is not paid)."""  # noqa: D205, D209
+    live spectrum on the same knots can put light there); the sampler itself where there are none (e is not paid)."""
     en, s = jnp.asarray(energy, F32), jnp.asarray(intensity, F32)
     e0, h, d, c = g4_arrays(en, s)
     zero, Z = _zero_intervals(en, s)
@@ -122,7 +122,7 @@ def covered(energy, intensity, e):
 
 def covered_density(energy, intensity, at, e):
     """Return the density (1/eV) ``covered`` draws from at photon energies ``at`` (``density`` where nothing is
-    covered). Reads the knots of each energy's interval, as ``density`` does."""  # noqa: D205, D209
+    covered). Reads the knots of each energy's interval, as ``density`` does."""
     en, s = jnp.asarray(energy, F32), jnp.asarray(intensity, F32)
     p = density(en, s, at)
     zero, Z = _zero_intervals(en, s)
@@ -153,7 +153,7 @@ class Spectrum:
 
 def geant4_spectrum(name, energy, intensity) -> Spectrum:
     """Return a WLSCOMPONENT table as a ``Spectrum`` (Geant4's sampler: ``g4_arrays``), refusing negative intensities
-    or no mass."""  # noqa: D205, D209
+    or no mass."""
     e, s = np.asarray(energy, np.float64), np.asarray(intensity, np.float64)
     if np.any(s < 0) or not np.sum(0.5 * (s[1:] + s[:-1]) * np.diff(e)) > 0:
         raise ValueError(f"spectrum {name!r}: needs a non-negative intensity with positive integral")

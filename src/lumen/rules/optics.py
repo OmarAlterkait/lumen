@@ -146,13 +146,13 @@ def table(p: schema.Property, out: str):
 
 def index(p: schema.Property):
     """Return a complex index's real part (> 0, a metal's below 1): its (law, parameters) for a table, its value for
-    a constant."""  # noqa: D205, D209
+    a constant."""
     return table(p, "real_index") if is_table(p) else float(p.value)
 
 
 def extinction(p: schema.Property):
     """Return a complex index's imaginary part (>= 0: an absorbing medium's; 0 a dielectric): its (law, parameters)
-    for a table, its value for a constant. A negative value (a medium that amplifies) is refused."""  # noqa: D205, D209
+    for a table, its value for a constant. A negative value (a medium that amplifies) is refused."""
     if np.any(np.asarray(p.value, np.float64) < 0.0):
         raise OpticsRefused(f"{p.key}: an extinction index is >= 0 (an absorbing medium), got {np.min(p.value):g}")
     return table(p, "extinction") if is_table(p) else float(p.value)
@@ -279,7 +279,7 @@ def _check_medium(props: dict, what: str, settings=None):
 
 def _check_scintillation(props: dict, what: str):
     """Refuse a scintillation spectrum, share, decay or rise time outside its declared range (``keys.PARAMS``, the
-    range ``Params.set`` checks a calibration against): a negative time would emit before the deposit."""  # noqa: D205, D209
+    range ``Params.set`` checks a calibration against): a negative time would emit before the deposit."""
     for k in (k for c in SCINTILLATION_KEYS.values() for k in c if k in props):
         v = props[k].value
         if not traced(v) and not np.all(admits(np, np.asarray(v, np.float64), *PARAMS[k].range)):
@@ -316,7 +316,7 @@ def _check_group_velocity(props: dict, what: str):
     """Refuse a user GROUPVEL (table or constant) outside (0, c], ``c`` lumen's exact ``units.C_VACUUM``: one written in
     mm / ns (Geant4's internal unit) is 1000 times too fast. A speed derived from RINDEX is Geant4's, never refused
     (``laws.geant4_group_index``: G4MaterialPropertiesTable::CalculateGROUPVEL replaces a v_g < 0 or > c / n
-    by c / n)."""  # noqa: D205, D209
+    by c / n)."""
     if "GROUPVEL" in props and not traced(props["GROUPVEL"].value):  # a traced value is checked where concrete
         v = np.asarray(props["GROUPVEL"].value, np.float64)
         if not np.all(admits(np, v, *PARAMS["GROUPVEL"].range)):  # the one domain: Params.set checks the same
@@ -465,7 +465,7 @@ def medium(material: schema.Material, name: str | None = None):
 # ------------------------------------------------------------------------------------------------------- surfaces
 def complex_index(s: schema.Surface) -> bool:
     """Return whether a surface's reflectance is its complex index's (REALRINDEX + i IMAGINARYRINDEX without
-    REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity, on any surface type)."""  # noqa: D205, D209
+    REFLECTIVITY: G4OpBoundaryProcess::CalculateReflectivity, on any surface type)."""
     pr = s.properties
     return "REFLECTIVITY" not in pr and "REALRINDEX" in pr and "IMAGINARYRINDEX" in pr
 
@@ -474,7 +474,7 @@ def _metal_path(s: schema.Surface, model: str, finish: str, what: str) -> str:
     """Return the path of Geant4's DielectricMetal reading of a surface: "mirror", "glisur" (the facet path at
     1 - polish), "unified" (spike / lobe / back / Lambert) or "unified_normal" (the same at sigma_alpha 0, where
     GetFacetNormal returns the normal: the lobe is the spike), refusing a polish or sigma_alpha outside the range the
-    facet samplers cover."""  # noqa: D205, D209
+    facet samplers cover."""
     if complex_index(s):
         if finish != "polished" and not (model == "glisur" and s.value >= 1.0):
             raise OpticsRefused(f"{what}: a complex index on a ground finish (the facet's Fresnel) is not supported")
@@ -497,7 +497,7 @@ def _metal_path(s: schema.Surface, model: str, finish: str, what: str) -> str:
 def _metal_entry(s: schema.Surface, path: str, refl, eff):
     """Return (type, params, far side) of a DielectricMetal path, the absorbed share detected with ``eff``; with a
     TRANSMITTANCE the type transmits straight on (``types.transmitting``), and into a medium without RINDEX that
-    share is absorbed where it lands (Geant4 transmits without a RINDEX check, then kills at the next step)."""  # noqa: D205, D209
+    share is absorbed where it lands (Geant4 transmits without a RINDEX check, then kills at the next step)."""
     pr = s.properties
     lobes = {"p_spike": fraction(pr, "SPECULARSPIKECONSTANT", 0.0), "p_lobe": fraction(pr, "SPECULARLOBECONSTANT", 0.0),
              "p_back": fraction(pr, "BACKSCATTERCONSTANT", 0.0)}  # fmt: skip
@@ -525,7 +525,7 @@ def _ordinary(stype, params: dict, far_side=None, **kw) -> SurfaceEntry:
 
 def _dielectric(s: schema.Surface, finish: str, what: str, refl, eff):
     """Return (type, params, far side, between-same-material skip) of a dielectric_dielectric surface, the absorbed
-    share (Geant4's DoAbsorption) detected with ``eff`` (Geant4's default 0, ``DEFAULT_EFFICIENCY``)."""  # noqa: D205, D209
+    share (Geant4's DoAbsorption) detected with ``eff`` (Geant4's default 0, ``DEFAULT_EFFICIENCY``)."""
     if complex_index(s):  # Geant4's cut R would be the complex index's Fresnel reflectance: no type of lumen's has it
         raise OpticsRefused(f"{what}: a complex index (REALRINDEX, IMAGINARYRINDEX) without REFLECTIVITY on a "
                             "dielectric_dielectric surface (Geant4 takes its R from it, CalculateReflectivity) is not "
@@ -591,7 +591,7 @@ VALUE_RULES = ValueRules(value_key, detector_defaults)  # what applying paramete
 def _reading(s: schema.Surface):
     """Return (type, params, far side, between-same-material skip) of Geant4 11's reading of an optical surface, its
     absorbed share detected with EFFICIENCY (Geant4's default 0): the one reading of a surface, a sensor's or not, and
-    its one list of refusals (see the module docstring)."""  # noqa: D205, D209
+    its one list of refusals (see the module docstring)."""
     model, finish, type_ = s.model, s.finish, s.type
     what = f"opticalsurface {s.name!r} ({model} {finish} {type_})"
     pr = s.properties

@@ -70,19 +70,19 @@ def markdown(rows) -> str:
               ("date", lambda r: r["date"])]  # fmt: skip
     named = [("detector", lambda r: r["detector"]), ("quantity", lambda r: r["quantity"])]
     sections = (
-        ("Charge", "charge", lambda r: True),
-        ("Geant4 events", "events", lambda r: True),
-        ("Gradients", "gradients", lambda r: True),
-        ("Geometry import", "geometry", lambda r: True),
-        ("Overlaps through the step", "overlaps", lambda r: True),
+        ("Charge", "charge"),
+        ("Geant4 events", "events"),
+        ("Gradients", "gradients"),
+        ("Geometry import", "geometry"),
+        ("Overlaps through the step", "overlaps"),
     )
     out += ["## Summary", "", "| check | detector | gated rows passing |", "|---|---|---|"]
     for (c, d), rs in sorted(_by_detector(rows).items()):
         g = [r for r in rs if r["pass"] is not None]
         out.append(f"| {c} | {d} | {sum(bool(r['pass']) for r in g)} of {len(g)} |")
     out.append("")
-    for title, check, keep in sections:
-        sel = [r for r in by.get(check, []) if keep(r)]
+    for title, check in sections:
+        sel = by.get(check, [])
         if not sel:
             continue
         gated = [r for r in sel if r["pass"] is not None]
@@ -96,7 +96,7 @@ def markdown(rows) -> str:
 
 def table(rows) -> str:
     """Return rows as they come from a check (no environment yet) as one Markdown table: detector, quantity, value
-    with its error, z and the verdict."""  # noqa: D205, D209
+    with its error, z and the verdict."""
     cols = [
         ("detector", lambda r: r["detector"]),
         ("quantity", lambda r: r["quantity"]),

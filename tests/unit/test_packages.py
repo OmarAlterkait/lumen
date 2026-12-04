@@ -13,7 +13,7 @@ from lumen.compare import cli
 @pytest.fixture
 def package(monkeypatch, tmp_path):
     mod = types.ModuleType("toy_package")
-    mod.DETECTORS = {"toy": ("RECIPE", "gdml/toy.gdml", {"mapping": "gdml/map.json"})}
+    mod.DETECTORS = {"toy": api.DetectorEntry("RECIPE", "gdml/toy.gdml", {"mapping": "gdml/map.json"})}
     mod.REFERENCES = tmp_path / "references.json"
     monkeypatch.setitem(sys.modules, "toy_package", mod)
     return mod

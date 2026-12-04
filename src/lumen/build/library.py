@@ -40,6 +40,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import warnings
+import weakref
 from collections import Counter
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -170,7 +171,7 @@ def _border_groups(df, tree, groups):
 
 def _sensor_entry(rec, how, eff=None, exit_=False):
     """Return a border sensor's SensorEntry (``lumen.rules.optics.sensor``); it records its surface, group and direction
-    (``SensorEntry``)."""  # noqa: D205, D209
+    (``SensorEntry``)."""
     e = rules.sensor(rec, eff=eff, per_normal=how.per_normal)
     return dataclasses.replace(e, surface=rec.name, group=how.prefix, exit=exit_)
 
@@ -498,7 +499,7 @@ def border_bindings(df, tree) -> dict:
 
 def _one_reading(s, pvs, hows):
     """Return the first of a border's touching instances ``pvs`` read as a sensor (``hows``), None: none is; fail
-    closed when some are and some are not, or two ways (one border is one surface)."""  # noqa: D205, D209
+    closed when some are and some are not, or two ways (one border is one surface)."""
     sel = [n for n in pvs if n in hows]
     if sel and (len(sel) != len(pvs) or len({hows[n] for n in sel}) != 1):
         raise lookup.OpticsError(f"border surface {s!r}: its instances are read two ways ({len(sel)} of {len(pvs)} "
@@ -564,10 +565,15 @@ def model_medium_entry(m, rec, name):
     return lookup.MediumEntry(spec.medium, spec.params), sources
 
 
+# a MediumModel of your own -> the lobe names already checked for it (``lumen._core.checks``, at its first build):
+# weak keys, so a model a caller drops is not held for the process's life
+_CHECKED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
 def _check_medium(m, spec):
     for ch in spec.lobes:
         lobe = next(c.lobe for c in spec.medium.channels if c.name == ch)
-        done = models._CHECKED.setdefault(m, set())
+        done = _CHECKED.setdefault(m, set())
         if lobe.name in done:
             continue
         checks.check_lobe(lobe, spec.params[ch].get("lobe", {}), f"medium model {m.name!r} ({lobe.name})")
@@ -587,7 +593,7 @@ def _model(table, name, what, kind):
 
 def material_medium(rec: schema.Material, user=None):
     """Return (library name, MediumEntry, sources by param path) of a material: lumen's own model of its name
-    (``MEDIA``), else the medium model of that name in ``user`` ({name: MediumModel}, ``models.model_table``)."""  # noqa: D205, D209
+    (``MEDIA``), else the medium model of that name in ``user`` ({name: MediumModel}, ``models.model_table``)."""
     name = rec.optics.name
     if name in MEDIA:
         return MEDIA[name](rec)
