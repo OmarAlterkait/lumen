@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/ci/local.sh [REV]: GitHub's CPU checks (.github/workflows/ci.yml) as the workflow writes them, on a committed
 # revision (default HEAD), before it is pushed (docs/dev/README.md: nothing goes to GitHub unless this passes on that
-# exact commit).
+# exact commit). It gates the repository it is run from, lumen or a family: cd ../lumen-wc && ../lumen/tools/ci/local.sh
 #
 # Every job of the workflow and every matrix combination is a cell (tools/ci/local_matrix.py reads the matrix, the
 # pins, the shard split, the pytest flags and -n from the workflow file): a fresh clone of the commit, a fresh
@@ -24,7 +24,8 @@ BASE=${LUMEN_CI_DIR:-${TMPDIR:-/tmp}/lumen-ci}; D=$BASE/${REV:0:12}-$(date +%Y%m
 mkdir -p "$D" || exit 2
 command -v uv >/dev/null || { echo "local.sh: uv is needed (it supplies each job's Python)"; exit 2; }
 WF=$D/ci.yml; git -C "$REPO" show "$REV:.github/workflows/ci.yml" > "$WF" || exit 2
-PARSER=$REPO/tools/ci/local_matrix.py; git -C "$REPO" show "$REV:tools/ci/local_matrix.py" > "$D/local_matrix.py" 2>/dev/null \
+PARSER=$(dirname "$(readlink -f "$0")")/local_matrix.py  # (a family's: this script's)
+git -C "$REPO" show "$REV:tools/ci/local_matrix.py" > "$D/local_matrix.py" 2>/dev/null \
   && PARSER=$D/local_matrix.py  # (the commit's own parser when it has one)
 if python3 -c "import yaml" 2>/dev/null; then PY=(python3); else PY=(uv run -q --no-project --with pyyaml python); fi
 "${PY[@]}" "$PARSER" "$WF" "$REPO" "$REV" "$D" > /dev/null || exit 2

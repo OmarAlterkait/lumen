@@ -77,15 +77,16 @@ What runs where:
 
 | Where | Runs |
 |---|---|
-| before every push, on the commit to be pushed: `tools/ci/local.sh [REV]` | every job of `.github/workflows/ci.yml` as the workflow writes it (its matrix, pins, shards, pytest flags and `-n` read from the file), each in a fresh clone and virtual environment on a machine sized like GitHub's runner (4 CPUs, 16 GB, the limit visible to lumen); one Slurm job per cell with `LUMEN_CI_SBATCH` set to the site's sbatch options |
+| before every push, on the commit to be pushed: `tools/ci/local.sh [REV]` | every job of `.github/workflows/ci.yml` as the workflow writes it (its matrix, pins, shards, pytest flags and `-n` read from the file), each in a fresh clone and virtual environment on a machine sized like GitHub's runner (4 CPUs, 16 GB, the limit visible to lumen); one Slurm job per cell with `LUMEN_CI_SBATCH` set to the site's sbatch options. Run from a family checkout (`cd ../lumen-wc && ../lumen/tools/ci/local.sh`), the same for that family's workflow |
 | GitHub, every push and pull request (`.github/workflows/ci.yml`) | lint (ruff, mypy, the site-path check); the unit tier without the tests marked `slow`, in 4 shards on Python 3.10 and 3.13; the photon loop's CPU target |
+| GitHub, every push and pull request to a family (its `.github/workflows/ci.yml`) | lint (its pre-commit hooks); its tests without those marked `slow`, against the lumen it pins, on Python 3.10 and 3.13 (the notebooks skip themselves without a GPU) |
 | a GPU host, before a merge to main and before a tag: `tools/ci/gpu.sh ../lumen-wc ../lumen-tpc` | the physics tier, the `slow` unit tests, the examples, each family's tests and notebooks and its MC gate (bitwise) |
 | the families, before a release | the gradient gates on 64 seeds; the comparisons with Geant4, WCSim and LArSoft |
 
 Results are bitwise reproducible on one GPU model only (architecture.md, "Engineering"); a change meant to keep outputs
 identical is checked bitwise by the MC gate, which runs the base and the change on the same GPU.
 
-**Nothing goes to GitHub unless `tools/ci/local.sh` passes on that exact commit.** GitHub's CI is the record, not
+**Nothing goes to GitHub, in lumen or a family, unless `tools/ci/local.sh` passes on that exact commit.** GitHub's CI is the record, not
 the test: run the gate on the commit you will push (a branch, a pull request's head or a tag alike), and push
 only when it prints PASS for every cell. A change after the run is a new commit and needs a new run.
 
