@@ -227,6 +227,12 @@ def cell_count(layouts) -> int:
     return sum(c for c, _ in readout(tuple(layouts)).outputs().values())
 
 
+def histogram_cells(layouts) -> int:
+    """Return the cells of the groups' histograms of ``layouts`` (``histograms``' arrays: every output but the
+    arrivals)."""  # noqa: D205, D209
+    return sum(c for k, (c, _) in readout(tuple(layouts)).outputs().items() if k not in ARRIVALS) if layouts else 0
+
+
 MAX_CELLS = (1 << 31) - 1  # a launch's cells of one output are int32 indices (``readout``): below 2^31 each
 
 

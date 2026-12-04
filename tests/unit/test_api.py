@@ -338,11 +338,12 @@ def test_a_run_s_photon_counts_are_positive_whole_numbers(converted):
 
 
 def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
-    """One read of the free bytes plans a run (``lumen._memory.Plan``): they must hold the readout's float32 cells
-    twice (the histograms at the run's end); the photons per launch are halved until their rows fit their share beside
-    the cells; a launch's record slots are the most whose launch (tallymap's statement, ``tm.max_cells``; a jax.vmap's
-    members' records held beside one launch) fits its share beside the cells and its rows, and whose records, held
-    after it, leave the readout's least launch its share; a readout launch takes its share beside the records held.
+    """One read of the free bytes plans a run (``lumen._memory.Plan``): the histograms built at the run's end (a copy
+    of the groups' cells, ``fill.histogram_cells``) must fit their share beside the readout's float32 cells; the photons
+    per launch are halved until their rows fit their share beside the cells; a launch's record slots are the most
+    whose launch (tallymap's statement, ``tm.max_cells``; a jax.vmap's members' records held beside one launch) fits
+    its share beside the cells and its rows, and whose records, held after it, leave the readout's least launch its
+    share; a readout launch takes its share beside the records held.
     A launch with values starts at one slot per row, then the counts' power of two; under a trace the slots are the
     most its share holds; records= is the power of two at or above it, a MemoryError when it does not fit; not one
     slot is RecordsUnknown."""
@@ -357,12 +358,14 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     r = tuple(x.layout for x in api._layouts(det, None))
     fields = runner.record_fields((), False)
     floats = fill.cell_count(r) * ro.CELL_BYTES  # the run's float32 cells
+    hist = fill.histogram_cells(r) * ro.CELL_BYTES  # their histograms at the run's end
+    assert 0 < hist < floats  # (the arrivals are not histograms)
     least = api._least_readout(r, False, "auto")
     slot = sum(np.dtype(dt).itemsize for _, dt in fields)
     free = [floats + 4 * least]
     monkeypatch.setattr(_memory, "free", lambda backend: free[0])
 
-    def start(f, kept=floats, batch=1):
+    def start(f, kept=floats, batch=1, end=0.0):
         free[0] = f
         return _memory.Plan.start(
             "auto",
@@ -370,6 +373,7 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
             least=least * batch,
             slot_bytes=slot * batch,
             records=lambda room: runner.records_room(room, fields, False, "auto", batch),
+            end=end,
         )
 
     plan = start(floats + 4 * least)
@@ -406,8 +410,9 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     spans = [sp for b in blocks for sp in b.spans if sp is not None]
     assert len(blocks) > 1 and sum(b - a for a, b in spans) == sum(x.n_sensors for x in r)
     assert [b.arrivals for b in blocks] == [True] + [False] * (len(blocks) - 1)
-    with pytest.raises(MemoryError, match="twice at the run's end"):
-        start(2 * floats)
+    assert start(floats + k * hist, end=hist).end == hist  # the histograms fit their share beside the cells
+    with pytest.raises(MemoryError, match="histograms built from them at the run's end"):
+        start(floats + k * hist - 1.0, end=hist)
     pieces = [_memory.pieces(n, m) for n, m in ((10, 10), (10, 9), (10, 5), (10, 4), (10, 1), (3, 1))]
     assert pieces == [1, 2, 2, 4, 10, 3]  # a power of two, or one unit each
     assert [_memory.floor2(x) for x in (0.5, 1, 3, 4, 1000.0)] == [0, 1, 2, 4, 512]
@@ -944,8 +949,9 @@ def test_a_run_fits_a_ci_runner_s_memory(converted, monkeypatch, tmp_path, backe
 def test_a_run_at_the_edge_of_its_memory_runs_within_it(tmp_path, monkeypatch, backend):
     """With the host's available memory pinned at the edge of what a run needs (lumen._env's /proc files), the plan
     runs the photons in several launches and the readout in several blocks of sensors, and the run's measured peak
-    memory (the process's VmHWM, reset after a first run compiled everything) is within the bytes it was given. The
-    light is the one-launch run's, to the launches' float32 sums."""
+    memory (the process's VmHWM, reset after a first run compiled everything, its end's histograms included) is within
+    the bytes it was given. The light is the one-launch run's, to the launches' float32 sums. Below the cells and
+    their histograms (the run's end, ``fill.histogram_cells``) the run is refused before it starts: a MemoryError."""
     import jax
     from test_env import _host
 
@@ -986,6 +992,10 @@ def test_a_run_at_the_edge_of_its_memory_runs_within_it(tmp_path, monkeypatch, b
     np.testing.assert_allclose(np.asarray(got.arrivals), np.asarray(want.arrivals), rtol=1e-6)
     for name, h in want.groups.items():
         np.testing.assert_allclose(np.asarray(got.groups[name].time), np.asarray(h.time), rtol=1e-5, atol=1e-6)
+    end = (fill.cell_count(r) + fill.histogram_cells(r)) * 4  # the cells and their histograms, at the run's end
+    _host(monkeypatch, tmp_path / "host2", "0::/user.slice\n", {}, (end - 8192) / 1e9, resident_gb=0.0)
+    with pytest.raises(MemoryError, match="histograms built from them at the run's end"):
+        lumen.simulate(det, src, samples=n, seed=3, gate=gate, backend=backend)
 
 
 def test_a_run_s_first_launch_starts_at_the_slots_an_earlier_launch_needed(converted):

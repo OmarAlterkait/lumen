@@ -1005,6 +1005,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             least=_least_readout(r, derivative, backend) * batch,
             slot_bytes=sum(np.dtype(dt).itemsize for _, dt in fields) * copies,
             records=lambda room: runner.records_room(room, fields, derivative, backend, batch),
+            end=fill.histogram_cells([x.layout for x in layouts if x.group is not None]) * ro.CELL_BYTES * copies,
         )
         size = size0 if chunk is not None or probes else plan.photons(size0, _row_bytes(emit) * copies)
         emit_rows = lambda first, count: _active(emit(first, size), count)  # noqa: E731

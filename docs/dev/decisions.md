@@ -460,6 +460,13 @@ several each:
 - Records and the readout were planned apart: a run could give its records the readout's bytes and then not fit one
   readout launch (RecordsUnknown at 34 MB in 0.2.3 for a run that fits). The slots now leave the readout's least
   launch its share (`Plan.slots`).
+- The run's end was the one allocation sized outside the share: its histograms (a copy of the groups' cells, in
+  their shapes; donating the cells does not help, XLA aliases only buffers of one shape) beside the kept cells were
+  checked as "twice the cells". On an A100 limited to 1.98 GB, Super-K gated to 9 us held exactly the cells (0.947 GB)
+  before them and 0.970 GB more after them, for 0.946 GB of arrays (XLA's GPU memory analysis: 528 B of temp), a
+  peak of 1.924 GB over the 1.893 GB stated: the pool gave the 0.93 GB time histogram a larger free piece. The end is
+  now stated from its shapes (`fill.histogram_cells`) and within its share (`Plan.start`): that run is refused with
+  a MemoryError, and runs from 2.96 GB, peak 1.898 GB.
 **Known cost.** Under jax.jit or jax.vmap a launch's slots are its room (the count cannot reach the host first); on a
 large host that is many slots (Super-K, two vmap members, CPU: 2^27 slots, 18.8 GB peak, 19 s). A readout stage does
 not see vmap members (it plans per member from JAX's default device's free bytes).

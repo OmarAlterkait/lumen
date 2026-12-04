@@ -104,8 +104,8 @@ def pieces(n: int, most: int) -> int:
 class Plan:
     """A run's memory: the bytes ``free`` when it started, the bytes it ``kept`` across its launches (its float32
     cells), the bytes of its ``least`` readout launch, the bytes one record slot holds after its launch
-    (``slot_bytes``), and tallymap's statement of the records (``records``: a launch's room in bytes -> the most slots
-    it holds)."""  # noqa: D205, D209
+    (``slot_bytes``), tallymap's statement of the records (``records``: a launch's room in bytes -> the most slots
+    it holds), and the bytes of the run's ``end`` (its histograms, built from the kept cells beside them)."""  # noqa: D205, D209
 
     free: float
     kept: float
@@ -114,18 +114,22 @@ class Plan:
     records: Callable[[float], int]
     backend: str
     parts: int  # (``split``)
+    end: float = 0.0
 
     @classmethod
-    def start(cls, backend, kept: float, least: float, slot_bytes: float, records) -> Plan:
-        """Return the plan of a run (one read of ``free``). MemoryError when the free bytes do not hold the kept cells
-        twice: the run's histograms are built from them at its end (``lumen.readout.fill.histograms``), beside them."""  # noqa: D205, D209
-        f = free(backend)
-        if 2 * kept >= f:
-            raise MemoryError(f"the readout's cells need {kept / 1e9:.2f} GB (float32), twice at the run's end, "
-                              f"over the {f / 1e9:.2f} GB free ({free_note(backend)}): shorten the readout gates, "
-                              "widen the time spreads' declared lower ranges (coarser nodes) or give a smaller "
-                              "chunk")  # fmt: skip
-        return cls(f, kept, least, slot_bytes, records, backend, split(backend))
+    def start(cls, backend, kept: float, least: float, slot_bytes: float, records, end: float = 0.0) -> Plan:
+        """Return the plan of a run (one read of ``free``). MemoryError when the run's ``end`` does not fit its share
+        beside the kept cells: its histograms (``lumen.readout.fill.histograms``: a copy of the groups' cells, in their
+        shapes, which XLA cannot alias to the flat cells) are one more allocation in the device's memory, sized as a
+        launch is (``share``)."""  # noqa: D205, D209
+        f, parts = free(backend), split(backend)
+        if end > share(f, kept, parts):
+            raise MemoryError(f"the readout's cells need {kept / 1e9:.2f} GB (float32) and the histograms built from "
+                              f"them at the run's end {end / 1e9:.2f} GB, over the {f / 1e9:.2f} GB free "
+                              f"({free_note(backend)}; one launch takes 1/{parts} of the bytes beside the cells): "
+                              "shorten the readout gates, widen the time spreads' declared lower ranges (coarser "
+                              "nodes) or give a smaller chunk")  # fmt: skip
+        return cls(f, kept, least, slot_bytes, records, backend, parts, end)
 
     def photons(self, size: int, row_bytes: float) -> int:
         """Return the photons per launch: ``size`` halved until their rows (``row_bytes`` each) fit their share and

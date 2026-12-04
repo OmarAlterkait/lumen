@@ -360,7 +360,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen._memory` |
 | `not one unit fits` | `MemoryError` | `lumen._memory` |
 | `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen._memory` |
-| `the readout's cells need <kept> GB (float32), twice at the run's end, over the <f> GB free (<free_note>): shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen._memory` |
+| `the readout's cells need <kept> GB (float32) and the histograms built from them at the run's end <end> GB, over the <f> GB free (<free_note>; one launch takes 1/<parts> of the bytes beside the cells): shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen._memory` |
 | `(a message built at run time)` | `_closure_error` | `lumen.api` |
 | `<name>: its detector file asks for precision <want> (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <got> the layers it needs <want> for would not be tracked: load it in <want> (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
 | `<out> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.api` |

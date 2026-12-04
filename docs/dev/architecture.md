@@ -198,9 +198,10 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   part states, each an upper bound of what it holds, once per copy the run holds (a derivative's tangents, every
   jax.vmap member): tallymap's for its launches (`tm.max_cells` of a Records output, `tm.call_memory` of the
   readout's exact cells), lumen's arrays from their shapes, a readout stage's rows (`readout.detection.rows_map`).
-  The run keeps its float32 cells (twice at its end); beside them a photon-loop launch, beside its rows, may take its
-  share of the free bytes, as may a readout launch beside the records the launch holds; and a launch's records leave
-  the readout's least launch its share. The share is all of the free bytes on the host, half of them in a GPU's pool,
+  The run keeps its float32 cells; beside them a photon-loop launch, beside its rows, may take its share of the free
+  bytes, as may a readout launch beside the records the launch holds, and the run's end, its histograms (a copy of
+  the groups' cells, `fill.histogram_cells`; a run whose end does not fit is refused before it starts); and a
+  launch's records leave the readout's least launch its share. The share is all of the free bytes on the host, half of them in a GPU's pool,
   where the kept arrays split the free bytes into pieces (`_memory.split`; decisions.md, 32). A launch with values
   starts at one slot per row, or at the slots an earlier run's launch of its detector and shape needed (`api._SLOTS`,
   the one thing kept between runs: a launch past its slots is poisoned and runs again, which doubles an SK run of one

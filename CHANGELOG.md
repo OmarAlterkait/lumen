@@ -23,6 +23,14 @@ now, and what to do.
 - **Records leave the readout room.** A run could give its records the bytes its readout needed and then stop with
   `RecordsUnknown` (0.2.3: at 34 MB, for a run that fits in two launches); the slots now leave the readout's least
   launch its share.
+- **A run's end is planned as a launch is.** The histograms built from the readout's cells at a run's end (a copy of
+  the groups' cells: XLA cannot reuse the cells' buffers for arrays of another shape) were checked only against the
+  free bytes as "the cells twice"; in a GPU's pool that one 0.9 GB allocation took more than its bytes (Super-K gated
+  to 9 us on an A100 limited to 1.98 GB: 1.924 GB peak over the 1.893 GB stated), so near the limit a run could fail
+  with the device's out-of-memory error. The histograms are now stated from their shapes (`fill.histogram_cells`) and
+  must fit their share beside the cells, as every launch does: that run is refused with a MemoryError before it
+  starts, and runs within its plan from 2.96 GB (peak 1.898 GB). On the host the check is the cells and their
+  histograms (it was the cells twice): a CPU run needs slightly less.
 - **`lumen.run.trace` takes `capacity`.** Its counted mode (slots from a count, retraced per launch) is removed: it was
   slower than the loop (Super-K, CPU: 2.3x for 2^16 photons, 3.8x for a gradient). A script calling `trace` without
   `capacity` fails: pass the slots (`lumen.run.run` does).
