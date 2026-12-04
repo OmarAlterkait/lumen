@@ -786,6 +786,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `sensor group <group>: value set <set_name> has no waveform readout (readout <readout>); use a value set with a pulse and readout 'waveform'` | `ValueError` | `lumen.readout.waveform` |
 | `waveform_nll: data of shape <shape>, the expected waveform is <shape>` | `ValueError` | `lumen.readout.waveform` |
 | `recipe <name> needs the inputs <missing>` | `ValueError` | `lumen.recipe` |
+| `recipe <name>: made as <name> with detector volume <detector_volume>, not its base's <detector_volume>` | `ValueError` | `lumen.recipe` |
 | `recipe input <name>: <p> is not a file (an input is one file, recorded by its sha256)` | `ValueError` | `lumen.recipe` |
 | `<pre> -> <post>: type <name> (<reason>) would put the photon into the opaque medium <medium>` | `BoundaryError` | `lumen.rules.boundary` |
 | `<what>: precision="float64"<asked> needs JAX's 64-bit mode, which is off: set JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) before any JAX array is made` | `ValueError` | `lumen.rules.navigation` |
