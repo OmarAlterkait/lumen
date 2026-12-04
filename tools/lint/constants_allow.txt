@@ -24,7 +24,7 @@ build/placements.py | <module> | 1000 | 1 | choice | stated in place: points per
 build/placements.py | <module> | 16 | 2 | choice | stated in place: ... at least this many per instance
 build/placements.py | <module> | 4 | 1 | choice | stated in place: holders recorded per point
 build/placements.py | <module> | 8 | 1 | choice | stated in place: the report shows at most this many families
-build/placements.py | _point | 1e-06 | 1 | choice | no stated reason in place
+build/placements.py | <module> | 1e-06 | 1 | choice | stated in place: a probe line's start strictly outside the box
 build/placements.py | _sample | 4 | 1 | choice | line comment (shared by its literals): twice the step in: its neighbours one in
 build/tracked.py | <module> | 3 | 1 | choice | stated in place: error messages show at most this many names
 compare/charge.py | <module> | 20261107 | 1 | choice | no stated reason in place
