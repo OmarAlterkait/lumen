@@ -462,6 +462,16 @@ def test_every_readout_refuses_an_event_split_light_and_names_light_event():
         f(h)
 
 
+def test_a_pe_readout_has_no_hits_and_says_so():
+    """A value set of readout 'pe' (ICARUS's) has photoelectron counts only: expected_hits refuses it by name, as
+    expected_waveform does (lumen 0.2.3 failed in it with a bare KeyError 'charge_scale', or read it out as hits)."""
+    m = toys.model(readout="pe")
+    h, p = toys.hist(m), toys.params(m)
+    assert np.all(np.asarray(rd.pe(h, p)) > 0)
+    with pytest.raises(ValueError, match="value set toy has no hits readout \\(readout 'pe'\\)"):
+        rd.expected_hits(h, p)
+
+
 def test_the_waveform_variance_is_above_the_noise_where_no_light_arrives():
     """The pulse folds of the density are non-negative (their FFT round-off is not): the variance is at least the
     noise's, so waveform_nll is finite at a small noise; a waveform readout needs a noise > 0 (refused at load)."""

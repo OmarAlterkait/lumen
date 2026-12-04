@@ -552,14 +552,15 @@ def expected_hits(light, params) -> ExpectedHits:
     """Return the expected hits per sensor (see the module docstring)."""
     h = histograms(light)
     m = h.model
+    if m.readout == "pe":
+        raise ValueError(f"sensor group {h.group!r}: value set {m.set_name} has no hits readout (readout 'pe'); use a "
+                         "value set with readout 'hits' or 'waveform'")  # fmt: skip
     v = values(h, params)
     pe_s = expected_pe(h, v)
     g0, g1 = h.gate
     mu = pe_s + v["dark_rate"] * S_PER_NS * (g1 - g0)
-    H, late, early = masses(h, v) if h.time is not None else (None, None, None)
+    H, late, early = masses(h, v)
     e = ExpectedHits(pe_s, mu, None, recorded(m, v), H, late, early, v, h)
-    if H is None:
-        return e
     cdf, sf = spread(h, v)
 
     def block(s, b):  # the recorded windows' light over the gate of sensors [s, s + b)
