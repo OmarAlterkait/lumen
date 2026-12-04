@@ -51,6 +51,13 @@ now, and what to do.
   (-inf, hi] as log(hi - v) (a RINDEX, [1, inf), was varied as its value, so a fit could step it below 1 and raise);
   [0, inf) stays in log and (-inf, inf) its value. Such a key's vector entries change meaning, and a value at its end
   is refused.
+- **`tools.coverage` starts each toy's fit where a fit of data starts and counts only fits that converged.** Each
+  fit started at the truth, and a toy whose error was infinite (an undetermined direction: pull 0) counted as covered,
+  so coverage read near 100 % exactly when the fit was weakest (ICARUS: pull width 0.24 from the truth in 3 steps
+  against 0.94 from the detector's values in 10). Fits now start at the space's vector (`Space.vector`: the values it
+  was made from; `x0=` among the fit settings still chooses another), and `CoverageResult.converged` (T,) says which
+  toys converged with every error finite; `pulls` (C, P) and `covered` are of those only, and `fits` / `sigma` keep
+  every toy. Coverage numbers change; a script reading `len(cov.pulls)` as the number of toys reads the converged ones.
 
 ### Fixed
 
@@ -80,6 +87,20 @@ now, and what to do.
   `SLURM_MEM_PER_CPU` / `SLURM_MEM_PER_GPU` times the CPUs / GPUs on the node) less the process's resident memory;
   a visible cgroup limit is used as before, and without either nothing is capped. `apptainer exec --cleanenv` removes
   Slurm's variables: bind `-B /sys/fs/cgroup` there (docs/howto/install.md, "Host memory").
+- **`expected_hits` on a value set of readout 'pe' says it has no hits readout** (as `expected_waveform` says it has
+  no waveform readout), instead of a bare `KeyError: 'charge_scale'` (ICARUS's PMTs).
+- **A check whose reference is not built is skipped, as one whose user-supplied product is missing.** `python -m
+  lumen.compare events|charge NAME` on a recipe not built ended with two tracebacks; it now prints `skipped: reference
+  NAME is not built in STORE: python -m lumen.compare reference build NAME ...` (a `ReferenceUnavailableError`).
+- **The gradient check tests a support-edge family's AD against a finite difference.** A family that moves a lobe's
+  support edge (GLISUR's polish) was gated only on the value and production tests, which never compare AD with a
+  difference, so a row passed with AD and the printed FD of opposite signs (ICARUS STEEL polish). Its FD tends to AD
+  like h^1/2; AD is now tested against the ladder extrapolated at that order from its two smallest steps, paired over
+  the seeds, and that extrapolation is the row's `fd` (SBND Steel_5 polish: AD 5.9e-4, FD 1.3e-3 at the last step,
+  6.6e-4 extrapolated, z -0.43).
+- **The MC gate outside a git clone of lumen says so in one line**, naming lumen's directory and the remedy (run it
+  from a clone: `pip install -e`, or `PYTHONPATH` at its `src`); the gate's own refusals print their message, not a
+  traceback.
 
 ### Changed
 
