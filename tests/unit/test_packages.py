@@ -153,8 +153,8 @@ def test_compare_says_how_to_fix_a_missing_package_or_detector_file(package, tmp
     """An uninstalled --package and a check without --detector-file stop with one line that names the fix."""
     with pytest.raises(SystemExit, match="--package no_such_package: .*install the package"):
         cli.main(["charge", "toy", "--package", "no_such_package"])
-    manifest = {"schema": "lumen-references/1", "checks": {"charge": [{"name": "toy", "detector": "toy"}]}}
+    manifest = {"schema": "lumen-references/1", "checks": {"gradients": [{"name": "toy", "detector": "toy"}]}}
     package.REFERENCES.write_text(json.dumps(manifest))
     monkeypatch.chdir(tmp_path)
-    with pytest.raises(SystemExit, match=r"give --detector-file.*lumen\.convert\(\"toy_package:toy\""):
-        cli.main(["charge", "toy", "--package", "toy_package"])
+    with pytest.raises(SystemExit, match=r"lumen\.convert\(\"toy_package:toy\".*give --detector-file toy\.lumen"):
+        cli.main(["gradients", "toy", "--package", "toy_package"])

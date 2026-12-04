@@ -125,9 +125,17 @@ def validate(a) -> int:
             files = sorted(Path(out).glob(f"{tag}_shard*.json"))
             rows = gradients.merge(name, [records.read([f]) for f in files])
         else:
-            _need_detector_file(a, name)
             try:
                 rows = _run(a, name)
+            except FileNotFoundError as e:  # no --detector-file and the entry's detector is not a file here
+                if getattr(a, "detector_file", "") is not None:
+                    raise
+                det = references.spec(a.check, name, a.references)["detector"]
+                pkg = (getattr(a, "package", None) or ["PACKAGE"])[0]
+                fix = f'python -c \'import lumen; lumen.convert("{pkg}:{det}", out="{det}.lumen")\''
+                raise SystemExit(
+                    f"{a.check} {name}: {e}; convert it once, {fix}, and give --detector-file {det}.lumen"
+                ) from None
             except references.ReferenceUnavailableError as e:  # a user-supplied reference not made here: not a failure
                 sys.stdout.write(f"{a.check} {name}: skipped: {e}\n")
                 continue
@@ -145,17 +153,6 @@ def validate(a) -> int:
         sys.stdout.write(f"{a.check} {name}: {len(gated) - len(bad)}/{len(gated)} pass ({time.time() - t0:.0f} s) -> "
                          f"{path}{failing}\n")  # fmt: skip
     return 0 if ok else 1
-
-
-def _need_detector_file(a, name) -> None:
-    """Refuse a check run without ``--detector-file`` whose detector is not a file here, saying how to make one."""
-    if getattr(a, "detector_file", "") is not None:
-        return
-    det = references.spec(a.check, name, a.references)["detector"]
-    if not Path(det).exists():
-        pkg = a.package[0] if a.package else "PACKAGE"
-        raise SystemExit(f"{a.check} {name}: give --detector-file, detector {det!r} converted once: python -c 'import "
-                         f"lumen; lumen.convert(\"{pkg}:{det}\", out=\"{det}.lumen\")'")  # fmt: skip
 
 
 def package_references(packages) -> list:
