@@ -2,12 +2,13 @@
 
 lumen's Geant4 and WCSim references are not downloaded: you build them, in the lumen-sim image
 ([images.md](images.md)), from the recipes in the reference manifests. Building them is how you check that lumen
-agrees with Geant4 on your machine; it takes CPU time (below), not a GPU.
+agrees with Geant4 on your machine; it takes CPU time (below), not a GPU. From a directory holding clones of lumen
+and the detector packages, with `$LUMEN_CACHE` bound into the container ([images.md](images.md#use-them)):
 
 ```bash
-P=$PWD/src:../lumen-wc/src:../lumen-tpc/src
-apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference list --package lumen_wc
-apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export \
+P=lumen/src:lumen-wc/src:lumen-tpc/src
+apptainer exec -B $LUMEN_CACHE lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference list --package lumen_wc
+apptainer exec -B $LUMEN_CACHE lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export \
     --package lumen_wc --jobs 32
 ```
 
@@ -15,10 +16,10 @@ apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference
 yet, so its key is unknown), `missing`, `k/N chunks`, `built`. `reference build NAME` writes the recipe's inputs once
 (the GDML it runs: the detector's own, or the overlap-free export of the converted detector, `python -m lumen.compare
 export`; its source config), compiles g4ref on first use, runs every missing chunk on `--jobs` processes and reduces
-them into the reference. Then the checks find it:
+them into the reference. Then the checks find it (`sk.lumen` converted as in lumen-wc's README):
 
 ```bash
-apptainer exec --nv lumen.sif env PYTHONPATH=$P LUMEN_DATA=$LUMEN_DATA \
+apptainer exec --nv -B $LUMEN_CACHE lumen.sif env PYTHONPATH=$P \
     python -m lumen.compare charge sk_g4 --package lumen_wc --detector-file sk.lumen
 ```
 
@@ -60,9 +61,9 @@ A run is cut into chunks of 100 Geant4 events of 1000 photons; chunk k of N runs
 source. On a cluster, run the chunks as an array, then once more without `--chunks` to reduce:
 
 ```bash
-sbatch --array 0-99 --wrap "apptainer exec lumen-sim.sif env PYTHONPATH=$P \
+sbatch --array 0-99 --wrap "apptainer exec -B $LUMEN_CACHE lumen-sim.sif env PYTHONPATH=$P \
     python -m lumen.compare reference build sk-g4ref-export --package lumen_wc --chunks \$SLURM_ARRAY_TASK_ID"
-apptainer exec lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export --package lumen_wc
+apptainer exec -B $LUMEN_CACHE lumen-sim.sif env PYTHONPATH=$P python -m lumen.compare reference build sk-g4ref-export --package lumen_wc
 ```
 
 Any set of chunks is an unbiased sample of every source, with its photons launched counted, so a reference reduced

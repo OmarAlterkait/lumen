@@ -135,6 +135,16 @@ now, and what to do.
 - **Limit JAX to the GPU with `JAX_PLATFORMS=cuda,cpu`** (docs/howto/install.md): under `JAX_PLATFORMS=cuda` alone, a
   traced run's overflow check (`lumen.run.guard`, a host callback) fails inside `jax.jit` or `jax.vmap`, because JAX
   0.6.2 places a host callback's inputs on a CPU device.
+- **A newcomer's path, one place per fact.** The README points water Cherenkov users to lumen-wc and LAr users to
+  lumen-tpc, whose READMEs now simulate a Geant4 event (Super-K, SBND) and compare it with Geant4, and check WCTE or
+  ICARUS against a reference built in lumen-sim. install.md holds the install details with a table of install
+  failures and their fixes; docs/index.md is the one page list; docs/reference/cli.md lists every command of the
+  three repositories with an example; AGENTS.md in each repository gives a coding agent the layout, the tests and
+  the rules.
+- **`python -m lumen.compare` errors name the fix**: a `--package` that is not installed, a check without
+  `--detector-file` (the `lumen.convert` line that makes it) and a reference not built (its check's FAIL line, with
+  the build command; the next entry still runs) print one line, not a traceback. `geometry-file` uses the lumen-sim
+  image's g4ref without `--g4ref`, as `geometry` does.
 
 ### Tools
 
