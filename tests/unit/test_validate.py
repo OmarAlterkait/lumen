@@ -476,6 +476,23 @@ def test_a_check_runs_the_entries_named_or_all_of_them_only_when_asked(monkeypat
     assert cli.main(["charge", "sk"]) == (["sk"], False) and cli.main(["overlaps", "--all"]) == ([], True)
 
 
+def test_the_mc_gate_outside_a_clone_says_to_run_it_from_one(monkeypatch, tmp_path, capsys):
+    """The gate compares a clone's working tree with a base ref: lumen installed from a wheel is refused with one line
+    naming the remedy (lumen 0.2.3 ended with a traceback naming site-packages' parent as "lumen")."""
+    import lumen
+    from lumen import _env
+    from lumen.compare import cli, mc
+
+    monkeypatch.setattr(lumen, "__file__", str(tmp_path / "site-packages" / "lumen" / "__init__.py"))
+    with pytest.raises(RuntimeError, match=r"not from a git clone.*pip install -e"):
+        mc.base_commit(None)
+    monkeypatch.setenv(_env.GATE_PLATFORMS, "")  # the coordinator itself: no re-execution on the CPU
+    monkeypatch.setattr(mc, "gate", lambda *a, **k: mc.base_commit(None))
+    assert cli.main(["gate", "--package", "lumen"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("gate: lumen runs from") and err.count("\n") == 1
+
+
 def test_the_mc_gate_compares_bit_for_bit():
     """lumen.compare.mc: identical records pass; one cell's last bit, or another key, fails and is counted."""
     from lumen.compare import mc
