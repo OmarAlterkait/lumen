@@ -39,10 +39,13 @@ docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralt
     python -m pytest tests/physics
 ```
 
-The families' notebooks run the same way, from clones of lumen and the family at the same release, side by side
-(lumen-wc's and lumen-tpc's READMEs, "With the container"):
+The families' notebooks run the same way, without pip, from clones of lumen and the family at the same release,
+side by side:
 
 ```bash
+apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.4          # writes lumen_0.2.4.sif (3.6 GB)
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen-tpc.git
 apptainer exec --nv lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
     jupyter nbconvert --to notebook --execute --output-dir out lumen-tpc/notebooks/00_quickstart.ipynb
 ```
