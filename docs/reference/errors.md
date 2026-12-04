@@ -484,6 +484,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `charge entry <spec>: response 'qe' needs a sensor model with a detection on group <name>` | `ValueError` | `lumen.compare.charge` |
 | `charge entry <spec>: response <kind> is not one of <RESPONSES>` | `ValueError` | `lumen.compare.charge` |
 | `sensor match: <sum> reference sensors farther than <tol_mm> mm from any lumen sensor (largest <max> mm)` | `ValueError` | `lumen.compare.charge` |
+| `--package <p>: <e>: install the package (its README), or put its src on PYTHONPATH` | `SystemExit` | `lumen.compare.cli` |
+| `<check> <name>: <e>; convert it once, <fix>, and give --detector-file <det>.lumen` | `SystemExit` | `lumen.compare.cli` |
 | `compare_events: no events` | `ValueError` | `lumen.compare.event` |
 | `event: no light of <lights> lumen can emit (outside: <outside>)` | `ValueError` | `lumen.compare.event` |
 | `(a message built at run time)` | `SystemExit` | `lumen.compare.gate_side` |
@@ -780,7 +782,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `from_photons: the photons' <bad> must be finite` | `ValueError` | `lumen.readout.grid` |
 | `node_spacing: the narrowest time spread must be > 0 ns; declare its range in the value set` | `ValueError` | `lumen.readout.grid` |
 | `photon_chunks: samples >= 0 and chunk > 0, got <samples>, <chunk>` | `ValueError` | `lumen.readout.grid` |
-| `times up to <top> ns are float32 steps of <step> ns, coarser than the time nodes' <min> ns / <TIME_ULPS>: give the source's times and the gate relative to the event (subtract its start)` | `GateError` | `lumen.readout.grid` |
+| `times up to <top> ns are float32 steps of <step> ns, coarser than the time nodes' <min> ns / <TIME_ULPS>: shorten the gate, or give the source's times and the gate relative to the event (subtract its start)` | `GateError` | `lumen.readout.grid` |
 | `hits_nll: the hits are of <shape> sensors, the expected hits of <S> (Hits.from_list(..., n_sensors) of this group)` | `ValueError` | `lumen.readout.hits` |
 | `sum_by: the keys <keys> span too many values for one int64 key` | `ValueError` | `lumen.readout.truth` |
 | `sensor group <group>: value set <set_name> has no waveform readout (readout <readout>); use a value set with a pulse and readout 'waveform'` | `ValueError` | `lumen.readout.waveform` |

@@ -252,8 +252,8 @@ def check_times(grids, times) -> None:
     step = float(np.spacing(np.float32(top)))
     if step > min(dts) / TIME_ULPS:
         raise GateError(f"times up to {top:.6g} ns are float32 steps of {step:.3g} ns, coarser than the time nodes' "
-                        f"{min(dts):.3g} ns / {TIME_ULPS}: give the source's times and the gate relative to the "
-                        "event (subtract its start)")  # fmt: skip
+                        f"{min(dts):.3g} ns / {TIME_ULPS}: shorten the gate, or give the source's times and the gate "
+                        "relative to the event (subtract its start)")  # fmt: skip
 
 
 def node_spacing(sigma_min: float) -> float:

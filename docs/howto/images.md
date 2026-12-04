@@ -31,19 +31,28 @@ apptainer pull lumen-sim.sif docker://ghcr.io/omaralterkait/lumen-sim@sha256:<di
 
 ## Use them
 
+Apptainer mounts only your home, the current directory and `/tmp` into the container: bind every other directory a
+run reads or writes, `-B $LUMEN_CACHE` at least (converted detectors, kernels, references; it must exist: `mkdir -p
+$LUMEN_CACHE`), or the run stops with "Read-only file system". The environment passes in: a `TMPDIR` or
+`JAX_COMPILATION_CACHE_DIR` outside those needs its `-B` too (else "ptxas ... Could not open output file"). From lumen's clone, and from a directory holding the clones of lumen and lumen-wc:
+
 ```bash
-apptainer exec --nv lumen_0.2.4.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
-apptainer exec lumen-sim_0.2.4.sif env PYTHONPATH=$PWD/src:../lumen-wc/src \
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
+apptainer exec -B $LUMEN_CACHE lumen-sim_0.2.4.sif env PYTHONPATH=lumen/src:lumen-wc/src \
     python -m lumen.compare reference build sk-g4ref-export --package lumen_wc --jobs 16      # CPUs
 docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralterkait/lumen:0.2.4 \
     python -m pytest tests/physics
 ```
 
-The families' notebooks run the same way, from clones of lumen and the family at the same release, side by side
-(lumen-wc's and lumen-tpc's READMEs, "With the container"):
+The families' notebooks run the same way, without pip, from clones of lumen and the family at the same release,
+side by side:
 
 ```bash
-apptainer exec --nv lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
+apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.4          # writes lumen_0.2.4.sif (3.6 GB)
+mkdir -p $LUMEN_CACHE
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen-tpc.git
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
     jupyter nbconvert --to notebook --execute --output-dir out lumen-tpc/notebooks/00_quickstart.ipynb
 ```
 
