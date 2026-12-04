@@ -24,7 +24,7 @@ def _setup():
     h = toys.hist(m, n=75 * S, n_sensors=S, t0=30.0, spread=2.0)
     p = {k: jnp.asarray(v, jnp.float32) for k, v in toys.params(m, n_sensors=S).items()}
     ev = rd.sample(h, {k: np.asarray(v) for k, v in p.items()}, seed=3)
-    return h, p, rd.Hits.from_list(ev.hits["sensor"], ev.hits["t"], ev.hits["q"], S)
+    return h, p, ev.hits  # (sample returns its hits as Hits)
 
 
 STAGES = {
