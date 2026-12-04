@@ -79,7 +79,7 @@ def test_a_detector_volume_where_no_material_has_rindex_is_refused_at_convert(tm
 def test_convert_and_load(converted):
     det = lumen.load(converted)
     assert det.file.detector_volume == "TankLV"
-    assert len(det.sensor_set.ids) == 2 and det._columns["ids"] == list(det.sensor_set.ids)
+    assert len(det.sensor_set.ids) == 2
     assert "recipe" in det.file.provenance and "toy" in repr(det)
     assert det.parts.optics.n_classes >= 2
 
@@ -242,8 +242,8 @@ def test_sensor_table_follows_the_arrivals_order(converted):
     n = len(det.parts.optics.sensor_pvs)
     assert t.name == list(det.parts.optics.sensor_pvs) and t.position.shape == (n, 3)
     np.testing.assert_allclose(np.linalg.norm(t.axis, axis=1), 1.0, rtol=1e-6)
-    at = {pv: i for i, pv in enumerate(det._columns["ids"])}  # the id map's columns, in the arrivals' order
-    assert all(t.columns[k] == [v[at[pv]] for pv in t.name] for k, v in det._columns.items() if k != "ids")
+    at = {pv: i for i, pv in enumerate(det.sensor_set.ids)}  # the id map's columns, in the arrivals' order
+    assert all(t.columns[k] == [v[at[pv]] for pv in t.name] for k, v in det.sensor_set.columns.items())
 
 
 def test_params_set_and_scale_take_traced_values(converted):

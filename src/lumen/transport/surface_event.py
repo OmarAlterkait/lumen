@@ -219,9 +219,6 @@ def outcome_direction(tables, row, o, cross, lb):
 
         return f
 
-    def none_e(d_):
-        return jnp.zeros(3, F32), jnp.zeros(3, F32)
-
     def facet_e(d_):  # Geant4's DoReflection: the implied facet
         return polar.mirror(lb.er, lb.ei, unit(d_ - lb.wi))
 

@@ -63,6 +63,7 @@ from lumen._core import rng
 from lumen._core.rng import ANALOG_STREAM
 from lumen._core.static import Static
 from lumen.record import DEPOSIT_FIELDS, VECTOR_FIELDS
+from lumen.sources._base import bucket
 from lumen.transport import state
 from lumen.transport.item import HEALTH, fates, start_photon
 from lumen.transport.step import Operands, step
@@ -247,9 +248,8 @@ class ClosedOverValues(ValueError):  # noqa: N818 -- the documented error catalo
     """The photon loop closes over a float array: a value baked into the kernel, which recompiles when it changes."""
 
 
-def _refuse_closed_over():
-    programs = tm.history()["programs"]
-    floats = programs[-1]["closed_over_floats"] if programs else []
+def _refuse_closed_over(floats):
+    """Refuse the float arrays (their shapes and dtypes) a photon loop's program closes over (``ClosedOverValues``)."""
     if floats:
         raise ClosedOverValues(f"the photon loop closes over {len(floats)} float array(s) {floats[:4]}: pass "
                                "every value through the Operands (lumen.transport.step.operands)")  # fmt: skip
@@ -267,9 +267,7 @@ def _once(fn, model, *args):
     j = _jitted(fn)
     floats = [(tuple(c.shape), str(c.dtype)) for c in j.trace(model.static, *args).jaxpr.consts
               if jnp.issubdtype(getattr(c, "dtype", jnp.int32), jnp.floating)]  # fmt: skip
-    if floats:
-        raise ClosedOverValues(f"the photon loop closes over {len(floats)} float array(s) {floats[:4]}: pass "
-                               "every value through the Operands (lumen.transport.step.operands)")  # fmt: skip
+    _refuse_closed_over(floats)
     return j(model.static, *args)
 
 
@@ -299,7 +297,7 @@ def _health_sums(h, backend):
     return dict(tm.vmap(item, outputs=outputs, in_axes=0, backend=backend)(h).outputs)
 
 
-def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR0913
+def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR0913 -- the launch's operands
     model, max_vertices, diagnostics, backend, fields, capacity = static
     model, diagnostics = model(), tuple(dg() for dg in diagnostics)  # by their structures (``trace``)
     n = rows.x.shape[0]
@@ -367,7 +365,8 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
     opts = dict(outputs=outputs, max_steps=max_vertices + 1, backend=name,
                 schedule=SCHEDULE, in_axes=(0, None))  # fmt: skip
     r = tm.vmap(item, **opts)(xs, (ops, key, first_id), n_active=n_active)
-    _refuse_closed_over()
+    programs = tm.history()["programs"]
+    _refuse_closed_over(programs[-1]["closed_over_floats"] if programs else [])
     per_item = dict(r.per_item)
     sums = {k: v for k, v in r.outputs.items() if k != RECORDS} | _health_sums(per_item.pop("health"), name)
     return Traced(dict(r.outputs[RECORDS]), r.stats["appended"][RECORDS], r.stats["records_dropped"][RECORDS],
@@ -381,9 +380,6 @@ def absolute(dep, w0):
 
 
 # ------------------------------------------------------------------------------------------------- deposit records
-VECTORS = VECTOR_FIELDS  # the Deposit's 3-vectors: a record field per component (fields are scalars)
-
-
 def record_fields(local: tuple, labelled: bool) -> tuple:
     """Return the deposit record's fields ((name, dtype), ...) of a run carrying the Deposit fields ``local``
     (``Model.local``) and, when ``labelled``, the emission label: sensor, q (relative to the row weight), the row
@@ -412,7 +408,7 @@ def encode(value, fields) -> dict:
     (``lumen.readout.grid.from_photons``)."""  # noqa: D205, D209
     out = {}
     for k, d in fields:
-        if k[-1].isdigit() and k[:-1] in VECTORS:
+        if k[-1].isdigit() and k[:-1] in VECTOR_FIELDS:  # a 3-vector: a record field per component
             v = value(k[:-1])[..., int(k[-1])]
         else:
             v = value(k)
@@ -437,7 +433,7 @@ class Record(NamedTuple):
 
 def deposit(rec: dict) -> Record:
     """Return the Record of one record's fields ({field: scalar}, ``record_fields``)."""
-    vec = {k: jnp.stack([rec[f"{k}{i}"] for i in range(3)]) for k in VECTORS if f"{k}0" in rec}
+    vec = {k: jnp.stack([rec[f"{k}{i}"] for i in range(3)]) for k in VECTOR_FIELDS if f"{k}0" in rec}
     one = {k: rec[k] for k in ("label", "gen", "inv_an") if k in rec}
     return Record(rec["sensor"], rec["q"], rec["time"], rec["lam"], **one, **vec)
 
@@ -566,11 +562,6 @@ class RecordsOverflow(RuntimeError):  # noqa: N818 -- the documented error catal
     the run executes."""  # noqa: D205, D209
 
 
-def pow2(n: int) -> int:
-    """Return the power of two at or above ``n`` (1 for n <= 1)."""
-    return 1 << max(int(n) - 1, 0).bit_length()
-
-
 def _records_output(fields):
     return tm.Records(dict(fields), capacity=1)
 
@@ -618,7 +609,7 @@ def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:
         return False, slots
     if a < 0 or a > MAX_SLOTS:  # a wrapped count, or more than any launch holds: no size is known
         return True, None
-    return True, pow2(a)
+    return True, bucket(a)
 
 
 def guard(t, slots: int, chunk: int) -> None:
@@ -636,7 +627,7 @@ def guard(t, slots: int, chunk: int) -> None:
     jax.debug.callback(refuse, t.count, t.dropped)
 
 
-def trace(model, ops, rows, key, *, fields, capacity, max_vertices=MAX_VERTICES, diagnostics=(),  # noqa: PLR0913
+def trace(model, ops, rows, key, *, fields, capacity, max_vertices=MAX_VERTICES, diagnostics=(),  # noqa: PLR0913 -- the launch's operands and options
           backend="auto", first_id=0, n_active=None, analog=None):  # fmt: skip
     """Return the Traced photons ``rows`` (a ``lumen.record.Photons`` batch) under ``key`` (raw key data): their
     deposit records (``record_fields``: ``fields``), the health and each photon's report.

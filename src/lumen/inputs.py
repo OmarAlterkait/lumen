@@ -22,7 +22,7 @@ from pathlib import Path
 
 
 class InputError(FileNotFoundError):
-    """An input file that is missing or is not the one the recipe expects (another sha256)."""
+    """An input file that is missing, is not the one the recipe expects (another sha256), or has no sha256 recorded."""
 
 
 def sha256(path) -> str:

@@ -188,7 +188,7 @@ def _host(monkeypatch, tmp_path, cgroup: str, files: dict, available_gb: float, 
     return _env
 
 
-def test_host_memory_counts_a_cgroup_s_usage_only_under_its_limit(monkeypatch, tmp_path):
+def test_a_cgroup_s_usage_counts_only_under_its_limit(monkeypatch, tmp_path):
     """A CI runner: every process of the job, and the page cache of its installs, in one cgroup without a limit
     (memory.max "max"), its memory.current near the RAM. Its usage is not subtracted: the run has the machine's
     available memory (the CPU unit tier on GitHub's 16 GB runners found no room for one record before)."""
@@ -196,11 +196,11 @@ def test_host_memory_counts_a_cgroup_s_usage_only_under_its_limit(monkeypatch, t
     env = _host(monkeypatch, tmp_path, "0::/system.slice/runner.service\n",
                 {"system.slice/runner.service/memory.max": "max\n",
                  "system.slice/runner.service/memory.current": f"{int(15.5 * g)}\n"}, 8.0)  # fmt: skip
-    assert env.host_memory() == 16 * g
+    assert env._limit() is None
     assert env.host_available() == pytest.approx(8 * g, rel=1e-6)
 
 
-def test_host_memory_finds_the_nearest_limit_above_the_process_and_reclaims_its_cache(monkeypatch, tmp_path):
+def test_the_memory_limit_is_the_nearest_above_the_process_and_reclaims_its_cache(monkeypatch, tmp_path):
     """A Slurm job: the limit sits on the job's cgroup, the process in a step below it. The limit is found there, and
     what the job holds counts without its inactive file cache (the kernel reclaims it first); cgroup v1 too, whose
     huge limit means none."""
@@ -211,12 +211,12 @@ def test_host_memory_finds_the_nearest_limit_above_the_process_and_reclaims_its_
                  f"{job}/memory.stat": f"anon {int(1.5 * g)}\ninactive_file {int(2 * g)}\n",
                  f"{job}/step_batch/memory.max": "max\n",
                  f"{job}/step_batch/memory.current": "1\n"}, 100.0)  # fmt: skip
-    assert env.host_memory() == 4 * g
+    assert env._limit()[0] == 4 * g
     assert env.host_available() == pytest.approx(2.5 * g, rel=1e-6)  # 4 - (3.5 - 2)
     env = _host(monkeypatch, tmp_path / "v1", "5:memory:/job_8\n",
                 {"memory/job_8/memory.limit_in_bytes": "9223372036854771712\n",
                  "memory/job_8/memory.usage_in_bytes": f"{int(15 * g)}\n"}, 6.0)  # fmt: skip
-    assert env.host_memory() == 16 * g and env.host_available() == pytest.approx(6 * g, rel=1e-6)
+    assert env._limit() is None and env.host_available() == pytest.approx(6 * g, rel=1e-6)
 
 
 def test_a_slurm_job_s_memory_is_its_limit_where_no_cgroup_is_visible(monkeypatch, tmp_path):
@@ -227,7 +227,7 @@ def test_a_slurm_job_s_memory_is_its_limit_where_no_cgroup_is_visible(monkeypatc
     g, mib = 1e9, 2.0**20
     job = "0::/system.slice/slurmstepd.scope/job_7/step_batch/user/task_0\n"
     env = _host(monkeypatch, tmp_path / "node", job, {}, 1500.0, {"SLURM_MEM_PER_NODE": "8192"})
-    assert env.host_memory() == 8192 * mib
+    assert env._limit()[0] == 8192 * mib
     assert env.host_available() == pytest.approx(8192 * mib - 0.5 * g, rel=1e-6)
     assert "SLURM_MEM_PER_NODE" in env.host_note()
     env = _host(monkeypatch, tmp_path / "cpu", job, {}, 1500.0,
@@ -235,7 +235,7 @@ def test_a_slurm_job_s_memory_is_its_limit_where_no_cgroup_is_visible(monkeypatc
     assert env.host_available() == pytest.approx(8192 * mib - 1.0 * g, rel=1e-6)
     env = _host(monkeypatch, tmp_path / "gpu", job, {}, 1500.0,
                 {"SLURM_MEM_PER_GPU": "4096", "SLURM_GPUS_ON_NODE": "2"})  # fmt: skip
-    assert env.host_memory() == 8192 * mib
+    assert env._limit()[0] == 8192 * mib
     env = _host(monkeypatch, tmp_path / "all", job, {}, 1500.0, {"SLURM_MEM_PER_NODE": "0"})
     assert env.host_available() == pytest.approx(1500 * g, rel=1e-6)
     env = _host(monkeypatch, tmp_path / "none", job, {}, 1500.0)
@@ -244,4 +244,4 @@ def test_a_slurm_job_s_memory_is_its_limit_where_no_cgroup_is_visible(monkeypatc
     env = _host(monkeypatch, tmp_path / "seen", job, {f"{seen}/memory.max": f"{int(4 * g)}\n",
                                                        f"{seen}/memory.current": f"{int(1 * g)}\n"},
                 1500.0, {"SLURM_MEM_PER_NODE": "8192"})  # fmt: skip
-    assert env.host_memory() == 4 * g and env.host_available() == pytest.approx(3 * g, rel=1e-6)
+    assert env._limit()[0] == 4 * g and env.host_available() == pytest.approx(3 * g, rel=1e-6)

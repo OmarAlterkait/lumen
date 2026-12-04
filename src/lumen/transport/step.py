@@ -412,6 +412,7 @@ def _bulk(model, ops, ph, sc):
     path_r = sc.mu_c_r[cs] * jnp.exp(-sc.mu_r * s)
     w_path, att = ratio(sc.mu_c[cs] * jnp.exp(-sc.mu * s), path_r), jnp.exp(-sc.mu_abs * s)
     w = w_path * att
+    # ratio(path_r, path_r): 1 where the reference path density is not 0, else 0 (path_r is stop-gradient)
     w_r = ratio(path_r, path_r) * jnp.exp(-sc.mu_abs_r * s)
     x_s = ph.x + s * ph.d
     b = medium.channel_draw(model, ops, sc.medium_idx, cs, ph.d, (sc.ctx["er"], sc.ctx["ei"]), ph.lam, sc.rand)
@@ -461,7 +462,7 @@ class After(NamedTuple):
     analog: Any  # the Analog (None without)
 
 
-def _after(ops, ph, sc, nx, wr, b0, an=None):  # noqa: PLR0913
+def _after(ops, ph, sc, nx, wr, b0, an=None):  # noqa: PLR0913 -- the step's state after its event
     """Return the After of the event's roulette and stuck rule.
 
     ``wr``: the weight after the event at the reference values (``_event``). A photon whose reference weight wr is

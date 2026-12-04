@@ -42,11 +42,6 @@ from lumen.readout import truth as tr
 from lumen.sources._base import bucket
 from lumen.transport import estimator
 
-try:  # the error of a custom_jvp differentiated through a value it closes over
-    from jax._src.custom_derivatives import CustomJVPException
-except ImportError:  # pragma: no cover
-    CustomJVPException = jax.errors.UnexpectedTracerError
-
 
 @dataclass(frozen=True, eq=False)
 class Detector:
@@ -61,7 +56,6 @@ class Detector:
     file: fmt.DetectorFile
     sensor_set: sensorsets.SensorSet
     parts: object
-    _columns: dict
     calibration: str = cal.NOMINAL
     _params: object = None
     precision: str = "float32"
@@ -80,7 +74,7 @@ class Detector:
         """Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its
         path.
 
-        A calibration is flat: the values this detector's calibration set (when it was loaded with one) are written
+        A calibration is flat: the values this detector's calibration sets (when it was loaded with one) are written
         with the changes, so it loads on the detector file alone. Only the detector's keys are written: the keys of a
         source function in ``params`` (``FunctionSource.parameters``) are left out. Written to ``directory``
         (default: the first directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector
@@ -101,8 +95,9 @@ class Detector:
         o = self.parts.optics
         pose = {x.pv: x for x in self.parts.instances}
         pvs = list(o.sensor_pvs)
-        at = {pv: i for i, pv in enumerate(self._columns["ids"])}
-        cols = {k: [v[at[pv]] for pv in pvs] for k, v in self._columns.items() if k != "ids"}
+        s = self.sensor_set
+        at = {pv: i for i, pv in enumerate(s.ids)}
+        cols = {k: [v[at[pv]] for pv in pvs] for k, v in s.columns.items()}
         return SensorTable(pvs, list(o.sensor_entries), np.array([pose[p].t for p in pvs], np.float64),
                            np.array([np.asarray(pose[p].R)[:, 2] for p in pvs], np.float64), cols)  # fmt: skip
 
@@ -197,11 +192,6 @@ class DetectorEntry:
     gdml: str | Path
     inputs: dict = dataclasses.field(default_factory=dict)
 
-    @classmethod
-    def of(cls, value) -> DetectorEntry:
-        """Return an entry, or the entry of a (recipe, gdml, inputs) tuple."""
-        return value if isinstance(value, cls) else cls(*value)
-
 
 @contextlib.contextmanager
 def package_detector(source: str, *, data=None):
@@ -222,7 +212,9 @@ def package_detector(source: str, *, data=None):
     detectors = getattr(module, "DETECTORS", None)
     if not isinstance(detectors, dict) or name not in detectors:
         raise ValueError(f"convert: {pkg} has no detector {name!r} (its DETECTORS: {sorted(detectors or {})})")
-    e = DetectorEntry.of(detectors[name])
+    e = detectors[name]
+    if not isinstance(e, DetectorEntry):
+        raise TypeError(f"convert: {pkg}.DETECTORS[{name!r}] is a {type(e).__name__}, not a lumen.DetectorEntry")
     root = Path(data) if data is not None else _env.data_dir()
     prepare = getattr(module, "prepare", None) or _as_given
     with prepare(e.recipe, root / e.gdml, {k: root / v for k, v in e.inputs.items()}) as (recipe, gdml, inputs):
@@ -304,13 +296,6 @@ def _is_yaml(source) -> bool:
     return all(p.suffix in (".yaml", ".yml") or p.is_dir() for p in paths)
 
 
-def _refuse_precision(name: str, want: str, got: str) -> None:
-    raise ValueError(f"{name}: its detector file asks for precision {want!r} (its recipe, or a WLS or sensor volume "
-                     f"thinner than float32 resolves: its report says which); loaded as {got!r} the layers it "
-                     f"needs {want} for would not be tracked: load it in {want} "
-                     "(docs/explanation/known-limits.md)")  # fmt: skip
-
-
 def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, responses=(),
          precision: str | None = None) -> Detector:  # fmt: skip
     """Load the detector file at ``path`` (a ``.lumen`` directory) with a calibration.
@@ -349,21 +334,23 @@ def load(path, *, calibration: str = cal.NOMINAL, parts: dict | None = None, res
     df = _with_models(io.read(path), models)
     prec = navigation.precision(df.precision if precision is None else precision)
     if df.precision == "float64" and prec.name != "float64":
-        _refuse_precision(df.name, df.precision, prec.name)
+        raise ValueError(f"{df.name}: its detector file asks for precision 'float64' (its recipe, or a WLS or sensor "
+                         "volume thinner than float32 resolves: its report says which); loaded as "
+                         f"{prec.name!r} the layers it needs float64 for would not be tracked: load it in float64 "
+                         "(docs/explanation/known-limits.md)")  # fmt: skip
     asked = "" if precision is not None else (f" ({df.name}'s detector file asks for it: its recipe, or a WLS or "
                                               "sensor volume thinner than float32 resolves; its report says "
                                               "which)")  # fmt: skip
     navigation.check_x64("load", prec.name, asked)
     values = [m for m in models.values() if isinstance(m, MediumModel)]
     sset = sensorsets.read(path)
-    columns = json.loads((path / sensorsets.IDS).read_text())
     c = None
     if calibration != cal.NOMINAL:
         c = cal.read(cal.find(calibration, [path / "calibrations", *_env.detector_path()]))
         cal.check_digest(c, _digest(df, sset, values), path)
     parts = build.build(df, sset, values)
     params = build.parameters(df, sset, parts, c, tuple(responses))
-    det = Detector(df.name, path, df, sset, parts, columns, calibration, params, prec.name)
+    det = Detector(df.name, path, df, sset, parts, calibration, params, prec.name)
     value_checks.check(det, params)  # the values every run checks, at the file's and the calibration's
     return det
 
@@ -559,10 +546,10 @@ class Light:
         cut = lambda t: jax.tree_util.tree_map(lambda a: a[e], t)  # noqa: E731
         groups = None if self.groups is None else {k: cut(h) for k, h in self.groups.items()}
         prov = tuple((k, v) for k, v in self.provenance if k != "events") + (("event", int(e)),)
-        tr = None if self.truth is None else self.truth.select(self.truth.label == e)
+        truth = None if self.truth is None else self.truth.select(self.truth.label == e)
         return dataclasses.replace(self, arrivals=self.arrivals[e], arrivals_error=self.arrivals_error[e],
                                    mean_arrival_time=self.mean_arrival_time[e], provenance=prov, groups=groups,
-                                   truth=tr)  # fmt: skip
+                                   truth=truth)  # fmt: skip
 
     def group(self, name: str):
         """Return the Histograms of the modelled sensor group ``name``."""
@@ -753,15 +740,11 @@ def _with_rule(run, inputs):
     f.defjvp(rule, symbolic_zeros=True)
     try:  # with no traced input too: a value it closes over that is traced is refused, never differentiated silently
         return f(*(leaves[i] for i in at_))
-    except (jax.errors.UnexpectedTracerError, CustomJVPException) as e:
-        raise _closure_error(e) from None
-
-
-def _closure_error(e):
-    return sources.GradientNotAvailable(f"simulate: a traced value reaches the run without being given to it (a source "
-                                        "function, or a source's attribute that is not a field, closing over it): "
-                                        "declare it as a parameter (lumen.Param) and give it as a field or in params "
-                                        f"({type(e).__name__})")  # fmt: skip
+    except jax.errors.UnexpectedTracerError as e:  # a custom_jvp differentiated through a value it closes over
+        raise sources.GradientNotAvailable(f"simulate: a traced value reaches the run without being given to it (a "
+                                           "source function, or a source's attribute that is not a field, closing "
+                                           "over it): declare it as a parameter (lumen.Param) and give it as a field "
+                                           f"or in params ({type(e).__name__})") from None  # fmt: skip
 
 
 def _edge_rows(det) -> tuple:
@@ -843,7 +826,7 @@ def _recorded(v):
         return "traced"
 
 
-def simulate(det, source, params=None, *, samples: int | None = None, seed: int, gate=None,  # noqa: C901, PLR0913, PLR0915
+def simulate(det, source, params=None, *, samples: int | None = None, seed: int, gate=None,  # noqa: C901, PLR0913, PLR0915 -- the run's options
              events: int | None = None, reference=None, controls=None, backend: str = "auto", chunk: int | None = None,
              records: int | None = None, diagnostics=(), truth=None, _jump: bool = True) -> Light:  # fmt: skip
     """Trace ``samples`` Monte Carlo photons from ``source`` through ``det`` and return the light at each sensor.
@@ -965,7 +948,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     # every launch has `size` rows, a power of two (at most the chunk): one compiled loop and one emission per size,
     # whatever `samples`; rows past the run's photons are inactive (n_active) and weigh nothing
     size0 = min(CHUNK if chunk is None else int(chunk), bucket(int(samples)))
-    n_ev = _events(events)
+    n_ev = 0 if events is None else _count("events", events)  # the event axis's length (0: none)
     ev_photons = _event_photons(source, params, n_ev, int(samples))
     layouts = _layouts(det, gate, n_ev)
     r = tuple(lay.layout for lay in layouts)
@@ -1058,7 +1041,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             why = functools.partial(plan.note, rows_bytes(rows))
             shape = (local, truth is not None, on, size, det.precision)
             # the first guess: records=, else the most slots a launch of this shape ran with in an earlier run
-            start = cap if cap is not None else runner.pow2(records) if records is not None else seen.get(shape)
+            start = cap if cap is not None else bucket(records) if records is not None else seen.get(shape)
             slots = _memory.capacity(room, rows=size, counted=start, why=why)
             t, labels, ev_bad = launch(first, count, rows, slots)
             appended = int(t.count)
@@ -1078,7 +1061,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                 first_rows, cap = None, None
                 continue  # the same photons again, in launches of the size that fits
             first_rows = None
-            cap = max(cap or 0, runner.pow2(appended))
+            cap = max(cap or 0, bucket(appended))
             if records is None:  # records= is this run's own: never a later run's first guess
                 seen[shape] = max(seen.get(shape, 0), slots)
             if truth is not None:
@@ -1138,7 +1121,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     health = health._replace(invalid=health.invalid + invalid)
     gates = tuple((lay.group.name, lay.gate) for lay in layouts if lay.group is not None)
     prov = (
-        ("seed", _recorded_int(seed)),
+        ("seed", "traced" if traced(seed) else int(seed)),
         ("samples", int(samples)),
         ("chunk", sizes[0]),
         ("backend", backend),
@@ -1198,11 +1181,6 @@ def _least_readout(layouts, derivative, backend) -> float:
     return runner.readout_bytes(cells, derivative, backend)
 
 
-def _recorded_int(v):
-    """Return an int for the provenance, or "traced"."""
-    return "traced" if traced(v) else int(v)
-
-
 def _roulette_invalid(roulette):
     """Return the count of a traced roulette that is not a number > 0 (a concrete one is refused by the step)."""
     if not traced(roulette):
@@ -1236,11 +1214,6 @@ def _count(name: str, value) -> int:
             or not float(value).is_integer() or value < 1:  # fmt: skip
         raise ValueError(f"simulate: {name} is a positive whole number, got {value!r}")
     return int(value)
-
-
-def _events(events) -> int:
-    """Return the event axis's length (0: none)."""
-    return 0 if events is None else _count("events", events)
 
 
 def _event_photons(source, params, n_ev: int, samples: int):

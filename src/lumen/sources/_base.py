@@ -207,7 +207,7 @@ def _same(a, b) -> bool:
     )
 
 
-def _draw(s, v, ref, key, first_id, n, samples):  # noqa: PLR0913
+def _draw(s, v, ref, key, first_id, n, samples):  # noqa: PLR0913 -- Source.draw's arguments and the source
     ref = sg(v if ref is None else ref)  # every choice is drawn at the reference: the run's own values by default
     e = s.draw(v, ref, key, n, first_id, samples)
     if ROW_COUNT in v:  # one photon per row: the rows past the last (the padding) weigh nothing
@@ -298,8 +298,9 @@ def _refusal(name, declared=None) -> str:
 def lit(i, e):
     """Return the draw ``i`` (an index into the shares ``e``) moved to the first share above zero at or after it.
 
-    A draw by searching a cumulative sum can land on a share of zero: the device's cumsum (a parallel scan) is not
-    flat across zero entries (it can step by one float32 ulp there), and a normalised one can end below 1. Moving the
+    A draw by searching a cumulative sum can land on a share of zero: a long cumsum (hundreds of entries or more) is
+    summed as a tree on every backend and can step by one float32 ulp across zero entries, and a normalised one can
+    end below 1. Moving the
     draw to the next share with light moves at most that rounding's weight; a share of zero is never drawn.
     """
     ns = e.shape[0]

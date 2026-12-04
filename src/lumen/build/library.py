@@ -40,6 +40,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import warnings
+import weakref
 from collections import Counter
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -564,10 +565,15 @@ def model_medium_entry(m, rec, name):
     return lookup.MediumEntry(spec.medium, spec.params), sources
 
 
+# a MediumModel of your own -> the lobe names already checked for it (``lumen._core.checks``, at its first build):
+# weak keys, so a model a caller drops is not held for the process's life
+_CHECKED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
 def _check_medium(m, spec):
     for ch in spec.lobes:
         lobe = next(c.lobe for c in spec.medium.channels if c.name == ch)
-        done = models._CHECKED.setdefault(m, set())
+        done = _CHECKED.setdefault(m, set())
         if lobe.name in done:
             continue
         checks.check_lobe(lobe, spec.params[ch].get("lobe", {}), f"medium model {m.name!r} ({lobe.name})")

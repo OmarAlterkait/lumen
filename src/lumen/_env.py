@@ -12,7 +12,7 @@ What it reads, and the function that reads it:
   on clusters); a directory you name yourself is used as named.
 - ``JAX_PLATFORMS``, else Slurm's ``SLURM_JOB_GPUS``, ``SLURM_STEP_GPUS``, ``SLURM_GPUS_ON_NODE`` (``gpu_expected``):
   whether a GPU is expected, so a run that expects one never falls back to the CPU silently (``DeviceError``).
-- the process's memory limit (``host_memory``): the nearest cgroup limit, its own or an ancestor's; where no limited
+- the process's memory limit (``_limit``): the nearest cgroup limit, its own or an ancestor's; where no limited
   cgroup is visible (a container that mounts its own /sys without the cgroup filesystem), Slurm's
   ``SLURM_MEM_PER_NODE``, ``SLURM_MEM_PER_CPU`` x ``SLURM_CPUS_ON_NODE`` or ``SLURM_MEM_PER_GPU`` x
   ``SLURM_GPUS_ON_NODE``; else the RAM. What it leaves now (``host_available``): a CPU run's memory.
@@ -191,13 +191,6 @@ def _limit() -> tuple[float, float, str] | None:
     if slurm is None:
         return None
     return slurm[0], _resident() or 0.0, slurm[1]
-
-
-def host_memory() -> float:
-    """Return the bytes of host memory this process may use: its memory limit (``_limit``: a batch job's), else the
-    RAM."""  # noqa: D205, D209
-    lim = _limit()
-    return host_ram() if lim is None else min(lim[0], host_ram())
 
 
 def host_available() -> float:

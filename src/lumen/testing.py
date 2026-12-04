@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import warnings
 
-from lumen.api import DetectorEntry
 from lumen.compare import references as refs
 from lumen.readout.grid import from_photons
 from lumen.sensors import group_model, load_model
@@ -50,7 +49,7 @@ def check_readout_gates(detectors: dict) -> set:
     ``DETECTORS``) carries its readout gate, 0 <= lo < hi; return the names of the recipes with such a group."""  # noqa: D205, D209
     timed = set()
     for entry in detectors.values():
-        recipe = DetectorEntry.of(entry).recipe
+        recipe = entry.recipe
         for g in getattr(recipe, "groups", ()):  # a recipe made from its inputs is checked when it is made
             if g.values is None or not group_model(g).grid((0.0, 1.0)).nt:
                 continue

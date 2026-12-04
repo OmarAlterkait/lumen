@@ -63,7 +63,7 @@ class Point(Source):
     def __post_init__(self):  # noqa: D105
         super().__post_init__()
         if (self.lam is None) == (self.spectrum is None):
-            raise ValueError("Point: give a wavelength (lam) or a spectrum, not both")
+            raise ValueError("Point: give exactly one of a wavelength (lam) and a spectrum")
         object.__setattr__(self, "structure", (self.spectrum is not None, self.direction is not None))
 
     def spectra(self) -> tuple:

@@ -61,7 +61,11 @@ def proposal(p_ref):
 
 
 def choose(q, rand):
-    """Return the index drawn from the probability vector q with one uniform; -1 if q is all zero."""
+    """Return the index drawn from the probability vector q with one uniform; -1 if q is all zero.
+
+    No ``lumen.sources._base.lit`` here: q has at most ``N_OUTCOMES`` (6) entries, where the cumsum was measured flat
+    across zero entries on the CPU and GPUs, so a zero share is never drawn.
+    """
     c = jnp.cumsum(q)
     k = jnp.argmax(c > rand * c[-1])
     return jnp.where(c[-1] > 0.0, k, -1)

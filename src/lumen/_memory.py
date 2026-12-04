@@ -175,11 +175,12 @@ def capacity(
     (``lumen.run.guard``). MemoryError when ``records`` does not fit; ``RecordsUnknown`` when not one slot does.
     ``why``: a callable returning the numbers ``room`` was decided from (``Plan.note``), stated in either error.
     """
-    from lumen.run import RecordsUnknown, pow2
+    from lumen.run import RecordsUnknown
+    from lumen.sources._base import bucket
 
     note = (lambda: f" ({why()})") if why is not None else (lambda: "")
     if records is not None:
-        slots = pow2(records)
+        slots = bucket(records)
         if slots > room:
             raise MemoryError(f"records={int(records)} need {slots} slots, over the {room} that fit the memory left "
                               f"for them: use a smaller chunk{note()}")  # fmt: skip
@@ -189,4 +190,4 @@ def capacity(
                              f"(or fewer jax.vmap members){note()}")  # fmt: skip
     if rows is None:
         return int(room)
-    return int(min(counted if counted is not None else pow2(rows), room))
+    return int(min(counted if counted is not None else bucket(rows), room))
