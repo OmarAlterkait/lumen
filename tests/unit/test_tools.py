@@ -199,12 +199,12 @@ def test_a_fit_through_simulate_recovers_the_reflectivity(converted):  # noqa: F
     def light(p, seed):
         return lumen.simulate(det, src, p, samples=4096, seed=seed, backend="xla").arrivals
 
-    truth = s.vector() + np.log(0.8)
+    truth = np.r_[s.entry(R, 0.8)]
     data = np.mean([np.asarray(light(s.params(truth), 10 + i), np.float64) for i in range(4)], 0)  # other seeds
     res = tools.fit(light, s, data, steps=30)
-    sigma = np.sqrt(res.cov[0, 0])
+    f, sigma = s.values(res.x)[R], res.sigma[R]  # the factor and its error
     assert res.converged and res.rank == 1, res.reason
-    assert abs(res.x[0] - truth[0]) < 4 * sigma and sigma < 0.1  # no Poisson noise in the data: well inside it
+    assert abs(f - 0.8) < 4 * sigma and sigma < 0.08  # no Poisson noise in the data: well inside it (10 % of 0.8)
 
 
 def test_a_factor_key_is_one_number_on_its_whole_value(p0):
