@@ -220,7 +220,7 @@ A value set whose status is `unverified`, or which carries a `warning`, loads wi
 | `'<key>' is not a parameter of this detector. Did you mean [<keys>]?` | `UnknownParamKey` | a misspelt key, or a property the GDML does not define (adding a property means a new detector file) |
 | `<key> has a value outside [<lo>, <hi>] <unit> or not finite` | `ValueError` | the value is outside the key's allowed range (`params.info(key).range`) or is NaN or infinite; a probability is in [0, 1], a length >= 0 (0 is an infinite rate: Geant4 interacts at once) (the file's check, `Params.set` and every run apply one predicate, `lumen._core.domains.admits`) |
 | `<key>: shape <shape> expected, got <shape>` | `ValueError` | a per-sensor value must have one entry per sensor of the group |
-| `<key>: a table property needs a Table` · `<key>: a constant property needs a number` | `ValueError` | give the value in the shape the GDML gave it |
+| `<key>: a table property needs a lumen.Table(energy, value)...` · `<key>: a constant property needs a number` | `ValueError` | give the value in the shape the GDML gave it: a table as `lumen.Table(params[key].energy, values)`, or `params.scale(key, factor)` |
 | `<key>: <n> knots expected, got <shape> values at <shape> energies; a new knot count is a new detector file` | `ValueError` | a calibration keeps the table's energies; to change them, edit the GDML and convert again |
 | `<key>: the energies must be strictly ascending` | `ValueError` | sort the table |
 | `parameter key <key>: not materials/<M>/<KEY>, surfaces/<S>/<KEY> or sensors/...` · `parameter key <key>: no <material or surface> <name>` · `parameter key <key>: <name> has no property <prop> (adding one is a new detector file, except a Geant4 default the model reads)` | `ValueError` | the key does not name something in the detector file |
@@ -536,9 +536,9 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `no reference product <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no reference product or recipe <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<key>: <old_e> knots expected, got <vs> values at <es> energies; a new knot count is a new detector file` | `ValueError` | `lumen.format.apply` |
-| `<key>: a <old_e> property needs a <old_e>` | `ValueError` | `lumen.format.apply` |
 | `<key>: a Geant4 default property is set to a number` | `ValueError` | `lumen.format.apply` |
 | `<key>: a constant property needs a number` | `ValueError` | `lumen.format.apply` |
+| `<key>: a table property needs a lumen.Table(energy, value): new values at its energies are lumen.Table(params[key].energy, values); Params.scale(key, factor) scales them` | `ValueError` | `lumen.format.apply` |
 | `<key>: the energies must be strictly ascending` | `ValueError` | `lumen.format.apply` |
 | `<key>: the opticalsurface value is a number` | `ValueError` | `lumen.format.apply` |
 | `parameter key <key>: <name> has no property <prop> (adding one is a new detector file, except a Geant4 default the model reads)` | `ValueError` | `lumen.format.apply` |

@@ -70,6 +70,12 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 | `LUMEN_DATA` | reference data of the validation checks and the families' notebooks: fetched there on first use from the release assets, each file checked by its sha256 | `$LUMEN_CACHE/data` |
 | `LUMEN_ASSETS` | a mirror of the release assets (a base URL, `file://` too, holding the archives under their own names): reference data is fetched from it instead of GitHub, still checked by its sha256 | none (GitHub) |
 
+On a cluster, the temporary directory is often a node's local disk, emptied after the job: set `LUMEN_CACHE` (or
+`LUMEN_DATA`) to a shared disk, or every job converts and compiles again and does not find the references an earlier
+job built. pip, not lumen, writes to HOME: its cache, `~/.cache/pip`, holds about 3 GB after the `[cuda]` install
+(set `PIP_CACHE_DIR`, or install with `--no-cache-dir`). It builds in `TMPDIR`, which needs about 6 GB free (its "No
+space left on device" names no disk). The environment itself is about 6 GB with `[cuda]`, 1 GB without.
+
 ## Compile time and photon counts
 
 The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 79 s with an empty cache

@@ -155,13 +155,13 @@ def times(h_lumen, h_ref, dt, n_lumen, level=None):
     weighted sample's size: ``effective_count`` of its total). Times split linearly onto common nodes give each sample
     a coarser CDF than its hits', so the distance can only shrink under the null: the p-value is conservative, and no
     binning rule is needed. With ``level`` also ``ks_passed``: ks_p >= level, None without power (the reference's count
-    at most ``power_floor(level)``, as ``ratio_test``).
+    at most ``power_floor(level)``, as ``ratio_test``), and ``ks_limit``: the distance at which ks_p is the level.
     """
     tn = dt * np.arange(len(h_ref))
     sl, sr = h_lumen.sum(), h_ref.sum()
     if sl <= 0 or sr <= 0:
         return dict(t_lumen=np.nan, t_ref=np.nan, w_lumen=np.nan, w_ref=np.nan, ks_d=np.nan, ks_p=np.nan,
-                    ks_passed=None)  # fmt: skip
+                    ks_passed=None, ks_limit=None)  # fmt: skip
     ml, mr = (h_lumen * tn).sum() / sl, (h_ref * tn).sum() / sr
     wl = np.sqrt((h_lumen * (tn - ml) ** 2).sum() / sl)
     wr = np.sqrt((h_ref * (tn - mr) ** 2).sum() / sr)
@@ -169,7 +169,8 @@ def times(h_lumen, h_ref, dt, n_lumen, level=None):
     en = np.sqrt(sr * n_lumen / (sr + n_lumen)) if n_lumen > 0 else 0.0
     p = float(kstwobign.sf(d * en))
     ok = None if level is None or sr <= power_floor(level) or n_lumen <= power_floor(level) else bool(p >= level)
-    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok)
+    limit = None if ok is None else float(kstwobign.isf(level) / en)
+    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok, ks_limit=limit)
 
 
 def mean_time_test(q, tw, var_q, var_tw, cov, t_ref, level=ALPHA) -> dict:  # noqa: PLR0913 -- the test's inputs

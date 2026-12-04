@@ -513,8 +513,9 @@ def model_from_dict(d: dict) -> SensorValuesModel:
         if not admits(np, np.asarray(values[k], np.float64), lo, hi):
             raise SensorValuesError(f"value set {name!r}: a waveform readout needs {k} > 0 (the variance where no "
                                     f"light arrives), got {values[k]}")  # fmt: skip
-    if status == "unverified" or d["provenance"].get("warning"):
-        warnings.warn(f"sensor values {name}: {d['provenance'].get('warning') or 'status unverified'}", stacklevel=3)
+    if status == "unverified":  # a transcribed or measured set's note is its provenance, read there, not a warning
+        note = d["provenance"].get("warning")
+        warnings.warn(f"sensor values {name}: status unverified" + (f": {note}" if note else ""), stacklevel=3)
     return model
 
 

@@ -258,6 +258,17 @@ def test_params_set_and_scale_take_traced_values(converted):
         p0.scale(key, -1.0)
 
 
+def test_a_table_property_is_set_with_lumen_table_which_its_error_names(converted):
+    """A number for a table property is refused with the remedy: ``lumen.Table`` at the key's energies (exported at
+    the top level), or ``Params.scale``."""
+    p0 = lumen.load(converted).params()
+    key = "materials/Water/ABSLENGTH"
+    with pytest.raises(ValueError, match=r"needs a lumen\.Table.*Params\.scale"):
+        p0.set(key, 80.0)
+    q = p0.set(key, lumen.Table(p0[key].energy, np.full(len(p0[key].energy), 80.0)))
+    np.testing.assert_allclose(np.asarray(q[key].value), 80.0)
+
+
 def test_the_nominal_calibration_has_one_name(converted):
     a, b = lumen.load(converted), lumen.load(converted, calibration="nominal")
     assert a.calibration == b.calibration == "nominal" and sorted(a.params()) == sorted(b.params())

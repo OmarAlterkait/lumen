@@ -45,7 +45,7 @@ File fields carry their unit as a suffix (`_ns`, `_pe`, `_hz`, `_nm`, `_deg`); p
 | `schema`, `model` | `lumen-sensor-values/1`, `lumen:sensor` | – |
 | `name` | the set's name | – |
 | `readout` | what the readout computes: `pe`, `hits` or `waveform` (hits and waveforms need `tts` and `charge`) | – |
-| `provenance` | `source` (where the numbers come from), `status` (`measured`, `transcribed` or `unverified`; unverified warns at load), optional `warning` and per-field notes | – |
+| `provenance` | `source` (where the numbers come from), `status` (`measured`, `transcribed` or `unverified`; unverified warns at load), optional `warning` (what the set does not take from its source, or leaves out; kept in the model's `provenance`, and in the load's warning when unverified) and per-field notes | – |
 | `qe` | `wavelength_nm` knots (linear between them, constant beyond) or `band_edges_nm` bands (the edges between them; the first and last bands go on beyond them; `[]` is one QE at every wavelength), and `values` | `qe` |
 | `ce` | `theta_deg` hit-angle knots and `values`, or null (no collection-efficiency table) | `ce` |
 | `efficiency` | a per-sensor scale: detection = efficiency x QE(λ) x CE(θ) | `efficiency` (one per sensor) |

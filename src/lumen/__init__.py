@@ -5,6 +5,7 @@ from importlib.metadata import PackageNotFoundError, distribution
 
 from lumen import gdml, media, readout, sources
 from lumen.api import Detector, DetectorEntry, Light, convert, load, simulate
+from lumen.format.calibrations import Table
 from lumen.format.sensorsets import SensorGroup
 from lumen.models import medium_model
 from lumen.params import Param, Params
@@ -100,6 +101,7 @@ __all__ = [
     "Photons",
     "Recipe",
     "SensorGroup",
+    "Table",
     "__version__",
     "concat",
     "convert",

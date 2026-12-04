@@ -188,17 +188,19 @@ def test_sampled_against_expected():
     z = (wf.mean(0) - np.asarray(w.mean)) / np.sqrt(np.asarray(w.variance) / len(evs))
     assert np.abs(z).max() < 5.0 and abs(z.mean()) < 0.2
     np.testing.assert_allclose(wf.var(0).mean(), np.asarray(w.variance).mean(), rtol=0.08)
-    hit = np.stack([np.bincount(e.hits["sensor"], minlength=3) > 0 for e in evs]).mean(0)
+    hit = np.stack([np.bincount(np.asarray(e.hits.sensor), minlength=3) > 0 for e in evs]).mean(0)
     np.testing.assert_allclose(hit, eh.p_hit, atol=4.0 * np.sqrt(0.25 / len(evs)))
 
 
 def test_hits_nll_runs_and_prefers_truth():
-    """The hit likelihood is finite and lower at the true transit offset than 3 ns away."""
+    """The hit likelihood is finite and lower at the true transit offset than 3 ns away; a sampled event's hits are
+    the hit list it takes, as they come."""
     m = toys.model()
     h = toys.hist(m, n=600, n_sensors=3, t0=30.0, spread=1.0)
     p = toys.params(m)
     ev = rd.sample(h, p, seed=4)
-    data = rd.Hits.from_list(ev.hits["sensor"], ev.hits["t"], ev.hits["q"], 3)
+    data = ev.hits
+    assert isinstance(data, rd.Hits) and data.hit.shape == (3,)
 
     def nll(off):
         q = dict(p)

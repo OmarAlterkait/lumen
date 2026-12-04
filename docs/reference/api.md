@@ -40,6 +40,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Recipe.apply` | `(self, df: 'schema.DetectorFile', inputs: 'dict \| None' = None)` | Return the ImportResult of a detector file read from its source under this recipe. |
 | `lumen.SensorGroup` | `(name, rule, lv, lv_pattern, settings, readout, where, values)` | One group of sensors: the logical volume(s) it binds, the counting rule, its settings and its value set. |
 | `lumen.SensorGroup.selects` | `(self, lv: 'str') -> 'bool'` | Return whether the group binds the logical volume ``lv``. |
+| `lumen.Table` | `(energy, value)` | A tabulated parameter: energies (eV) and values, both arrays of one length (a JAX pytree of the two). |
 | `lumen.__version__` | `str` | a value |
 | `lumen.concat` | `(*parts: 'Photons') -> 'Photons'` | Return the photons of several pieces, in order (several emitters in one source). |
 | `lumen.convert` | `(source, out, *, recipe=None, data=None, inputs: 'dict \| None' = None, overwrite: 'bool' = False) -> 'Path'` | Convert a detector into a detector file at ``out``; return its path. |

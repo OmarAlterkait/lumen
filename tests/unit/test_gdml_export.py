@@ -225,7 +225,7 @@ def test_a_calibration_is_checked_and_applied_before_writing(tmp_path):
     rep = exporter.export(root, tmp_path / "c.gdml", calibration=c)
     back = importer.read_gdml(tmp_path / "c.gdml", warn=False)
     assert contents(back)[0] == contents(apply(df, c.values, VALUE_RULES))[0] and rep.calibration == "c1"
-    with pytest.raises(ValueError, match="needs a Table"):
+    with pytest.raises(ValueError, match="needs a lumen.Table"):
         apply(df, {"materials/Water/RINDEX": 1.3}, VALUE_RULES)
     with pytest.raises(ValueError, match="a new knot count is a new detector file"):  # the one rule, also on export
         exporter.export(root, tmp_path / "k.gdml", calibration=dataclasses.replace(c, values={
