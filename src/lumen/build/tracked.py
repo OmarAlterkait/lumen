@@ -8,7 +8,6 @@ the class of every navigator volume by its placed-volume name, and the query in 
 
     geom = from_parts(parts)                   # parts: lumen.build.build.build(...); or from_scene(scene, optics)
     q = geom.query(x, d, t_max, vol=vol, last=srf, sn=sn)                 # dict, the step's contract
-    t, n = geom.surface(q, x, d)               # the winner's (t, normal), live in (x, d)
 """
 
 from __future__ import annotations
@@ -91,7 +90,7 @@ class TrackedGeometry:
         ``vol`` < 0: not known (a source's photon), located here, once; ``last``: the srf the photon sits on;
         ``sn``: the normal of the event that left it; ``s_at``: a bulk event's distance (``vol_at``, the volume the ray
         is in there, and ``cls_at`` its class). ``sensor``: the sensor index of the volume entered (-1 none);
-        ``item``: the srf met; ``win``: the winner (item, leaf, face, zero) for ``surface``.
+        ``item``: the srf met.
         """
         nav = self.nav
         vol = jnp.asarray(vol, jnp.int32)
@@ -104,16 +103,11 @@ class TrackedGeometry:
                     cls_before=r["cls_before"], cls_start=r["cls_start"], t_pass0=r["t_pass0"],
                     t_pass1=r["t_pass1"], vol_after=r["vol_after"], vol_before=r["vol_before"], vol_start=v0,
                     item=r["srf"], cont=r["cont"], vol_at=r["vol_at"],
-                    cls_at=nav.dev()["cls"][r["vol_at"]],
-                    win=jnp.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(jnp.int32)]))  # fmt: skip
+                    cls_at=nav.dev()["cls"][r["vol_at"]])  # fmt: skip
 
     def bind(self, ops):
         """Return this geometry with its navigator reading the operands ``ops`` (``Navigator.operands``)."""
         return TrackedGeometry(self.nav.bind(ops), self.n_classes, self.sensor_of_vol, self.vertex_tab)
-
-    def surface(self, q, x, d):
-        """Return (t, normal) of the surface query q met, live in the ray (x, d) (``navigate.surface_at``)."""
-        return navigate.surface_at(self.nav, q, x, d)
 
 
 def classes(nav, scene, optics, T=None):  # noqa: N803 -- T: the scene's instances

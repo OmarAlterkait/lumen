@@ -5,7 +5,7 @@
 The material's light from its GDML values: SCINTILLATIONYIELD (per MeV) and its components, each a spectrum, decay
 time and share, read as G4Scintillation reads them (``components``, ``shares``): Geant4 11's SCINTILLATIONCOMPONENTi,
 ...TIMECONSTANTi, ...YIELDi, i = 1..3 (a GDML's Geant4-10 keys are read as these at import,
-``lumen.rules.keys.geant4_11_scintillation``).
+``lumen.build.import_rules.geant4_11_keys``).
 A segment is quenched by Birks' law E / (1 + kB E / L), kB ``birks`` (m/MeV; never set by a GDML: 0); a point is not.
 Photons are isotropic, uniform along a segment, delayed by their component's time profile
 (``lumen.media.emission.TimeProfile``): its decay, and with the material's SCINTILLATIONRISETIMEi (read only under

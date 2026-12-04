@@ -250,12 +250,12 @@ def test_a_file_of_another_format_is_refused_once(tmp_path, toy):
     """Every file lumen writes is refused in another format by one error and one message (only the remedy differs)."""
     import json
 
-    from lumen.format import calibrations, io
-    from lumen.format.sensorsets import from_json
+    from lumen.format import calibrations, io, sensorsets
 
     generic = "written by another lumen \\(format 'old/1'\\); this lumen reads .*: "
+    (tmp_path / sensorsets.HEAD).write_text(json.dumps({"schema": "old/1"}))
     with pytest.raises(io.FormatError, match=generic + "convert the detector again"):
-        from_json(dict(schema="old/1", group_order=[], groups={}), ())
+        sensorsets.read(tmp_path)
     path = io.save(toy, tmp_path / "t.lumen")
     head = path / "detector.json"
     head.write_text(head.read_text().replace(io.schema.SCHEMA, "old/1"))

@@ -1,7 +1,7 @@
 """GDML export: a detector file written as a GDML that Geant4 10.7 and 11.2 read as lumen does.
 
 A scintillating material carries both releases' scintillation keys (Geant4 10.7 reads only FAST/SLOWCOMPONENT, ...,
-YIELDRATIO; 11 only SCINTILLATIONCOMPONENTi, ...: ``lumen.rules.keys.geant4_10_scintillation``); lumen's import reads
+YIELDRATIO; 11 only SCINTILLATIONCOMPONENTi, ...: ``_geant4_10_keys``); lumen's import reads
 the pair back as one (``lumen.build.import_rules``).
 
     report = lumen.gdml.export("my_detector.lumen", "my_detector.gdml")    # ExportReport: what was written, warnings
@@ -46,7 +46,7 @@ from lumen.format.apply import GEANT4_DEFAULT, apply
 from lumen.format.check import check_bindings
 from lumen.gdml.lexical import TINY
 from lumen.gdml.units import shift
-from lumen.rules.keys import FINISHES, GEANT4_KEYS, MODELS, TYPES
+from lumen.rules.keys import FINISHES, G4_10_KEYS, GEANT4_KEYS, MODELS, SCINTILLATION_KEYS, TYPES, components
 
 MM_PLACES, MEV_PLACES = 3, -6  # m -> mm and eV -> MeV, as decimal shifts
 SCHEMA_LOCATION = "http://service-spi.web.cern.ch/service-spi/app/releases/GDML/schema/gdml.xsd"
@@ -616,15 +616,43 @@ def _gdml_text(df: schema.DetectorFile, sel: _Selection, digest: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------------ the export
+def _geant4_10_keys(props: dict) -> tuple[dict, str | None]:
+    """Return the Geant4-10 scintillation keys that give Geant4 10.7 a material's Geant4-11 light, and a note.
+
+    The inverse of ``lumen.build.import_rules.geant4_11_keys``: components 1, 2 as FAST, SLOW (spectrum, time
+    constant, rise time) and, with two, YIELDRATIO = Y1 / (Y1 + Y2) (Geant4 11 shares the light by
+    SCINTILLATIONYIELDi over their sum; 10.7 gives the fast component min(YIELDRATIO, 1)). Geant4 10.7's
+    G4Scintillation reads only these (its GDML reader keeps the 11 keys as inert user keys), Geant4 11's only the 11
+    keys (it keeps these inert): a GDML with both is read alike by the two. None (no keys) for a material with no
+    component; three components have no 10.7 form (the note says so). ``props``: {key: format.schema.Property}.
+    """
+    n = len(components(lambda k: k in props))
+    if n == 0 or any(k in props for k in G4_10_KEYS):
+        return {}, None
+    if n == len(SCINTILLATION_KEYS["spectra"]):
+        return {}, "three scintillation components: Geant4 10.7 has no form for them (it emits no scintillation)"
+    out = {}
+    for i, c in enumerate(("FAST", "SLOW")[:n], 1):
+        for kind, old in (("spectra", "COMPONENT"), ("times", "TIMECONSTANT"), ("rises", "SCINTILLATIONRISETIME")):
+            v = props.get(SCINTILLATION_KEYS[kind][i - 1])
+            if v is not None:
+                out[f"{c}{old}"] = schema.Property(f"{c}{old}", v.value, energy=v.energy, origin=v.origin, note=v.note)
+    if n == 2:
+        y1, y2 = (props.get(k) for k in SCINTILLATION_KEYS["shares"][:2])
+        if y1 is None or y2 is None or float(y1.value) + float(y2.value) <= 0.0:
+            return {}, "two scintillation components without both SCINTILLATIONYIELDi: no Geant4 10.7 form"
+        r = float(y1.value) / (float(y1.value) + float(y2.value))
+        out["YIELDRATIO"] = schema.Property("YIELDRATIO", np.asarray(r), energy=None, origin=y1.origin, note=y1.note)
+    return out, f"Geant4-10 scintillation keys {sorted(out)} written beside Geant4 11's, for Geant4 10.7"
+
+
 def _geant4_10_scintillation(df: schema.DetectorFile, sel: _Selection) -> schema.DetectorFile:
     """Return the detector with each scintillating material's Geant4-10 keys added beside its Geant4-11 keys
-    (``lumen.rules.keys.geant4_10_scintillation``): Geant4 10.7's G4Scintillation reads only the 10 keys, 11's only
-    the 11 keys, so both read the light lumen emits. Each is an annotation; a material with no 10.7 form a warning."""  # noqa: D205, D209
-    from lumen.rules import keys
-
+    (``_geant4_10_keys``): Geant4 10.7's G4Scintillation reads only the 10 keys, 11's only the 11 keys, so both read
+    the light lumen emits. Each is an annotation; a material with no 10.7 form a warning."""  # noqa: D205, D209
     mats = dict(df.materials)
     for name, m in df.materials.items():
-        extra, note = keys.geant4_10_scintillation(m.properties)
+        extra, note = _geant4_10_keys(m.properties)
         if extra:
             mats[name] = dataclasses.replace(m, properties={**m.properties, **extra})
             sel.annotations.append(f"material {name!r}: {note}")

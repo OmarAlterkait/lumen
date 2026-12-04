@@ -693,7 +693,9 @@ def n_leaves(node):
     return len(so.flatten(node)[1])
 
 
-SPLIT_LEAVES = 16  # a union of this many leaves or more is placed as its pieces (every detector)
+# a union of this many leaves or more is placed as its pieces (every detector): a speed setting, chosen by hand (no
+# recorded measurement), far below a CPA frame's ~150 leaves
+SPLIT_LEAVES = 16
 
 
 def split_unions(scene, min_leaves=SPLIT_LEAVES):

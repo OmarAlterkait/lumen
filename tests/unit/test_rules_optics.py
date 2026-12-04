@@ -65,6 +65,7 @@ def test_scintillation_reading_conventions(df):
     """The GDML's Geant4-10 keys are read as Geant4 11's at import (FAST, SLOW as components 1, 2; YIELDRATIO as the
     yields): Geant4 10.7's light. An incomplete 10.7 reading (two components without YIELDRATIO, where Geant4 10.7
     aborts) is left as it is, inert under Geant4 11, and the source refuses it, naming the keys."""
+    from lumen.build.import_rules import geant4_11_keys
     from lumen.rules import keys
     from lumen.sources import scintillation as sc
 
@@ -80,7 +81,7 @@ def test_scintillation_reading_conventions(df):
            .replace("SCINTILLATIONTIMECONSTANT1", "FASTTIMECONSTANT").replace("SCINTILLATIONTIMECONSTANT2",
                                                                          "SLOWTIMECONSTANT"): v
            for k, v in m.items() if not k.startswith("SCINTILLATIONYIELD") or k == "SCINTILLATIONYIELD"}  # fmt: skip
-    assert keys.geant4_11_scintillation(old) == (old, None)  # no YIELDRATIO: kept as it is
+    assert geant4_11_keys(old) == (old, None)  # no YIELDRATIO: kept as it is
     vals = {f"materials/Liq/{k}": (Table(v.energy, v.value) if v.energy is not None else float(v.value))
             for k, v in old.items()}  # fmt: skip
     with pytest.raises(KeyError, match="inert under Geant4 >= 11"):

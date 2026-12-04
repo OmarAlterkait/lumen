@@ -40,8 +40,6 @@ import numpy as np
 
 from lumen.format import atomic, schema
 
-SAFE = re.compile(r"^[A-Za-z0-9_.+-]+$")
-
 
 class FormatError(ValueError):
     """A file that cannot be read: another lumen's format, a missing or changed file, a broken reference."""
@@ -375,9 +373,4 @@ def read(path) -> schema.DetectorFile:
         raise FormatError(f"{root}: {err}: convert the detector again") from None
 
 
-def equal(a: schema.DetectorFile, b: schema.DetectorFile) -> bool:
-    """Whether two detector files are the same value (every file byte-identical)."""
-    return to_files(a) == to_files(b)
-
-
-__all__ = ["FormatError", "check_format", "content_digest", "dumps", "equal", "read", "save", "to_files"]
+__all__ = ["FormatError", "check_format", "content_digest", "dumps", "read", "save", "to_files"]

@@ -71,7 +71,7 @@ def test_an_event_counts_the_deposit_as_the_charge_check_does_on_a_cathode_read_
     import sys
     from pathlib import Path
 
-    from lumen.build.lookup import normal_absorptance
+    from lumen.build.lookup import detection_margins
     from lumen.compare import charge
 
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "examples"))
@@ -80,7 +80,9 @@ def test_an_event_counts_the_deposit_as_the_charge_check_does_on_a_cathode_read_
     text = example_tank.GDML.read_text().replace('values="1.5*eV 0.0 5.0*eV 0.0"', 'values="1.5*eV 0.7 5.0*eV 0.7"')
     (tmp_path / "tank.gdml").write_text(text)
     det = lumen.load(lumen.convert(tmp_path / "tank.gdml", tmp_path / "tank.lumen", recipe=example_tank.RECIPE))
-    assert np.allclose(normal_absorptance(det.parts.library, det.parts.optics, [400.0]), 0.3, rtol=1e-6)
+    readout = {e: (np.zeros_like, [400.0]) for e in det.parts.optics.sensor_entries}
+    a_n = [a for *_, a in detection_margins(det.parts.library, det.parts.optics, readout)]
+    assert a_n and all(np.allclose(a, 0.3, rtol=1e-6) for a in a_n)
     centres = photons.sensor_centres(photons.setup(det))
     (tmp_path / "run").mkdir()
     run = _run(tmp_path / "run", centres, at=(0.0, 0.0, 0.38), half_mm=80.0)  # its cone on the top PMT (z 0.47 m)

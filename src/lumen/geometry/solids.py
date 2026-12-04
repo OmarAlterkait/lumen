@@ -213,7 +213,8 @@ class Compiled:
         return _inside(self.expr, self.leaves, x)
 
 
-def _leaf_inside(lf, x):
+def leaf_inside(lf, x):
+    """Return whether each point of ``x`` (n, 3) lies in the closed leaf ``lf`` (float64, no tolerance)."""
     xl = x - lf.origin
     if lf.kind == "q":
         ok = np.all(xl @ lf.N.T <= lf.H, axis=1) if lf.N.shape[0] else np.ones(len(x), bool)
@@ -227,7 +228,7 @@ def _leaf_inside(lf, x):
 
 def _inside(expr, leaves, x):
     if isinstance(expr, int):
-        return _leaf_inside(leaves[expr], x)
+        return leaf_inside(leaves[expr], x)
     op, a, b = expr
     ia, ib = _inside(a, leaves, x), _inside(b, leaves, x)
     return ia | ib if op == "union" else (ia & ib if op == "inter" else ia & ~ib)
@@ -525,7 +526,7 @@ def g4_cone(rmin1, rmax1, rmin2, rmax2, z, phi=(0.0, TWO_PI)):
     return _bb(_with_phi(n, *phi), (-big, -big, -hz), (big, big, hz))
 
 
-def merge_affine(zs, rel=MERGE_REL):
+def merge_affine(zs):
     """Return ``[(z, rmin, rmax)]`` with the redundant interior z-planes dropped.
 
     A plane is dropped where z keeps its direction and rmin, rmax stay affine in z across it: consecutive sections of
@@ -534,11 +535,11 @@ def merge_affine(zs, rel=MERGE_REL):
     """
     out = list(zs[:1])
     for k in range(1, len(zs)):
-        if k + 1 < len(zs) and len(out) >= 1:
+        if k + 1 < len(zs):
             (za, ia, oa), (zb, ib, ob), (zc, ic, oc) = out[-1], zs[k], zs[k + 1]
             if (zb - za) * (zc - zb) > 0:
                 f = (zb - za) / (zc - za)
-                tol = rel * max(1.0, abs(za), abs(zc), abs(oa), abs(oc))
+                tol = MERGE_REL * max(1.0, abs(za), abs(zc), abs(oa), abs(oc))
                 if abs(ia + f * (ic - ia) - ib) <= tol and abs(oa + f * (oc - oa) - ob) <= tol:
                     continue
         out.append(zs[k])

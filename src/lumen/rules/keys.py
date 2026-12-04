@@ -16,10 +16,8 @@ from __future__ import annotations
 
 import dataclasses
 
-import numpy as np
-
 from lumen._core import domains
-from lumen.format.schema import PROPERTY_UNITS, Property
+from lumen.format.schema import PROPERTY_UNITS
 from lumen.params import Param
 from lumen.rules.choices import GLISUR_R_MIN, MIE_G_MAX, SIGMA_MAX, SIGMA_MIN  # the accepted ranges (stated there)
 from lumen.units import C_VACUUM
@@ -40,9 +38,10 @@ G4_10_KEYS = {
     "YIELDRATIO": "(fast fraction of the yield)",  # no Geant4-11 key: read as the two components' yields
 }
 # the scintillation keys Geant4 11's G4Scintillation reads (lumen's scintillation sources read the same; a GDML's
-# Geant4-10 keys are mapped to them at import, ``geant4_11_scintillation``): each component's spectrum and decay time,
-# and the keys that share the light among them (lumen.sources.scintillation), and each component's rise time (read
-# under the material's optics setting ``scint_finite_rise_time``, Geant4's G4OpticalParameters::SetScintFiniteRiseTime)
+# Geant4-10 keys are mapped to them at import, ``lumen.build.import_rules.geant4_11_keys``): each component's spectrum
+# and decay time, and the keys that share the light among them (lumen.sources.scintillation), and each component's
+# rise time (read under the material's optics setting ``scint_finite_rise_time``, Geant4's
+# G4OpticalParameters::SetScintFiniteRiseTime)
 SCINTILLATION_KEYS = {
     "spectra": ("SCINTILLATIONCOMPONENT1", "SCINTILLATIONCOMPONENT2", "SCINTILLATIONCOMPONENT3"),
     "times": ("SCINTILLATIONTIMECONSTANT1", "SCINTILLATIONTIMECONSTANT2", "SCINTILLATIONTIMECONSTANT3"),
@@ -61,81 +60,6 @@ def components(has) -> tuple[int, ...]:
     spectra = SCINTILLATION_KEYS["spectra"]
     n = next((i + 1 for i in reversed(range(len(spectra))) if has(spectra[i])), 0)
     return tuple(range(n))
-
-
-def geant4_11_scintillation(props: dict) -> tuple[dict, str | None]:
-    """Return a material's properties with its Geant4-10 scintillation keys as Geant4 11 names them, and a note.
-
-    Geant4 10.7's G4Scintillation emits each of FASTCOMPONENT and SLOWCOMPONENT the material has, with its
-    FAST/SLOWTIMECONSTANT (and rise time), sharing the light min(YIELDRATIO, 1) and the rest when it has both; Geant4
-    11 emits SCINTILLATIONCOMPONENT1 (2, 3) in order, shared by SCINTILLATIONYIELD1 (2, 3) over their sum. The
-    components the material has are numbered 1, 2 in that order, and YIELDRATIO r becomes the yields (min(r, 1),
-    1 - min(r, 1)): the same light. A material with Geant4 11 keys, or whose 10.7 reading is incomplete (a component
-    without its time constant, two without YIELDRATIO: Geant4 10.7 aborts), is returned as it is (its 10 keys stay
-    inert under Geant4 11, and the source refuses it, naming them). ``props``: {key: format.schema.Property}.
-    """
-    old = [k for k in props if k in G4_10_KEYS]
-    if not old or any(k.startswith("SCINTILLATION") and k != "SCINTILLATIONYIELD" for k in props):
-        return props, None
-    present = [c for c in ("FAST", "SLOW") if f"{c}COMPONENT" in props]
-    if (
-        not present
-        or any(f"{c}TIMECONSTANT" not in props for c in present)
-        or (len(present) == 2 and "YIELDRATIO" not in props)
-    ):
-        return props, None
-    out = {k: v for k, v in props.items() if k not in G4_10_KEYS}
-    renamed = (
-        ("COMPONENT", "SCINTILLATIONCOMPONENT"),
-        ("TIMECONSTANT", "SCINTILLATIONTIMECONSTANT"),
-        ("SCINTILLATIONRISETIME", "SCINTILLATIONRISETIME"),
-    )
-    for i, c in enumerate(present, 1):
-        for suffix, key in renamed:
-            v = props.get(f"{c}{suffix}")
-            if v is not None:
-                out[f"{key}{i}"] = Property(f"{key}{i}", v.value, energy=v.energy, origin=v.origin, note=v.note)
-    if len(present) == 2:
-        r = min(float(props["YIELDRATIO"].value), 1.0)
-        y = props["YIELDRATIO"]
-        out["SCINTILLATIONYIELD1"] = Property(
-            "SCINTILLATIONYIELD1", np.asarray(r), energy=None, origin=y.origin, note=y.note
-        )
-        out["SCINTILLATIONYIELD2"] = Property(
-            "SCINTILLATIONYIELD2", np.asarray(1.0 - r), energy=None, origin=y.origin, note=y.note
-        )
-    nums = ", ".join(str(i) for i in range(1, len(present) + 1))
-    return out, f"Geant4-10 scintillation keys {sorted(old)} read as Geant4 11's (components {present} as {nums})"
-
-
-def geant4_10_scintillation(props: dict) -> tuple[dict, str | None]:
-    """Return the Geant4-10 scintillation keys that give Geant4 10.7 a material's Geant4-11 light, and a note.
-
-    The inverse of ``geant4_11_scintillation``: components 1, 2 as FAST, SLOW (spectrum, time constant, rise time)
-    and, with two, YIELDRATIO = Y1 / (Y1 + Y2) (Geant4 11 shares the light by SCINTILLATIONYIELDi over their sum;
-    10.7 gives the fast component min(YIELDRATIO, 1)). Geant4 10.7's G4Scintillation reads only these (its GDML reader
-    keeps the 11 keys as inert user keys), Geant4 11's only the 11 keys (it keeps these inert): a GDML with both is
-    read alike by the two. None (no keys) for a material with no component; three components have no 10.7 form (the
-    note says so). ``props``: {key: format.schema.Property}.
-    """
-    n = len(components(lambda k: k in props))
-    if n == 0 or any(k in props for k in G4_10_KEYS):
-        return {}, None
-    if n == len(SCINTILLATION_KEYS["spectra"]):
-        return {}, "three scintillation components: Geant4 10.7 has no form for them (it emits no scintillation)"
-    out = {}
-    for i, c in enumerate(("FAST", "SLOW")[:n], 1):
-        for kind, old in (("spectra", "COMPONENT"), ("times", "TIMECONSTANT"), ("rises", "SCINTILLATIONRISETIME")):
-            v = props.get(SCINTILLATION_KEYS[kind][i - 1])
-            if v is not None:
-                out[f"{c}{old}"] = Property(f"{c}{old}", v.value, energy=v.energy, origin=v.origin, note=v.note)
-    if n == 2:
-        y1, y2 = (props.get(k) for k in SCINTILLATION_KEYS["shares"][:2])
-        if y1 is None or y2 is None or float(y1.value) + float(y2.value) <= 0.0:
-            return {}, "two scintillation components without both SCINTILLATIONYIELDi: no Geant4 10.7 form"
-        r = float(y1.value) / (float(y1.value) + float(y2.value))
-        out["YIELDRATIO"] = Property("YIELDRATIO", np.asarray(r), energy=None, origin=y1.origin, note=y1.note)
-    return out, f"Geant4-10 scintillation keys {sorted(out)} written beside Geant4 11's, for Geant4 10.7"
 
 
 # Geant4's optical-surface enums by name (G4OpticalSurface.hh, G4SurfaceProperty.hh; 10.7.4 and 11.2.2 agree), in enum

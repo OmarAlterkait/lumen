@@ -153,9 +153,10 @@ def entry_wins(t, rank, best, best_rank):
     """Return whether a daughter's event at ``t`` beats the best so far, by Geant4's entry-tie rule.
 
     The volume's own exit is visited first and sets the best; a daughter beats it on a tie, and between daughters at
-    one t the first in the rule's order (the higher rank) wins. ``best`` is ``(t, item, leaf, face, zero, is_own)``.
+    one t the first in the rule's order (the higher rank) wins. ``best``: the navigator's best event (its ``t``, and
+    ``own``: it is the volume's own exit).
     """
-    return (t < best[0]) | ((t == best[0]) & (best[5] | (rank > best_rank)))
+    return (t < best.t) | ((t == best.t) & (best.own | (rank > best_rank)))
 
 
 def level_locate_wins(item, found, excl, n, rank, found_rank):

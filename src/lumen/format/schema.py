@@ -123,9 +123,6 @@ class Property:
     note: str = ""
 
 
-COMPONENT_KINDS = ("element", "material", "isotope")
-
-
 @dataclass(frozen=True)
 class Component:
     """One part of a composition: an element, material or isotope by name (``kind``: which table ``ref`` names), as a
@@ -135,7 +132,8 @@ class Component:
     _: KW_ONLY
     fraction: float | None = None
     atoms: int | None = None
-    kind: str = ""  # "": not yet resolved (a YAML or builder record: ``lumen.format.elements.with_elements``)
+    kind: str = ""  # "element", "material", "isotope"; "": not yet resolved (a YAML or builder record:
+    # ``lumen.format.elements.with_elements``)
 
 
 @dataclass(frozen=True)

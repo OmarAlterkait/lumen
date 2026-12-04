@@ -161,7 +161,7 @@ def relation(fl, c, Q, h):  # noqa: N803 -- Q the boxes' axes
     for lf, cv, k in zip(leaves, convex, consts, strict=True):
         may, sure = _leaf_boxes(lf, c, Q, h, k)
         if cv:
-            sure = sure | so._leaf_inside(lf, x).reshape(len(c), 8).all(1)
+            sure = sure | so.leaf_inside(lf, x).reshape(len(c), 8).all(1)
         out.append((may, sure))
     return _expr_boxes(expr, out)
 
@@ -595,15 +595,14 @@ def _tolerance(cw, hw, zero=False, prec=rules.FLOAT32):
     return POSE_ULPS * np.finfo(float).eps * scale if zero else rules.contact(scale, prec)
 
 
-def _meet(boxes, a, b, u=None, zero=False):
+def _meet(boxes, a, b, u, zero=False):
     """Return per pair (a[k], b[k]) whether they may share a point deeper than the contact tolerance: their oriented
-    boxes overlap that deep, and (``u`` given) each solid may hold a point of the common box (b's box in a's frame
-    met with a's, shrunk by the tolerance)."""  # noqa: D205, D209
+    boxes overlap that deep, and each solid may hold a point of the common box (b's box in a's frame met with a's,
+    shrunk by the tolerance)."""  # noqa: D205, D209
     c, h, cw, hw, R = boxes
-    prec = rules.FLOAT32 if u is None else u.prec
-    tol = np.maximum(_tolerance(cw[a], hw[a], zero, prec), _tolerance(cw[b], hw[b], zero, prec))
+    tol = np.maximum(_tolerance(cw[a], hw[a], zero, u.prec), _tolerance(cw[b], hw[b], zero, u.prec))
     ok = _obb_depth(cw[a], h[a], R[a], cw[b], h[b], R[b]) > tol
-    if u is None or not ok.any():
+    if not ok.any():
         return ok
     k = np.flatnonzero(ok)
     a, b, tol = a[k], b[k], tol[k]

@@ -100,7 +100,7 @@ def test_round_trip_is_byte_identical(tmp_path):
     df = importer.read_gdml(write(tmp_path, GDML))
     path = io.save(df, tmp_path / "toy.lumen")
     back = io.read(path)
-    assert io.equal(df, back) and back.placements == df.placements
+    assert io.to_files(df) == io.to_files(back) and back.placements == df.placements
     assert (
         io.to_files(importer.read_gdml(write(tmp_path, GDML, "again.gdml")))["solids.json"]
         == io.to_files(df)["solids.json"]
@@ -150,7 +150,7 @@ def test_non_optical_keys_are_kept_inert_and_unbound_borders_round_trip(tmp_path
     assert set(water.properties) == {"RINDEX"} and set(water.inert) == {"ABSLENGTH"}  # Water's Rayleigh: at load
     np.testing.assert_array_equal(water.inert["ABSLENGTH"][:, 1], [1000.0, 20000.0])  # as read: Geant4's mm
     back = io.read(io.save(df, tmp_path / "inert.lumen"))
-    assert io.equal(df, back) and back.borders == df.borders
+    assert io.to_files(df) == io.to_files(back) and back.borders == df.borders
 
 
 def test_a_user_material_key_is_kept_inert_with_one_warning(tmp_path):
