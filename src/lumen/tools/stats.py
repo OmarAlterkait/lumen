@@ -58,7 +58,7 @@ ALPHA = math.erfc(Z_MAX / math.sqrt(2.0))  # the two-sided tail beyond Z_MAX: th
 def verdict(results) -> bool | None:
     """Return the combined result of tests' results (True, False, or None for no power) under the one rule: False if
     any fails, None if none passes (an empty set included: no power is never agreement), else True.
-    """  # noqa: D205
+    """
     results = list(results)
     if any(r is False for r in results):
         return False
@@ -68,7 +68,7 @@ def verdict(results) -> bool | None:
 def gate(results) -> bool:
     """Return whether a gate over tests' results passes: ``verdict`` True. Nothing passing (empty, or no power
     anywhere) fails the gate.
-    """  # noqa: D205
+    """
     return verdict(results) is True
 
 
@@ -117,7 +117,7 @@ def richardson(f, h):
 
 def node_split(t, dt, nt):
     """Return (nodes (nt,), late, early): times split onto the nodes k dt linearly, as the checks' ``Detected``
-    splits them."""  # noqa: D205, D209
+    splits them."""
     x = np.asarray(t, np.float64) / dt
     j = np.floor(x).astype(np.int64)
     g = x - j

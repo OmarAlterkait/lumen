@@ -53,7 +53,7 @@ def vertices(optics):
 def interchangeable(optics, vertex):
     """Return per class the least class it is interchangeable with: a pair crossed without a vertex both ways
     (``vertices``) whose two classes cross every other class alike (surface row, both ways, the deposit's
-    side), neither a sensor's -- a photon in one may be carried as the other, exactly."""  # noqa: D205, D209
+    side), neither a sensor's -- a photon in one may be carried as the other, exactly."""
     n = optics.n_classes
     pass_tab = ~vertex & ~np.eye(n, dtype=bool)
     R = np.asarray(optics.row_of)
@@ -69,7 +69,7 @@ def interchangeable(optics, vertex):
 
 class TrackedGeometry:
     """The navigator with a class per volume, a sensor index per volume (-1 none) and the vertex table (``vertices``;
-    None: a crossing is a vertex where the class changes)."""  # noqa: D205, D209
+    None: a crossing is a vertex where the class changes)."""
 
     def __init__(self, nav, n_classes, sensor_of_vol, vertex_tab=None):
         self.nav = nav
@@ -174,5 +174,5 @@ def from_scene(scene, optics, cache=False, precision="float32"):
 
 def from_parts(parts, cache=False, precision="float32"):
     """Return the TrackedGeometry of a built detector (``lumen.build.build.Parts``): its navigator scene and optics,
-    the navigator in ``precision``."""  # noqa: D205, D209
+    the navigator in ``precision``."""
     return from_scene(parts.nav_scene, parts.optics, cache=cache, precision=precision)

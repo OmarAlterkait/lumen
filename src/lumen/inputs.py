@@ -55,7 +55,7 @@ def shipped(gdml_dir) -> dict:
 @contextlib.contextmanager
 def gdml_file(path, gdml_dir):
     """Yield the GDML to convert: ``path`` itself, or a shipped ``.gdml.xz`` decompressed into a temporary directory
-    (under its own name) and checked against its sha256 in ``<gdml_dir>/SOURCES.json``."""  # noqa: D205, D209
+    (under its own name) and checked against its sha256 in ``<gdml_dir>/SOURCES.json``."""
     path = Path(path)
     if path.suffix != ".xz":
         yield path
@@ -78,7 +78,7 @@ def package(references, gdml_dir, recorded=None):
     checked against its sha256 before anything reads it (``expected``), a file the data directory lacks is fetched
     first with its reference product, a shipped ``.gdml.xz`` is decompressed and checked (``gdml_file``), and a recipe
     made from its inputs (a callable) is then made from the GDML as converted and the inputs.
-    """  # noqa: D205
+    """
     references, recorded = Path(references), dict(recorded or {})
 
     def expected(path) -> tuple[str, str]:

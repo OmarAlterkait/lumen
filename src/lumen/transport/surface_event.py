@@ -61,7 +61,7 @@ def _reader(tab, pk, r, lam):
 
 def type_probs(tables, pk, row, ctx):
     """Return the TypeEval of the surface table's row ``row`` at ctx (``pk``: the packed columns); row < 0 (never
-    crossed): zeros."""  # noqa: D205, D209
+    crossed): zeros."""
     tab = tables.table
     r = jnp.maximum(row, 0)
     f = types.Flags(*(_per_row(a, r) for a in tab.flags))
@@ -79,7 +79,7 @@ def _amplitudes(a8):
 # ---------------------------------------------------------------------------------------- the outcome's direction
 class Lobes(NamedTuple):
     """The drawn outcome's inputs: incoming direction, normal and state at the crossing, the widths, uniforms, and
-    the crossing's live indices (n1, n2) (a dielectric facet path's)."""  # noqa: D205, D209
+    the crossing's live indices (n1, n2) (a dielectric facet path's)."""
 
     wi: jax.Array
     n: jax.Array
@@ -94,7 +94,7 @@ class Lobes(NamedTuple):
 
 class Outcome(NamedTuple):
     """The drawn outcome's direction, lobe weight, drawn lobe weight (``outcome_direction``) and Jones vector; ``far``:
-    its lobe left the photon beyond the surface (a dielectric facet path's last direction points there)."""  # noqa: D205, D209
+    its lobe left the photon beyond the surface (a dielectric facet path's last direction points there)."""
 
     d: jax.Array
     w: jax.Array

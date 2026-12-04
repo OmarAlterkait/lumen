@@ -372,7 +372,7 @@ class _Reader:
 
     def prop_value(self, key: str, x, where: str) -> float:
         """Return a value of property ``key`` in its unit (``schema.PROPERTY_UNITS``): a bare number is in it, a text
-        with a unit is converted ("2.5*cm", "0.2*m/ns"); a key without a unit there takes a plain number."""  # noqa: D205, D209
+        with a unit is converted ("2.5*cm", "0.2*m/ns"); a key without a unit there takes a plain number."""
         quantity = schema.PROPERTY_UNITS.get(key, (None,))[0]
         if quantity in units.QUANTITIES:
             return self.num(x, quantity, where)

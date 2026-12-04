@@ -45,7 +45,7 @@ from lumen.params import Param
 @dataclasses.dataclass(frozen=True, eq=False)
 class MediumModel:
     """A medium model: its name (``distribution:name``), its function ``fn(material, base) -> MediumSpec`` and its
-    declared parameters ((name, Param), ...)."""  # noqa: D205, D209
+    declared parameters ((name, Param), ...)."""
 
     name: str
     fn: Callable
@@ -65,7 +65,7 @@ class MediumModel:
 
     def keys(self, rec) -> dict:
         """Return {parameter: (key, Source column, note)} of a record: a declared name's column is "constant" when the
-        file has it, else "default"."""  # noqa: D205, D209
+        file has it, else "default"."""
         at = f"materials/{rec.name}/" + ("" if self.part is None else f"{self.part[0]}/")
         own = rec.properties if self.part is None else {}
         return {k: (at + k, "constant" if k in own else "default", f"declared by {self.name}")
@@ -103,7 +103,7 @@ def lobe_model(channel: str, lobe) -> MediumModel:
 
 def model_table(models=()) -> dict:
     """Return {name: MediumModel} of the models passed to a build (an iterable, or a mapping's values), refusing a
-    name two models share."""  # noqa: D205, D209
+    name two models share."""
     out: dict = {}
     for m in models.values() if isinstance(models, dict) else models:
         if not isinstance(m, MediumModel):

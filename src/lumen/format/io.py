@@ -221,7 +221,7 @@ class _Writer:
 
     def record(self, t, x, path: tuple, key: str | None = None) -> dict:
         """Return a record as the mapping of its fields not at their default; ``key``: the field that is the key of
-        the dict holding it (not stored)."""  # noqa: D205, D209
+        the dict holding it (not stored)."""
         if key and getattr(x, key) != path[-1]:
             raise FormatError(f"{'/'.join(map(str, path))}: the record kept under {path[-1]!r} is named "
                               f"{getattr(x, key)!r}: key it by its own {key}")  # fmt: skip
@@ -258,7 +258,7 @@ def to_files(df: schema.DetectorFile) -> dict[str, bytes]:
 
 def content_digest(files: dict[str, bytes], sensors: dict[str, bytes] | None = None) -> str:
     """Return the content digest: sha256 of the canonical manifest of the content files and of ``sensors``' files (a
-    sensor set's, ``lumen.format.sensorsets.files``: its groups, value sets and id map) when given."""  # noqa: D205, D209
+    sensor set's, ``lumen.format.sensorsets.files``: its groups, value sets and id map) when given."""
     head = json.loads(files[HEAD_FILE])
     manifest = dict(head["manifest"], **{k: sha256_bytes(v) for k, v in (sensors or {}).items()})
     return sha256_bytes(dumps(dict(manifest=manifest)).encode())

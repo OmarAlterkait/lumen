@@ -104,7 +104,7 @@ def code_closure(entries: tuple) -> tuple:
 
 def code_digest(entries: tuple) -> str:
     """Return the sha256 of the code ``entries`` run (``code_closure``), each module's package data files (its
-    directory's and its ``data/`` directory's ``.json``) and the numpy and jax versions."""  # noqa: D205, D209
+    directory's and its ``data/`` directory's ``.json``) and the numpy and jax versions."""
     h = hashlib.sha256()
     files = set(code_closure(entries))
     files |= {j for f in set(files) for d in (f.parent, f.parent / "data") for j in d.glob("*.json")}
@@ -175,7 +175,7 @@ def scene_digest(scene) -> str:
 
 def key(scene, options, digest=None) -> str:
     """Return the cache key of the navigator's arrays of a scene built with ``options`` (``digest``: the scene's
-    ``scene_digest``, when known)."""  # noqa: D205, D209
+    ``scene_digest``, when known)."""
     h = hashlib.sha256()
     h.update((digest or scene_digest(scene)).encode())
     h.update(json.dumps(options, sort_keys=True).encode())
@@ -245,7 +245,7 @@ def nav_arrays(scene, **options):
     part, read from or stored in its own entry (``own-<key>``: the scene, the precision and the code only), so builds
     of one scene for other classes or settings (the conversion's placement check, then the first load) resolve it once.
     ``precision`` ("float32", the default, or "float64") enters a key only when it is not float32.
-    """  # noqa: D205
+    """
     digest = scene_digest(scene)
     precision = options.pop("precision", "float32")
     extra = {} if precision == "float32" else {"precision": precision}

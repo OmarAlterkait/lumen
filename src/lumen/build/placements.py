@@ -116,7 +116,7 @@ def _holds_all(nav, i, pts):
 
 def _holders(nav, u, xi, pts):
     """Return the siblings of u holding xi deeper than the contact tolerance (xi and its six axis neighbours ``pts``):
-    up to K_MAX indices, -1 padded."""  # noqa: D205, D209
+    up to K_MAX indices, -1 padded."""
     D = nav.dev()
     n = nav.n
 
@@ -216,7 +216,7 @@ def _taken(nav, us, vs):
     """Return per (volume, holder) pair of ``us``, ``vs`` whether the holder is an owner the volume sees (``nav.kids``
     beyond its daughters), or below one -- a point of the volume the tree locates there is the owner's by the rule --
     or the volume is not proved inside its mother (a point of it beyond the mother is not its own). Per pair, from
-    each volume's few candidates and ``size`` (the volumes below each, contiguous): no (volume, volume) table."""  # noqa: D205, D209
+    each volume's few candidates and ``size`` (the volumes below each, contiguous): no (volume, volume) table."""
     par, size, n = np.asarray(nav.host["parent"]), np.asarray(nav.host["size"]), nav.n
     clipped = {int(c[0]) for c in nav.clipped if c[0] < n}
     owners: dict = {}

@@ -67,7 +67,7 @@ class Detector:
     @property
     def digest(self) -> str:
         """Return the detector's digest: its file's content, its sensor set (groups, value sets, id map) and the medium
-        models of your own it was loaded with, by their code; a calibration records it as ``detector_digest``."""  # noqa: D205, D209
+        models of your own it was loaded with, by their code; a calibration records it as ``detector_digest``."""
         return _digest(self.file, self.sensor_set, self.parts.models.values())
 
     def save_calibration(self, params, name: str, directory=None, *, note: str = "") -> Path:
@@ -79,7 +79,7 @@ class Detector:
         source function in ``params`` (``FunctionSource.parameters``) are left out. Written to ``directory``
         (default: the first directory of the detector search path, ``LUMEN_DETECTORS``), never inside the detector
         file; it records this file's digest, checked when it is loaded (``lumen.load(..., calibration=name)``).
-        """  # noqa: D205
+        """
         base = self._params
         layer = f"calibration {self.calibration}"
         changed = {k: params[k] for k in params  # the detector's keys: a source function's are a run's, not its
@@ -91,7 +91,7 @@ class Detector:
 
     def sensor_table(self) -> SensorTable:
         """Return the sensors in the order of ``Light.arrivals`` (``SensorTable``: placed volume, sensor entry, world
-        position (m), axis, and the id map's columns)."""  # noqa: D205, D209
+        position (m), axis, and the id map's columns)."""
         o = self.parts.optics
         pose = {x.pv: x for x in self.parts.instances}
         pvs = list(o.sensor_pvs)
@@ -228,7 +228,7 @@ def _as_given(recipe, gdml, inputs):
 
 def _convert_once(source, recipe, out: Path, inputs: dict | None = None) -> Path:
     """Convert into a cache entry keyed by its content: of processes converting it at once, the first to finish
-    places it and the others use it (``lumen._cache.directory``, ``exists="keep"``)."""  # noqa: D205, D209
+    places it and the others use it (``lumen._cache.directory``, ``exists="keep"``)."""
     if not out.is_dir():
         _place(_import(source, recipe, inputs), out, "keep")
     return out
@@ -359,7 +359,7 @@ def _parts_record(det, fast: bool) -> tuple:
     """Return the run's record of the detector's parts of your own: (path, name, notes) per material a model passed at
     load reads, the notes "unpolarised" (a phase function without the polarised pair) and, on a fast run, "fast walk
     off" (a medium with one channel and no re-emission whose lobe is not lumen's Rayleigh: the diffusion jump does not
-    act there, the medium runs the exact walk; ``lumen.transport.fastpath.eligible``)."""  # noqa: D205, D209
+    act there, the medium runs the exact walk; ``lumen.transport.fastpath.eligible``)."""
     from lumen.media import phase
 
     optics, out = det.parts.optics, []
@@ -382,7 +382,7 @@ def _parts_record(det, fast: bool) -> tuple:
 
 def _part_models(parts: dict) -> dict:
     """Return ``parts`` by material, {"materials/<M>": a model}: a phase function given for one material's channel,
-    "materials/<M>/<channel>", is that material's model (``lumen.models.lobe_model``)."""  # noqa: D205, D209
+    "materials/<M>/<channel>", is that material's model (``lumen.models.lobe_model``)."""
     from lumen.lobes import Lobe
     from lumen.models import lobe_model
 
@@ -488,7 +488,7 @@ class Health(NamedTuple):
 
     def balance(self, start):
         """Return ``start`` (the run's start weight: its rows' weights summed) minus every fate (``FATES``): 0 to
-        float32 rounding per step at the reference values, and in expectation everywhere (float64)."""  # noqa: D205, D209
+        float32 rounding per step at the reference values, and in expectation everywhere (float64)."""
         return float(start) - sum(float(np.sum(np.asarray(getattr(self, k), np.float64))) for k in self.FATES)
 
 
@@ -521,7 +521,7 @@ class Light:
     ``diagnostics``: the diagnostics' cells by output name (``simulate(..., diagnostics=)``; None without).
     ``truth``: the truth rows (``simulate(..., truth=)``: ``lumen.readout.TruthHits``; None without). With
     ``simulate(..., events=E)`` every array but the health has a leading event axis (E, ...): ``event(e)`` is event e's
-    Light."""  # noqa: D205, D209
+    Light."""
 
     arrivals: Any
     arrivals_error: Any
@@ -572,7 +572,7 @@ class Light:
 
 class GroupLayout(NamedTuple):
     """One modelled group's readout in a run: the group, its sensor model, its gate (ns), its grid and its
-    histograms' layout (``lumen.readout.fill.HistogramLayout``); a never-filled one of no group when none is."""  # noqa: D205, D209
+    histograms' layout (``lumen.readout.fill.HistogramLayout``); a never-filled one of no group when none is."""
 
     group: Any
     model: Any
@@ -591,7 +591,7 @@ def _sensor_groups(det) -> list:
 
 def _layouts(det, gate, events: int = 0) -> list:
     """Return the GroupLayouts of every modelled group, in the sensor set's order (one never-filled layout of no group
-    when there is none). ``gate`` overrides every group's own."""  # noqa: D205, D209
+    when there is none). ``gate`` overrides every group's own."""
     gate = tuple(float(x) for x in gate) if gate else None
     known = _LAYOUTS.setdefault(det, {})
     if (gate, events) not in known:  # the groups, their models and sensor tags: once per detector
@@ -632,7 +632,7 @@ def _group_layouts(det, gate, events: int) -> list:
 
 def _model(det, local: tuple = (), analog=False, jump: bool = False):
     """Return the detector's Model of a layout (per deposit fields, analog, the diffusion jump on), with
-    the rows of the detector's edge rule (``_edge_rows``)."""  # noqa: D205, D209
+    the rows of the detector's edge rule (``_edge_rows``)."""
     from lumen.build import tracked
     from lumen.geometry import reach
     from lumen.rules import navigation
@@ -668,7 +668,7 @@ def _active(rows, count):
 class _Inputs:
     """A run's values that may be traced, by entry: ("p", key) a parameter, ("s", field) a source field, ("r", key) a
     reference value, ("seed",), ("controls", name). ``split`` gives the traced ones (the derivative rule's arguments)
-    and ``rebuilt`` puts new values in their entries."""  # noqa: D205, D209
+    and ``rebuilt`` puts new values in their entries."""
 
     def __init__(self, params, source, reference, seed, controls):
         self.params, self.source, self.reference, self.seed, self.controls = params, source, reference, seed, controls
@@ -794,7 +794,7 @@ def _diagnostics(diagnostics, samples, chunk, reserved) -> tuple:
 
 def _to_device(tree):
     """Return a packed tree on the device: its host float32 arrays moved in one transfer (one buffer, split on the
-    device), its other values (traced, already on the device) as ``jnp.asarray`` gives them."""  # noqa: D205, D209
+    device), its other values (traced, already on the device) as ``jnp.asarray`` gives them."""
     leaves, treedef = jax.tree_util.tree_flatten(tree)
     host = [i for i, x in enumerate(leaves) if isinstance(x, np.ndarray) and x.dtype == np.float32]
     if host:
@@ -819,7 +819,7 @@ _ADD = jax.jit(lambda a, b: {k: a[k] + b[k] for k in a}, donate_argnums=0)  # ch
 
 def _recorded(v):
     """Return a control's value for the provenance, as the loop reads it (float32): a float, or "traced" (under a
-    transform it has no value here)."""  # noqa: D205, D209
+    transform it has no value here)."""
     try:
         return float(v)
     except (TypeError, jax.errors.ConcretizationTypeError, jax.errors.TracerArrayConversionError):
@@ -1149,7 +1149,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
 @functools.lru_cache(maxsize=64)
 def _as_readout(dg):
     """Return a records diagnostic as a readout (``lumen.run.rebuild``): its emits, outputs and moments (None
-    without)."""  # noqa: D205, D209
+    without)."""
     from lumen.readout import fill
 
     return fill.Readout(dg.emits, dg.outputs, getattr(dg, "moments", None))
@@ -1171,7 +1171,7 @@ def _row_bytes(emit) -> float:
 def _least_readout(layouts, derivative, backend) -> float:
     """Return the bytes of the readout's least launch (``lumen.run.readout_bytes``), which a launch's records leave
     room for (``lumen._memory.Plan.slots``): the arrivals and the largest sensor's exact cells, ``fill.plan``'s first
-    block at its smallest."""  # noqa: D205, D209
+    block at its smallest."""
     from lumen import run as runner
     from lumen.readout import fill
 
@@ -1240,7 +1240,7 @@ def _labels_outside(labels, count, n_ev):
 
 def _check_events(labels, count, n_ev: int):
     """Return the count of photons with a label outside [0, E), refused when concrete (counted in
-    ``health.invalid`` when traced); refuse an event axis over photons without labels."""  # noqa: D205, D209
+    ``health.invalid`` when traced); refuse an event axis over photons without labels."""
     if labels is None:
         raise ValueError("simulate: events=E reads each photon's event from its source's label: give the source a "
                          "label (an int per photon row, or per Geant4 step of CherenkovSteps and "
@@ -1270,7 +1270,7 @@ def _analog_weights(w, count):
 
 def _truth_setup(det, truth, controls, params, reference):
     """Return the detector's detection tables of a run with truth rows (else None), refusing what the analog record
-    cannot be exact for."""  # noqa: D205, D209
+    cannot be exact for."""
     if truth is None:
         return None
     if not isinstance(truth, tr.Truth) or truth.keep not in tr.KEEPS:

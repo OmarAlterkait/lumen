@@ -169,7 +169,7 @@ def table_operands():
 
 def table_lz(y, T=None):
     """Return log zeta = log(Z / sigma^2) at the table coordinate y = log sigma, C1 cubic Hermite (``T``: the tables'
-    operands, else constants)."""  # noqa: D205, D209
+    operands, else constants)."""
     T = unified_tables() if T is None else T
     j, t = _cell((y - TABLE_Y0) / TABLE_DY - TABLE_J_LO, TABLE_NY)
     a0, b0, a1, b1 = _hermite(t)
@@ -247,7 +247,7 @@ def _glisur_log_density(r, Vl, M):
 
 def _half_vector(wi, n, wo):
     """Return (V, the half vector H = V + wo (the local normal where it is off the support), on the support, V . h)
-    of one facet reflection in the local frame, V = -wi; h = unit(H)."""  # noqa: D205, D209
+    of one facet reflection in the local frame, V = -wi; h = unit(H)."""
     Vl = frames.to_local(-wi, n)
     H = Vl + frames.to_local(wo, n)
     good = (H[..., 2] > 0.0) & (jnp.sum(Vl * H, -1) > 0.0)
@@ -420,7 +420,7 @@ def _facet_path_lobe(name, facet, facet_lp, proposal_lp=None):
 class FacetEvent(NamedTuple):
     """One facet of a dielectric facet path, held: the photon's direction before and after it (world), whether it
     refracted, and the side it met the facet from (+1: about the surface's facing normal n, the incident medium's;
-    -1: about -n, from beyond)."""  # noqa: D205, D209
+    -1: about -n, from beyond)."""
 
     w0: jax.Array
     w1: jax.Array
@@ -430,7 +430,7 @@ class FacetEvent(NamedTuple):
 
 def _media(side, idx):
     """Return (n_a, n_b): the index of the medium the photon is in and the other's (idx: the incident medium's and
-    the far one's, at the crossing)."""  # noqa: D205, D209
+    the far one's, at the crossing)."""
     n1, n2 = idx
     return jnp.where(side > 0, n1, n2), jnp.where(side > 0, n2, n1)
 
@@ -442,7 +442,7 @@ def _matched(n_a, n_b):
 
 def _interface(w0, m, n_a, n_b, er, ei):
     """Return (R, s axis, (E_s, E_p), amplitudes) of the state (er, ei) going w0 onto the facet m (w0 . m < 0), from
-    n_a into n_b: R the reflectance of the photon's own state (total reflection included: R = 1)."""  # noqa: D205, D209
+    n_a into n_b: R the reflectance of the photon's own state (total reflection included: R = 1)."""
     s_ax = polar.s_axis(w0, m)
     comps = polar.components(er, ei, w0, s_ax)
     c = -jnp.sum(w0 * m, -1)
@@ -558,7 +558,7 @@ FACETS = {"unified": (unified_facet, unified_facet_logpdf, None),
 
 def covered(name):
     """Return the facet lobe ``name`` drawn from the one defensive mixture (1 - e) p + e cover (``FACETS``' cover,
-    e = ``DEFENSIVE_SHARE``): its weight carries the density drawn from (``facet_proposal_logpdf``)."""  # noqa: D205, D209
+    e = ``DEFENSIVE_SHARE``): its weight carries the density drawn from (``facet_proposal_logpdf``)."""
     facet, lp, cover = FACETS[name]
     draw, proposal = cover(DEFENSIVE_SHARE)
     return _facet_path_lobe(f"{name}+cover", draw, lp, proposal)

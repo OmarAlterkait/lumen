@@ -145,7 +145,7 @@ def files(s: SensorSet) -> dict[str, bytes]:
 
 def save(s: SensorSet, root) -> Path:
     """Write the sensor set into ``root`` (beside a detector file's content), each file atomically and the id map
-    first, so a reader that finds the set finds its id map."""  # noqa: D205, D209
+    first, so a reader that finds the set finds its id map."""
     head, ids = to_json(s)
     atomic.write_bytes(Path(root) / IDS, ids.encode())
     atomic.write_bytes(Path(root) / HEAD, head.encode())

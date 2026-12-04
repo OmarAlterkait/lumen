@@ -152,7 +152,7 @@ class FunctionSource(Source):
         """Return photons ``first_id .. first_id + n - 1`` of the function's ``samples`` (default n) photons under
         ``key``: one draw of them all, so photon i is the same whatever the chunks. A tangent on a parameter that
         moves the light (``MOVING``), or reaching the photons' x, d or lam, is refused. A ``reference`` is refused
-        when the function has parameters: it draws its photons at their live values, never at a reference's."""  # noqa: D205, D209
+        when the function has parameters: it draws its photons at their live values, never at a reference's."""
         if reference is not None and self.declared:
             raise ValueError(f"source {self.name!r}: a function source draws its photons at its parameters' live "
                              "values, so a reference= would not hold its draw fixed: run it without "

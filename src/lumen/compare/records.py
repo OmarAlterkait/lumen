@@ -35,7 +35,7 @@ def _tree(path) -> str:
 
 def environment() -> dict:
     """Return what a run's numbers depend on beyond the code: the versions (lumen's and its source tree, tallymap, jax,
-    jaxlib, the CUDA runtime JAX runs and the NVRTC tallymap compiles with), the device and the date."""  # noqa: D205, D209
+    jaxlib, the CUDA runtime JAX runs and the NVRTC tallymap compiles with), the device and the date."""
     from importlib import metadata
 
     import jax

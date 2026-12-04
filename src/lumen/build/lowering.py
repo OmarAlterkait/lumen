@@ -303,7 +303,7 @@ def _first_paths(df):
 
 def solid_box(node):
     """Return the axis-aligned box ``(lo, hi)`` of a lowered solid in its own frame (a mesh by its triangles); None
-    when unbounded."""  # noqa: D205, D209
+    when unbounded."""
     if isinstance(node, sc.Mesh):
         pts = node.tris.reshape(-1, 3)
         return pts.min(0), pts.max(0)
@@ -345,7 +345,7 @@ def _auto_detector(df, paths, materials, mapper):
 
 def common_mother(df, chains) -> str:
     """Return the innermost volume holding every one of the placement chains: its LV when that is placed once (or is
-    the world), else the physvol path of its placement that holds them (a detector volume ``find_detector`` takes)."""  # noqa: D205, D209
+    the world), else the physvol path of its placement that holds them (a detector volume ``find_detector`` takes)."""
     n = 0
     while all(len(c) > n + 1 and c[n] == chains[0][n] for c in chains):
         n += 1
@@ -431,7 +431,7 @@ class _Lowering:
     # ---- sibling holes
     def _sibling_holes(self, v, i, pose, by):
         """Return the holes of local placement i's subtraction that are sibling placements, the siblings filling
-        them, and the unmatched holes that miss the solid's box (``_disjoint_holes``)."""  # noqa: D205, D209
+        them, and the unmatched holes that miss the solid's box (``_disjoint_holes``)."""
         lp, tp = pose[i]
         hit = set()
 

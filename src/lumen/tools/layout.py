@@ -53,7 +53,7 @@ FLAT = 0.5  # a solid has a facing axis when its box's thinnest half-extent is a
 class Layout:
     """A display layout: ``xy`` (S, 2) m, each sensor's ``shapes`` (its outline polygon (k, 2), m), the outlines of the
     surfaces (``("rect", (x0, y0), w, h)``, ``("circle", (x, y), r)``, ``("ellipse", a, b)``), labels ``(x, y,
-    text)`` and a one-line description."""  # noqa: D205, D209
+    text)`` and a one-line description."""
 
     kind: str
     xy: np.ndarray
@@ -133,7 +133,7 @@ def _selection(select, n: int) -> np.ndarray:
 
 def _made(kind, p, normals, centres):
     """Return (the map (name, to_xy, part, texts, note) of the first layout that fits, in the order of ``KINDS``; the
-    mask of the sensors it draws: planes are along one axis, those on walls of another are left out)."""  # noqa: D205, D209
+    mask of the sensors it draws: planes are along one axis, those on walls of another are left out)."""
     every = np.ones(len(p), bool)
     if kind in ("auto", "planes"):
         faces = _faces(p, normals) if normals is not None else None
@@ -259,7 +259,7 @@ def _cylinder(p):
 def _faces(p, normals):
     """Return (each sensor's face, the faces' (axis, coordinate), the mask of the sensors on the best axis's faces)
     when every sensor faces along a coordinate axis: the planes are along one axis, the one whose faces hold the most
-    sensors (then the fewest faces), as a TPC's light detectors are drawn."""  # noqa: D205, D209
+    sensors (then the fewest faces), as a TPC's light detectors are drawn."""
     ax = np.argmax(np.abs(normals), axis=1)
     if not np.all(np.abs(normals[np.arange(len(p)), ax]) > 1.0 - ALIGNED):
         return None
@@ -299,7 +299,7 @@ def _onto_areas(p, face, info):
     """Return (face, info) with each sensor of a face that is not one piece (one sensor, two columns metres apart:
     sensors whose solid is thinnest across the wall they sit on) moved to the face of another axis it lies in
     (within a pitch of its coordinate), the faces left empty dropped. A face is one
-    piece when its sensors chain together at ``LINK`` pitches."""  # noqa: D205, D209
+    piece when its sensors chain together at ``LINK`` pitches."""
     gap = pitch(p)
     area = [_one_piece(np.delete(p[face == f], k, axis=1), LINK * gap) for f, (k, _) in enumerate(info)]
     face = face.copy()
@@ -428,7 +428,7 @@ def _module_centres(det, p):
 # ---------------------------------------------------------------------------------------------- the sensors' outline
 def _thinnest(half):
     """Return a solid box's thinnest axis (its half-extents ``half``), or None when it has no clearly thinnest one
-    (``FLAT``: a PMT's cube-like box faces nowhere in particular)."""  # noqa: D205, D209
+    (``FLAT``: a PMT's cube-like box faces nowhere in particular)."""
     s = np.sort(np.asarray(half, np.float64))
     return int(np.argmin(half)) if s[0] <= FLAT * s[1] else None
 
@@ -436,7 +436,7 @@ def _thinnest(half):
 def _sensor_frames(det, index):
     """Return the selected sensors' outline points in the world (S, M, 3): each solid's box (round: its end circles),
     placed; and each one's normal (S, 3): its box's thinnest axis, placed (None when some solid has no clearly
-    thinnest axis, ``FLAT``: a PMT's cube-like box faces nowhere in particular)."""  # noqa: D205, D209
+    thinnest axis, ``FLAT``: a PMT's cube-like box faces nowhere in particular)."""
     from lumen.build.lowering import SolidMapper, solid_box
 
     f = det.file

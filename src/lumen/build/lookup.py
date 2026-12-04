@@ -132,7 +132,7 @@ def relation(tree, pre: str, post: str) -> str | None:
 def _touching(tree, a: str, b: str) -> tuple:
     """Return the world instances of physvol a with a neighbour (``relation``) among those of physvol b, in the
     canonical order. Linear in the fewer of the two: the other's instances are reached by mother
-    (``Tree.instances_by_mother``), no pair enumerated."""  # noqa: D205, D209
+    (``Tree.instances_by_mother``), no pair enumerated."""
     xs, ys = tree.instances_of.get(a, ()), tree.instances_of.get(b, ())
     if not xs or not ys:
         return ()
@@ -161,7 +161,7 @@ def _touching(tree, a: str, b: str) -> tuple:
 def border_instances(tree, a: str, b: str):
     """Return the world instances of a border's physvols a -> b that touch: (a's with a neighbour among b's, b's with
     one among a's). Linear in the fewer instances of the two: a border names a physvol pair, never its instance
-    pairs. Found once per tree (a Tree does not change)."""  # noqa: D205, D209
+    pairs. Found once per tree (a Tree does not change)."""
     held = tree.__dict__.setdefault("_border_instances", {})
     if (a, b) not in held:
         held[a, b] = (_touching(tree, a, b), _touching(tree, b, a))
@@ -351,7 +351,7 @@ class Pair:
 
 class Row(NamedTuple):
     """A row of the surface table: its surface type and origin ("surface:<name>" / "sensor:<name>", None without
-    params)."""  # noqa: D205, D209
+    params)."""
 
     surface_type: types.SurfaceType
     origin: str | None
@@ -472,7 +472,7 @@ def _host(x) -> bool:
 
 def _stack32(xs):
     """Return the values stacked as float32: with numpy when every one is on the host (one array, no device op per
-    value), else with jnp (a traced value keeps its derivative)."""  # noqa: D205, D209
+    value), else with jnp (a traced value keeps its derivative)."""
     if all(_host(x) for x in xs):
         return np.stack([np.asarray(x, np.float32) for x in xs])
     return jnp.stack([jnp.asarray(x, jnp.float32) for x in xs])
@@ -496,7 +496,7 @@ def pack(optics: Optics, named: dict) -> dict:
     spectral column (energy, value) tables, a constant row's flat. Values may be traced: gradients flow to the named
     params. A host value is packed as a numpy float32 array (the same bits as on the device), so that the caller moves
     the packed tree to the device in one transfer.
-    """  # noqa: D205
+    """
 
     def f32(t):
         return jax.tree_util.tree_map(lambda v: np.asarray(v, np.float32) if _host(v) else jnp.asarray(v, jnp.float32),
@@ -547,7 +547,7 @@ def _classify(order, sig_of):
 
 def _partner_classes(tree, xs, ys, class_of):
     """Return per PV of xs the classes of its neighbours among ys (``relation``), by class counts per mother: no
-    instance pair enumerated."""  # noqa: D205, D209
+    instance pair enumerated."""
     yset, under = set(ys), {}
     for y in ys:
         m = tree.by_name[y].mother
@@ -708,7 +708,7 @@ class _Regions:
     @staticmethod
     def _bordered(by, bout):
         """Return (per group pair its bordered sibling pairs, per (group pair, surface) [a pair, their count]) of one
-        mother's daughters ``by`` (group -> physvol -> PVs)."""  # noqa: D205, D209
+        mother's daughters ``by`` (group -> physvol -> PVs)."""
         where: dict = {}  # physvol -> the classes holding it here
         for k, g in by.items():
             for p in g:
@@ -729,7 +729,7 @@ class _Regions:
     @staticmethod
     def _representative(ga, gb, bout):
         """Return a pair of distinct PVs of two groups' physvols (``ga``, ``gb``: physvol -> PVs) with no border
-        between them: per physvol of ga, the physvols of gb it borders are skipped (at most its borders)."""  # noqa: D205, D209
+        between them: per physvol of ga, the physvols of gb it borders are skipped (at most its borders)."""
         for pa, xs in ga.items():
             skip = {pb for pb, _ in bout.get(pa, ())}
             for pb, ys in gb.items():
@@ -849,7 +849,7 @@ class _Coincident:
 
 def _check_coincident_borders(tree, d, class_of, read):
     """Refuse a border surface between physvols that never touch directly and that no coincident face joins (``read``:
-    the class pairs resolved on such a border)."""  # noqa: D205, D209
+    the class pairs resolved on such a border)."""
     for a, b in sorted(d.coincident):
         pairs = {(x, y) for x in {class_of[n] for n in tree.instances_of[a]}
                  for y in {class_of[n] for n in tree.instances_of[b]}}  # fmt: skip
@@ -862,7 +862,7 @@ def _check_coincident_borders(tree, d, class_of, read):
 
 def _tables(found, n_classes):
     """Return (the surface table's rows, row_of, deposit_pre, pairs): one row per crossed (surface type, origin),
-    ordered by type (``ORDERED_TYPES``, then by name), then by origin."""  # noqa: D205, D209
+    ordered by type (``ORDERED_TYPES``, then by name), then by origin."""
     surface_types = sorted({f.surface_type for f in found.values()}, key=_kind_order)
     if len({k.name for k in surface_types}) != len(surface_types):
         raise OpticsError(f"two different surface types share a name: {[k.name for k in surface_types]}")
@@ -962,7 +962,7 @@ def _resolve_all(library: Library, tree, bindings: Bindings) -> Optics:
 def _surface_table(library, rows) -> SurfaceTable:
     """Return the SurfaceTable of the rows: per column which rows read it as a parameter (structure: the entry's
     params, never a value), the rows' constants, the spectral columns' Laws (each row's validated at its own knots)
-    and the per-row structure."""  # noqa: D205, D209
+    and the per-row structure."""
     n = len(rows)
     reads = tuple({st.column(q): q for q in st.params} for st, _ in rows)
     cols = [st.row() for st, _ in rows]
@@ -1017,7 +1017,7 @@ def _knots(v):
 
 def _pair_values(library, optics, pair, origin, named=None):
     """Return (the indices of the two sides' media (None: no index), the entry's params) of a crossing, at the
-    build's values or at ``named`` (``lumen.build.pack.named``: a run's values)."""  # noqa: D205, D209
+    build's values or at ``named`` (``lumen.build.pack.named``: a run's values)."""
     sides = [(optics.media[optics.medium_of[c]], optics.media_names[optics.medium_of[c]]) for c in pair]
     media = {nm: library.media[nm].params for _, nm in sides} if named is None else named["media"]
     index = [None if m.index is None else media[nm]["index"] for m, nm in sides]
@@ -1043,7 +1043,7 @@ def _normal_context(optics, pair, values, lam):
 
 def _per_normal_crossings(optics):
     """Yield ((a, b), surface type, origin, sensor entry name) of each crossing into a sensor whose type is read for
-    a sensor model's QE (``types.per_normal``)."""  # noqa: D205, D209
+    a sensor model's QE (``types.per_normal``)."""
     for ab, pair in sorted(optics.pairs.items()):
         origin = pair.origin
         if origin is not None and origin.startswith("sensor:") and pair.surface_type.per_normal:
@@ -1062,7 +1062,7 @@ def detection_margins(library, optics, readout, named=None):
     sides of every band edge, and ``PER_NORMAL_POINTS`` wavelengths between. The knots alone do not bound it, as they
     bound a table (``laws.validate``): A_n is a Fresnel function of the indices, not linear in their tables, so D - A_n
     can peak between two knots. The points sample it there; they are a resolution, not a value fitted to anything.
-    """  # noqa: D205
+    """
     for (a, b), stype, origin, name in _per_normal_crossings(optics):
         if name not in readout:
             continue

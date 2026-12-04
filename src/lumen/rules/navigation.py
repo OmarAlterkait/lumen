@@ -91,7 +91,7 @@ PUSH_DISTANCE_TOLERANCES = tol.PUSH_DISTANCE_TOLERANCES
 
 class Precision(NamedTuple):
     """The navigator's floating-point precision: its name, its float dtype (jax, numpy), the integer of the same width
-    (a float's bits in an integer record) and its machine epsilon."""  # noqa: D205, D209
+    (a float's bits in an integer record) and its machine epsilon."""
 
     name: str
     F: object
@@ -116,7 +116,7 @@ def precision(name) -> Precision:
 
 def check_x64(what: str, name: str, asked: str = "") -> None:
     """Refuse a float64 navigator while JAX's 64-bit mode is off: its arrays would be truncated to float32 with
-    float64 tolerances. ``asked`` names where the precision came from when the caller did not pass it."""  # noqa: D205, D209
+    float64 tolerances. ``asked`` names where the precision came from when the caller did not pass it."""
     import jax
 
     if name == "float64" and not jax.config.jax_enable_x64:
@@ -129,13 +129,13 @@ def band(scale, prec=FLOAT32):
     """Return the band (m) of precision ``prec`` at a coordinate scale (m): for a crossing at ``t`` on a ray whose
     largest start coordinate is ``xa``, ``band(xa + |t|)``. Endpoints closer than this are one crossing; the photon's
     own surface is within it of the start. Takes the scale's dtype (the navigator's in the loop, float64 on the
-    host)."""  # noqa: D205, D209
+    host)."""
     return BAND_ULPS * prec.eps * scale + BAND_FLOOR
 
 
 def contact(scale, prec=FLOAT32):
     """Return the contact tolerance (m) at a coordinate scale (m): ``K_ON`` bands. Two solids closer than this touch;
-    they overlap, and a solid reaches out of another, only deeper (``lumen.geometry.ownership``)."""  # noqa: D205, D209
+    they overlap, and a solid reaches out of another, only deeper (``lumen.geometry.ownership``)."""
     return K_ON * band(scale, prec)
 
 
@@ -164,5 +164,5 @@ def level_locate_wins(item, found, excl, n, rank, found_rank):
     (the higher rank: an owner first).
 
     ``excl`` is the volume just left (never re-entered here), ``n`` the number of volumes (an item above is no unit).
-    """  # noqa: D205
+    """
     return ((found < 0) | (rank > found_rank)) & (item != excl) & (item < n)

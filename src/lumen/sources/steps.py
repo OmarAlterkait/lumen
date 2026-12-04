@@ -80,7 +80,7 @@ def _labels(v, i, n):
 class CherenkovSteps(Source):
     """A step dump's Cherenkov light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m,
     ``t_start``, ``t_end`` (n,) ns, ``beta_start``, ``beta_end`` (n,), ``charge`` (n,) e, ``step_length`` (n,) m
-    or None; its light over the RINDEX table's span."""  # noqa: D205, D209
+    or None; its light over the RINDEX table's span."""
 
     material: str = ""
     start: Any = None
@@ -101,7 +101,7 @@ class CherenkovSteps(Source):
 
     def _reference_light(self, r):
         """Return each step's light at the values ``r`` (the reference: the step choice's proposal), stop-gradient:
-        L q^2 (1 - 1 / (beta n_max)^2)_+."""  # noqa: D205, D209
+        L q^2 (1 - 1 / (beta n_max)^2)_+."""
         r = sg(r)
         _, path = _paths(r)
         beta, n_max = 0.5 * (r["beta_start"] + r["beta_end"]), jnp.max(r[self.reads()[0]].value)
@@ -111,7 +111,7 @@ class CherenkovSteps(Source):
         """Return the step choice's shares at the reference ``r``: its light (``_reference_light``) under the one
         defensive mixture (``lumen.rules.choices.DEFENSIVE_SHARE`` e): e of the draws over the moving steps the
         reference leaves dark (below threshold at its n_max), by L q^2, since a live RINDEX can light them; the light
-        itself where there are none (e is not paid), as ``lumen.media.spectra.covered`` covers a spectrum."""  # noqa: D205, D209
+        itself where there are none (e is not paid), as ``lumen.media.spectra.covered`` covers a spectrum."""
         e = self._reference_light(r)
         beta = 0.5 * (sg(r["beta_start"]) + sg(r["beta_end"]))
         g = jnp.where((beta > 0.0) & (e <= 0.0), _paths(sg(r))[1] * sg(r["charge"]) ** 2, 0.0)
@@ -121,7 +121,7 @@ class CherenkovSteps(Source):
 
     def draw(self, v, ref, key, n, first_id, samples):
         """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``,
-        with a defensive share (``_proposal``)."""  # noqa: D205, D209
+        with a defensive share (``_proposal``)."""
         a, b, t0, q = v["start"], v["end"], v["t_start"], v["charge"]
         length, path = _paths(v)
         beta = 0.5 * (v["beta_start"] + v["beta_end"])
@@ -153,7 +153,7 @@ class CherenkovSteps(Source):
 class ScintillationSteps(sc._Scintillation):
     """A step dump's scintillation light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m,
     ``t_start``, ``t_end`` (n,) ns, ``edep`` (n,) MeV, ``step_length`` (n,) m or None, Birks' ``birks`` (m/MeV);
-    build it with ``of``."""  # noqa: D205, D209
+    build it with ``of``."""
 
     start: Any = None
     end: Any = None
@@ -168,7 +168,7 @@ class ScintillationSteps(sc._Scintillation):
 
     def _reference_light(self, r):
         """Return each step's visible energy at the values ``r`` (the reference: the step choice's proposal),
-        stop-gradient."""  # noqa: D205, D209
+        stop-gradient."""
         r = sg(r)
         return sc.visible_energy(r["edep"], _paths(r)[1], r["birks"])
 

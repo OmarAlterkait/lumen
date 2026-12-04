@@ -56,7 +56,7 @@ def geant4(d):
 def lumen_toy(det, spec, isotropic):
     """Return lumen's detected fraction and its error, mean time and its error, and the detected weight of one toy
     (``lumen.simulate`` at its defaults; the errors from the totals' per-photon moments, the mean time's by the delta
-    method of the ratio of its two totals)."""  # noqa: D205, D209
+    method of the ratio of its two totals)."""
     lam = HC / spec["energy_ev"]
     x = np.asarray(spec["source_mm"]) * 1e-3
     src = sources.Point(x, n_photons=float(PHOTONS), lam=lam, direction=None if isotropic else spec["direction"])

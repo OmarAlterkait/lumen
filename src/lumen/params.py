@@ -152,13 +152,13 @@ class Params(Mapping):
 
     def explain(self, key) -> str:
         """Return which layer a key's value came from: "traced" for a Params inside a JAX transformation or returned
-        by one (``jax.jit``: its layers are not tracked through the trace)."""  # noqa: D205, D209
+        by one (``jax.jit``: its layers are not tracked through the trace)."""
         self[key]
         return self._layers[key]
 
     def set(self, key, value, layer: str = "user") -> Params:
         """Return a copy with one value replaced (or set, for a key declared without a default), checked against the
-        key's allowed range and shape."""  # noqa: D205, D209
+        key's allowed range and shape."""
         info = self.info(key)
         old = self._values[key] if key in self._values else np.zeros(info.shape)
         new = _checked(key, info, old, value)
@@ -223,7 +223,7 @@ def _checked(key: str, info: Param, old, value):
 
 class _Layers:
     """The layer each value came from: carried through a flatten, never part of the treedef's identity (equal and of one
-    hash whatever they contain), so a value set again from another layer (``Params.set``) retraces nothing."""  # noqa: D205, D209
+    hash whatever they contain), so a value set again from another layer (``Params.set``) retraces nothing."""
 
     __slots__ = ("layers",)
 

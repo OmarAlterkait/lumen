@@ -151,7 +151,7 @@ class _Instances:
 
 def _flatten(scene):
     """Read the Scene's instances (``scene.instances``, Geant4's locate order): the member instances, meshes and clip
-    chains (a definition instance's clipper: the nearest instance above it with a member)."""  # noqa: D205, D209
+    chains (a definition instance's clipper: the nearest instance above it with a member)."""
     acc = _Instances(*([] for _ in range(15)))
     T = sc.instances(scene)
     sid = {}

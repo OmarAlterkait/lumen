@@ -120,7 +120,7 @@ def compare(ref: dict, new: dict) -> tuple[bool, list]:
 
 def environment_changes(ref: dict, new: dict) -> list:
     """Return one line per environment entry (``records.environment``'s versions and device) that differs between two
-    records (a record without one: none)."""  # noqa: D205, D209
+    records (a record without one: none)."""
     if "environment" not in ref or "environment" not in new:
         return []
     flat = lambda e: {**e.get("commits", {}), "gpu": e.get("gpu")} if "commits" in e else e  # noqa: E731

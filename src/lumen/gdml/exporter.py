@@ -152,7 +152,7 @@ def _vec(tag: str, v, unit: str | None, fmt) -> str:
 # ---------------------------------------------------------------------------------------------------- the inputs
 def _calibrate(df, root: Path | None, calibration) -> tuple[schema.DetectorFile, str | None]:
     """Return (the detector file with the calibration applied, its name), the calibration checked against the
-    detector file and its sensor set (``detector_digest``)."""  # noqa: D205, D209
+    detector file and its sensor set (``detector_digest``)."""
     if calibration is None:
         return df, None
     if root is None:
@@ -362,7 +362,7 @@ def _post_order(items: dict, deps, key=None) -> list:
 
 def _volume_order(df: schema.DetectorFile) -> list:
     """Return the volumes daughters first, in the order that gives the placements back in their stored order where
-    the stored order allows it (each volume's daughters one contiguous run: a GDML import's)."""  # noqa: D205, D209
+    the stored order allows it (each volume's daughters one contiguous run: a GDML import's)."""
     first = {n: min(v.daughters) for n, v in df.volumes.items() if v.daughters}
     order, done = [], set()
 
@@ -649,7 +649,7 @@ def _geant4_10_keys(props: dict) -> tuple[dict, str | None]:
 def _geant4_10_scintillation(df: schema.DetectorFile, sel: _Selection) -> schema.DetectorFile:
     """Return the detector with each scintillating material's Geant4-10 keys added beside its Geant4-11 keys
     (``_geant4_10_keys``): Geant4 10.7's G4Scintillation reads only the 10 keys, 11's only the 11 keys, so both read
-    the light lumen emits. Each is an annotation; a material with no 10.7 form a warning."""  # noqa: D205, D209
+    the light lumen emits. Each is an annotation; a material with no 10.7 form a warning."""
     mats = dict(df.materials)
     for name, m in df.materials.items():
         extra, note = _geant4_10_keys(m.properties)

@@ -83,13 +83,13 @@ def _f(model, space, seed):
 def jacobian(model, space, x, seed: int = 0):
     """Return (J (outputs, P), mu (outputs,)) of the model at the vector ``x`` and one ``seed``: one forward derivative
     per entry of the vector. A vector outside a key's declared range, or counts or derivatives that are not finite,
-    are refused (ValueError)."""  # noqa: D205, D209
+    are refused (ValueError)."""
     return _jacobian(model, space, x, seed)
 
 
 def _jacobian(model, space, x, seed: int = 0, entries=None):
     """Return ``jacobian`` with only the entries of ``entries`` differentiated (default all); the others' columns are
-    0, so a J of a subset is not an information matrix' J: the fit's own use only."""  # noqa: D205, D209
+    0, so a J of a subset is not an information matrix' J: the fit's own use only."""
     out = space.outside(x)
     if out:  # traced, such a value runs (counted in the run's health.invalid) and the fit would go on from it
         raise ValueError(f"fit: the vector is outside the declared range of {out}: start from a vector of the space "
@@ -154,7 +154,7 @@ class _Pair:
 
     def nll(self, n):
         """Return Poisson's negative log-likelihood of the mean of the two runs, less its Monte Carlo bias, over the
-        cells the model can produce (the ``_dark`` cells left out)."""  # noqa: D205, D209
+        cells the model can produce (the ``_dark`` cells left out)."""
         m, var = self.mean, (0.5 * (self.ma - self.mb)) ** 2
         bias = 0.5 * np.sum(np.where(m > 0, n * var / np.where(m > 0, m, 1.0) ** 2, 0.0))
         keep = ~_dark(m, n)
@@ -195,7 +195,7 @@ def _indices(space, keys, what="fisher: per_sensor"):
 
 def fisher(model, space, x, *, per_sensor=(), seeds=SEEDS):
     """Return the Poisson Fisher information of the vector at ``x`` (the ``per_sensor`` keys eliminated), from the runs
-    at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise."""  # noqa: D205, D209
+    at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise."""
     F = _pair(model, space, x, seeds).information()
     return _schur(F, _indices(space, per_sensor))[0]
 
@@ -300,7 +300,7 @@ def _ends(space, x, sigma, pair, n):
 
     An entry the transform has stretched past what the information resolves (undetermined: infinite ``sigma``) is
     judged by its error with the others held, sqrt(V_ii) / I_ii in the vector times dv/dx: no larger than its marginal
-    error, and finite in the key's units as dv/dx goes to 0 at an end (the information falls as its square)."""  # noqa: D205, D209
+    error, and finite in the key's units as dv/dx goes to 0 at an end (the information falls as its square)."""
     with np.errstate(divide="ignore", invalid="ignore"):
         held = np.sqrt(np.diag(pair.score(n)[1])) / np.diag(pair.information())
     ends, at = {}, []
@@ -391,7 +391,7 @@ def toy_counts(model, space, x, *, seed: int):
 
 def coverage(model, space, x, *, toys: int = 20, seed: int = 0, **fit_kw) -> CoverageResult:
     """Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at
-    ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'."""  # noqa: D205, D209
+    ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'."""
     x = np.asarray(x, np.float64)
     first = 2 * int(toys) + int(seed)  # the toys fit at seeds 0 .. 2 toys - 1: the truth's are past them
     fits, sig = [], []

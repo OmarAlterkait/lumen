@@ -72,7 +72,7 @@ CHARGE_ARRAYS = 16  # float32 arrays of the charge lattice one hit's charge dens
 class Hits:
     """Measured hits, sorted by sensor then time: ``sensor``, ``t`` (ns) and ``q`` (measured units) (K,) each; per
     hit ``prev`` (its sensor's previous hit, -1 for the first) and ``last`` (it is its sensor's last); ``hit`` (S,)
-    whether each sensor has a hit."""  # noqa: D205, D209
+    whether each sensor has a hit."""
 
     sensor: Any
     t: Any
@@ -103,7 +103,7 @@ class ExpectedHits:
     least one recorded hit); ``recorded`` (J,), the
     probability a window of j = 1..J photoelectrons is recorded; and what the likelihood needs (node masses, overflow
     cells, the values, the histograms).
-    """  # noqa: D205
+    """
 
     pe: Any
     mu: Any
@@ -181,7 +181,7 @@ class _Lattice:
     """The static charge lattice of a group's model (``charge_grid``), in circular order: index i is the charge
     i step (mod L = N step); the SPE's support (the cells its masses can reach), the noise's reach in cells (from the
     value set's ``frontend/charge_noise``: the kernel's eps32 point), the tilt's bound, the saddle's bisection steps
-    (theta to 1/L), and whether the SPE's support is bounded (a table, which the lattice holds: ``value_sets``)."""  # noqa: D205, D209
+    (theta to 1/L), and whether the SPE's support is bounded (a table, which the lattice holds: ``value_sets``)."""
 
     n: int
     step: float
@@ -208,7 +208,7 @@ def _lattice(model) -> _Lattice:
 
 def _log_spe(model, v, lat: _Lattice):
     """Return the SPE's log masses on the lattice's cells (circular order), each mass formed directly, and its parts
-    (S's, S * S's: the cross-talk's)."""  # noqa: D205, D209
+    (S's, S * S's: the cross-talk's)."""
     n, n_neg, q = charge_grid(model)
     edges = np.r_[q - 0.5 * lat.step, q[-1] + 0.5 * lat.step]
     one, two = (jnp.roll(a, -n_neg) for a in model.charge.log_pmf_parts(v["charge"], edges))
@@ -218,7 +218,7 @@ def _log_spe(model, v, lat: _Lattice):
 def _zero_mass_slope(lmix, e1, e2, x):
     """Return 0, with the derivative in the cross-talk x of a mass that is 0 at this x: (e2 - e1), the parts' masses
     (S's, S * S's) in the same scale, where the mixture's log ``lmix`` is -inf (past S's support at x = 0), whose
-    log carries none (float32's largest where past it); elsewhere the log carries it."""  # noqa: D205, D209
+    log carries none (float32's largest where past it); elsewhere the log carries it."""
     d = jnp.clip(jnp.where(jnp.isfinite(lmix), 0.0, e2 - e1), -_F32_MAX, _F32_MAX)
     return (x - jax.lax.stop_gradient(x)) * d
 
@@ -238,7 +238,7 @@ def _expm1c(z):
 
 def _cgf(lp, x, theta, m):
     """Return (K(theta), K'(theta)) per window: K = log sum_x R(x) e^(theta x), R the windows of 2 or more
-    photoelectrons (R's transform: M e^-m (e^(m M) - 1), M the SPE's moment generating function)."""  # noqa: D205, D209
+    photoelectrons (R's transform: M e^-m (e^(m M) - 1), M the SPE's moment generating function)."""
     a = lp[None, :] + theta[:, None] * x[None, :]
     log_mgf = jax.scipy.special.logsumexp(a, -1)
     mean = jnp.sum(jnp.exp(a - log_mgf[:, None]) * x[None, :], -1)
@@ -263,7 +263,7 @@ def _saddle(lp, x, y, m, lo, hi, steps: int):  # noqa: PLR0913
 
 def _tilt_range(lp, x, lat: _Lattice):
     """Return the tilts (lo, hi) that keep the SPE's moment generating function M within half of float32's exponent
-    range (log M <= EXP_HALF, an interval about 0: log M is convex and 0 at 0), within the read's bound theta_max."""  # noqa: D205, D209
+    range (log M <= EXP_HALF, an interval about 0: log M is convex and 0 at 0), within the read's bound theta_max."""
 
     def edge(sgn):
         def body(_, ab):
@@ -280,7 +280,7 @@ def _tilt_range(lp, x, lat: _Lattice):
 def _tilted(lp, x, theta, m, n: int, parts=None):
     """Return the windows of 2 or more photoelectrons tilted by theta, per window: log M (the SPE's moment generating
     function at theta), the tilted SPE w, the rate lambda, R's tilted normalised masses r (folded modulo L) and
-    e^lambda - 1 = e^c em1."""  # noqa: D205, D209
+    e^lambda - 1 = e^c em1."""
     sg = jax.lax.stop_gradient
     # the tilted SPE w = p e^(theta x) / M, the rate lambda = m M; R's tilted transform psi (e^(lambda psi) - 1) /
     # (e^lambda - 1): two equal forms, one for lambda <= 1 (no cancellation), one above (no overflow)
@@ -313,7 +313,7 @@ def _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q):  # noqa: PLR0913
     """Return the read's scale and its terms per window, read point and kernel point (scaled by e^-top): the window
     of one, e^(l_one) times the kernel, or (no noise) e^(l_q) at q itself; the windows of 2 or more, e^(l_two) em1 r
     times the kernel, R's weight in the exponent (no term overflows against another; at m = 0, em1 = 0, R is 0 but
-    not its derivative in m)."""  # noqa: D205, D209
+    not its derivative in m)."""
     sg = jax.lax.stop_gradient
     wr = em1[:, None] * rd  # R's weight in the read (0 at m = 0), in the exponent: no term overflows against another
     ok = wr > 0.0
@@ -334,7 +334,7 @@ def _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q):  # noqa: PLR0913
 
 def _window_of_one(model, v, lat: _Lattice, q, m, xd, ci, lp, parts, accept):  # noqa: PLR0913
     """Return the window of one photoelectron: its log masses at the read points and their parts (S's, S * S's), and
-    with no noise its log density at q and parts (-inf otherwise)."""  # noqa: D205, D209
+    with no noise its log density at q and parts (-inf otherwise)."""
     x, n, dq = jnp.asarray(lat.x, jnp.float32), lat.n, lat.step
     if lat.reach == 0:  # no noise (its convolution the identity): the window of one is the SPE's density at q itself
         lp1 = jnp.full(xd.shape, -jnp.inf, jnp.float32)
@@ -366,7 +366,7 @@ def _charge(model, v, q, m, with_bound: bool = False):
     q sits at the tilted window's centre, where float32 keeps its relative precision; it is read at q mod L. The
     window of one photoelectron is the SPE's masses read directly, or with no noise (a reach of 0) the SPE's own
     density at q (the noise's convolution is then the identity: no lattice is needed). Only the lattice points
-    within the noise's reach of q are read."""  # noqa: D205, D209
+    within the noise's reach of q are read."""
     lat = _lattice(model)
     sg = jax.lax.stop_gradient
     n, dq = lat.n, lat.step
@@ -431,7 +431,7 @@ def _bound(lat, lps, xs, theta, tilts, m, q, r, w, lam, em1, l_two, lk_b, idx, a
     every k, both sides), the transforms' float32 round-off (eps32 log2 N ((1 + lambda) |w|_2 + |r|_2), the standard
     FFT bound, the forward transform's error carried through d(transform)/d(psi) <= 1 + lambda), the read's float32
     rounding (each term's exponent and factors, the sum of the 2 reach + 2 terms, the log) and float32's resolution
-    of log f."""  # noqa: D205, D209
+    of log f."""
     L = lat.n * lat.step
     k0, _ = _cgf(lps, xs, theta, m)
     alias = 0.0
@@ -463,7 +463,7 @@ M_GRID = np.r_[0.0, np.geomspace(1e-4, 1e4, M_GRID_POINTS)]
 
 def _mass(Hm, tt, T0, a, b, cdf, sf):  # noqa: N803, PLR0913
     """Return the light of rows Hm (Q, M) at times tt (Q, M) in [a, b] (Q,) after the delay of CDF / SF: a
-    difference of CDFs, or of survival functions right of the median (no cancellation)."""  # noqa: D205, D209
+    difference of CDFs, or of survival functions right of the median (no cancellation)."""
     lo = a[:, None] - tt - T0[:, None]
     hi = b[:, None] - tt - T0[:, None]
     Fa, Fb = cdf(lo), cdf(hi)
@@ -571,13 +571,13 @@ def _hit_row_bytes(h) -> float:
     """Return one hit's working memory in ``hits_nll`` (a value's, ``detection.rows_map``): its light on the time
     nodes and its charge density on the charge lattice (its transform, read and bound). The hit likelihood's one
     statement of its memory: a change to the likelihood restates it here (``tests/unit/test_memory.py`` checks it
-    against XLA's)."""  # noqa: D205, D209
+    against XLA's)."""
     return CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + CHARGE_ARRAYS * charge_grid(h.model)[0])
 
 
 def _restrict(e: ExpectedHits, start, size: int, rows=None) -> ExpectedHits:
     """Return the expected hits of the sensors [start, start + size), or of the sensors ``rows`` (an index array,
-    repeats allowed): every per-sensor array and value cut (the whole itself)."""  # noqa: D205, D209
+    repeats allowed): every per-sensor array and value cut (the whole itself)."""
     from lumen.sensors.value_sets import PER_SENSOR
 
     n = e.pe.shape[0]
@@ -594,7 +594,7 @@ def _restrict(e: ExpectedHits, start, size: int, rows=None) -> ExpectedHits:
 def _charge_logp(e: ExpectedHits, q, m, with_bound: bool = False):
     """Return log f(q | m) per hit: the density (measured unit) of a recorded window of 1 + Poisson(m) photoelectrons
     with measured charge q (its total over q is the window's recording probability); with_bound, also a bound on its
-    error (nats, ``_charge``)."""  # noqa: D205, D209
+    error (nats, ``_charge``)."""
     s = e.values["frontend"]["charge_scale"]
     got = _charge(e.hist.model, e.values, q / s, m, with_bound)
     return (got[0] - jnp.log(s), got[1]) if with_bound else got - jnp.log(s)
@@ -661,7 +661,7 @@ def hits_charge_error(e: ExpectedHits, data: Hits):
     """Return (log f, err) per hit (K,): the charge term of ``hits_nll`` (the density of each hit's measured charge
     given its window's expected photoelectrons) and a bound on its error in nats (``_charge``'s bound: the lattice's
     other images, float32 round-off). An err of inf flags a charge whose tilted window
-    is wider than the lattice holds (raise the value set's ``charge_max_pe``)."""  # noqa: D205, D209
+    is wider than the lattice holds (raise the value set's ``charge_max_pe``)."""
     if data.sensor.shape[0] == 0:
         return jnp.zeros(0, jnp.float32), jnp.zeros(0, jnp.float32)
     h = e.hist

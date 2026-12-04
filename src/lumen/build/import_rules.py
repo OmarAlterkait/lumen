@@ -90,7 +90,7 @@ def _scales(df, lvs) -> dict:
 
 def thin_layers(df: schema.DetectorFile, is_sensor=None) -> schema.DetectorFile:
     """Return the detector file in float64 if a WLS or sensor volume's wall is thinner than float32's contact tolerance
-    where it is placed (see the module docstring); ``is_sensor(lv)``: the sensor set's (None: no sensors)."""  # noqa: D205, D209
+    where it is placed (see the module docstring); ``is_sensor(lv)``: the sensor set's (None: no sensors)."""
     from lumen.geometry import walls
 
     def counts(lv):
@@ -173,7 +173,7 @@ def geant4_10_light(props: dict) -> list:
     FASTSCINTILLATIONRISETIME, read under the finite-rise-time switch), numPhot = G4int(min(yieldRatio, 1) *
     fNumPhotons); then the slow one with SLOWTIMECONSTANT, fNumPhotons - numPhot. With one of them: that one with its
     own time constants, all the photons. The yield (SCINTILLATIONYIELD) is the same key in 10.7 and 11.
-    """  # noqa: D205
+    """
     fast, slow = props.get("FASTCOMPONENT"), props.get("SLOWCOMPONENT")
     if fast is not None and slow is not None:
         r = min(float(props["YIELDRATIO"].value), 1.0)
@@ -190,7 +190,7 @@ def check_scintillation(old: dict, new: dict, what: str) -> None:
     """Check that lumen's scintillation source reads the translated keys ``new`` as Geant4 10.7 reads ``old``
     (``geant4_10_light``): the same components in order, each spectrum's energies and values bit for bit, its decay
     and rise times exactly, its share to float32 rounding (lumen computes it in float32), and the same
-    SCINTILLATIONYIELD. Raises AssertionError naming the difference."""  # noqa: D205, D209
+    SCINTILLATIONYIELD. Raises AssertionError naming the difference."""
     from lumen.sources import scintillation as sc  # lazily: the sources import the rules
 
     k = keys.SCINTILLATION_KEYS
@@ -220,7 +220,7 @@ def check_scintillation(old: dict, new: dict, what: str) -> None:
 def _same_light_both(props: dict, what: str):
     """Return, for a material with both releases' scintillation keys that give the same light (lumen's export writes
     both: ``lumen.gdml.exporter._geant4_10_keys``), the rule dropping the Geant4-10 keys; else None (one set, or
-    two readings: ``refuse_geant4_10`` refuses it)."""  # noqa: D205, D209
+    two readings: ``refuse_geant4_10`` refuses it)."""
     old = sorted(k for k in props if k in keys.G4_10_KEYS)
     if not old or not any(k in G4_11_SCINTILLATION for k in props):
         return None
@@ -322,7 +322,7 @@ def geant4_10_scintillation(name: str, m: schema.Material):
 def geant4_10(df: schema.DetectorFile) -> schema.DetectorFile:
     """Return the detector with every material's Geant4-10 scintillation keys translated, each reported and recorded
     (see the module docstring); keys with no single reading are refused (TranslationRefused, naming what to change).
-    A detector with nothing to translate is returned as it is."""  # noqa: D205, D209
+    A detector with nothing to translate is returned as it is."""
     mats, recs, rep = dict(df.materials), [], list(df.report)
     for name in df.materials:
         m, rec, line = geant4_10_scintillation(name, mats[name])

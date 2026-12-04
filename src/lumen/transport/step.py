@@ -91,7 +91,7 @@ class Model:
     def __post_init__(self):
         """Fix the model's ``static``: the jitted functions' static argument (``lumen._core.static.Static``), equal for
         two models of one structure (two loads of a detector share their compiled programs) and holding the model
-        weakly (jax keeps its static arguments for good: a model's arrays go when the model goes)."""  # noqa: D205, D209
+        weakly (jax keeps its static arguments for good: a model's arrays go when the model goes)."""
         object.__setattr__(self, "static", Static(self))
 
     @functools.cached_property
@@ -361,7 +361,7 @@ def _step_context(model, ops, ph, key):
 
 def _surface_event(model, ops, ph, sc):
     """Return (the Next of the continuing outcome drawn at the crossing (one ``lax.switch``), the reference weight after
-    it) (``_event``)."""  # noqa: D205, D209
+    it) (``_event``)."""
     tables, q = model.tables, sc.q
     o, os_, ctx = sc.o, sc.os_, sc.ctx
     w_if = se.outcome_weight(ph.w, sc)  # p_live / q
@@ -405,7 +405,7 @@ def _bulk(model, ops, ph, sc):
     the last the one before the visible crossing, between them the one the walk found at s. At the reference the
     channel's and the lobe's ratios are 1: the reference weight takes the absorption, the emission's weight and the
     jump's factor at the reference values.
-    """  # noqa: D205
+    """
     q, cb, s = sc.q, sc.q["cls_before"], sc.s
     next_cls = jnp.where(s < q["t_pass0"], q["cls_start"], jnp.where(s > q["t_pass1"], cb, q["cls_at"]))
     cs = jnp.maximum(estimator.choose(sc.mu_c_r, sc.rand["channel"][0]), 0)
@@ -615,7 +615,7 @@ def _born(model, ops, ph, ph2, dep):
 
 def _sensor_dep(model, ops, dpre, q):
     """Return the sensor a crossing's deposit credits: the one entered, or for a border sensor the region the ray left
-    (the placed volume before the crossing, ``q["vol_before"]``: also for a photon born inside it)."""  # noqa: D205, D209
+    (the placed volume before the crossing, ``q["vol_before"]``: also for a photon born inside it)."""
     if dpre is None:
         return q["sensor"]
     vb = q["vol_before"]
@@ -631,7 +631,7 @@ def _analog_crossing(an, share, w_after, at):
     the analog law (Geant4's: one cathode absorption per photon). ``at``: (sensor, time, lam, scale, local) of the
     crossing, recorded at the absorption: the sensor type's per-normal ``scale`` and the deposit's local fields
     ``local`` ({field: value}, ``Model.local``).
-    """  # noqa: D205
+    """
     sensor, time, lam, scale, local = at
     absorbed = an.x < share
     x = jnp.where(absorbed, jnp.inf, an.x - share)
@@ -655,7 +655,7 @@ def _analog_roulette(an, w, p_s, rand):
     probability w k + (1 - w k) (p_s - w k) / (1 - w k) = p_s: the forward's roulette is unchanged in law, and an open
     analog photon is never ended by it (exact for a roulette <= 1 and k <= 1). At roulette 1 and k = 1 the tracked
     photon ends exactly when its analog fate is decided.
-    """  # noqa: D205
+    """
     pi = w * an.k  # < 1 below the roulette's ε <= 1 (k <= 1), where the keep is read
     extra = (p_s - pi) / jnp.where(pi < 1.0, 1.0 - pi, 1.0)
     return jnp.isfinite(an.x) | (rand < extra)
@@ -671,7 +671,7 @@ def sensor_frame(model, ops, sc, out_side):
 def _frame_fields(model, frame, x, d, n, gen) -> dict:
     """Return the deposit's local fields (``Model.local``): the point x, direction d and normal n in the frame
     ``frame`` = (R, t) of a sensor's placement (a thunk: read only when a geometric field is carried), and the
-    re-emission count ``gen``."""  # noqa: D205, D209
+    re-emission count ``gen``."""
     out = {}
     if any(k in model.local for k in VECTOR_FIELDS):
         R, t = frame()
@@ -690,7 +690,7 @@ def _local(model, ops, sc, out_side, ph) -> dict:
 
 def _born_local(model, ops, ph) -> dict:
     """Return the local fields of a photon counted at its emission inside a sensor volume: the emission point and
-    direction in the volume's frame, the normal against the direction (the entry's context, ``_born``)."""  # noqa: D205, D209
+    direction in the volume's frame, the normal against the direction (the entry's context, ``_born``)."""
 
     def frame():
         D, v = geometry(model, ops).nav.dev(), jnp.maximum(ph.vol, 0)

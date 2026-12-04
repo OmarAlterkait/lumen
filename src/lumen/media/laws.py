@@ -74,7 +74,7 @@ class LawError(ValueError):
 
 def knots(p):
     """Return a table's knots as wavelengths (nm): linear in energy between them and held beyond, its values there
-    bound it everywhere."""  # noqa: D205, D209
+    bound it everywhere."""
     return HC / np.asarray(p["energy"], np.float64)
 
 
@@ -90,7 +90,7 @@ def _table(p, lam):
 
 def tabulated(out):
     """Return a table linear in photon energy between the knots ``p["energy"]`` (eV, ascending), ``p["value"]``,
-    held at its end values beyond them (G4PhysicsVector::Value)."""  # noqa: D205, D209
+    held at its end values beyond them (G4PhysicsVector::Value)."""
     return Law("tabulated", out, ("energy", "value"), _table, knots)
 
 
@@ -131,7 +131,7 @@ def validate(law, p, name="law", domain=None):
 
     The law must be finite and inside its output range there; a law without points is refused. Returns the evaluated
     (lam, value) at those wavelengths.
-    """  # noqa: D205
+    """
     if law.points is None:
         raise LawError(f"{name}: the {law.form} law declares no points to be checked at (Law.points)")
     missing = [k for k in law.params if k not in p]

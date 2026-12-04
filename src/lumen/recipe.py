@@ -123,7 +123,7 @@ def import_structure(df: schema.DetectorFile, sensor_set: SensorSet | None = Non
     transports light (``lumen.build.binding.detector_volume_closed``): a recipe's that light leaves into a volume with
     RINDEX grows to it, each step in the report. A detector volume with no material Geant4 transports light in is
     refused (``binding.refuse_dark``).
-    """  # noqa: D205
+    """
     from lumen.build import binding, import_rules, lowering
 
     df = import_rules.apply(df)

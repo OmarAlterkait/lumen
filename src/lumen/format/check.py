@@ -49,7 +49,7 @@ def check_bindings(skins, borders, placement_names, error) -> None:
     name, repeats included. G4LogicalSkinSurface keeps one skin per logical volume (the first registered);
     G4LogicalBorderSurface binds a physvol name to the first placement of that name, and one ordered pair to one
     border: lumen refuses what Geant4 would resolve silently.
-    """  # noqa: D205
+    """
     lvs: dict = {}
     for name, lv in skins:
         if lv in lvs:

@@ -115,7 +115,7 @@ def validate(medium, p, domain=None):
     A scattering length (a channel without emission: Rayleigh, Mie) of 0 there is refused: Geant4 scatters such a photon
     where it stands, step after step of length 0, and never ends it. A WLS length of 0 is a value (the photon is
     shifted at once), as is an absorption length of 0.
-    """  # noqa: D205
+    """
     if medium.index is not None:
         laws.validate(medium.index, p["index"], name=f"{medium.name}.index", domain=domain)
     if medium.absorption is not None:

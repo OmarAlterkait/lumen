@@ -108,7 +108,7 @@ def _reserved(name: str, what: str, set_name: str) -> None:
 
 def _component(spec: dict | None, forms: dict, what: str, set_name: str):
     """Return (component, {field: value}) of a component record, or (None, {}): the form's ``from_spec`` of the
-    record's structure keys, the other keys its values."""  # noqa: D205, D209
+    record's structure keys, the other keys its values."""
     if spec is None:
         return None, {}
     form = spec.get("form", next(iter(forms)) if len(forms) == 1 else None)  # a one-form component may omit it
@@ -197,7 +197,7 @@ class SensorValuesModel:
 
     def grid(self, gate) -> Grid:
         """Return the static grid of the group's histograms for a readout gate (ns): the model's axes, and on a timed
-        readout the time nodes from the time spread's declared ranges and the gate (``lumen.readout.grid``)."""  # noqa: D205, D209
+        readout the time nodes from the time spread's declared ranges and the gate (``lumen.readout.grid``)."""
         axes = dict(axes=tuple(self.axes), delay_axes=tuple(self.delay.axes) if self.delay is not None else ())
         # the detection applies after tracking, per photon at normal incidence: the deposit over A_n
         norm = bool(self.efficiency_after_tracking)
@@ -227,7 +227,7 @@ class SensorValuesModel:
 
         One path for concrete and traced values (float32, the tables multiplied in the model's order), so a run at a
         value and the primal of a derivative at it weigh the time histogram alike, bitwise; ``detection`` reads it too.
-        """  # noqa: D205
+        """
         import jax.numpy as jnp
 
         shape = tuple(a.size for a in self.axes)
@@ -281,7 +281,7 @@ class SensorValuesModel:
     def peak_detection(self, v: dict, sensor, lam):
         """Return the largest detection probability (``detection``) of photons at wavelengths ``lam`` over every other
         axis (cathode angle, position, ...), per sensor: a photon's tables are a convex combination of the joint table's
-        cells (hat functions, bands), so the largest at a wavelength lies on a cell of the other axes."""  # noqa: D205, D209
+        cells (hat functions, bands), so the largest at a wavelength lies on a cell of the other axes."""
         import jax.numpy as jnp
 
         f32 = lambda a: jnp.asarray(a, jnp.float32)  # noqa: E731
@@ -298,7 +298,7 @@ class SensorValuesModel:
 
     def normal_rows(self, lam) -> dict:
         """Return deposit rows at wavelengths ``lam`` at normal incidence on the sensor's axis (pos on +z, the
-        direction against the normal, generation 0): where a QE is defined."""  # noqa: D205, D209
+        direction against the normal, generation 0): where a QE is defined."""
         import jax.numpy as jnp
 
         lam = jnp.asarray(lam, jnp.float32)
@@ -367,7 +367,7 @@ class _Row(dict):
 
 def _axis(key: str, values, name: str):
     """Return the Axis of a table key and its values (``<feature>_<unit>`` knots, ``<feature>_edges_<unit>`` band
-    edges; the wavelength's bands are ``band_edges_nm``), or None when the key names no axis."""  # noqa: D205, D209
+    edges; the wavelength's bands are ``band_edges_nm``), or None when the key names no axis."""
     _reserved(key, "axis", name)
     if key == "wavelength_edges_nm":
         raise SensorValuesError(f"value set {name!r}: the wavelength's bands are band_edges_nm")
@@ -515,7 +515,7 @@ def model_from_dict(d: dict) -> SensorValuesModel:
 
 def _path(ref: str) -> Path:
     """Return the file of a value-set reference: a local path, else ``<package>:<set>``, the file ``<set>.json`` in the
-    importable package's ``sensor_values`` directory (an experiment's package ships its sets so; lumen ships none)."""  # noqa: D205, D209
+    importable package's ``sensor_values`` directory (an experiment's package ships its sets so; lumen ships none)."""
     if Path(ref).exists() or ":" not in ref:
         return Path(ref)
     pkg, _, name = ref.partition(":")
@@ -543,7 +543,7 @@ def load_model(ref: str) -> SensorValuesModel:
 
 def model_of(values: dict) -> SensorValuesModel:
     """Return the SensorValuesModel of a parsed value set: one object per value set's content (a bounded cache keyed
-    by its canonical JSON, so an edited file or a fit's new values make a new model, never a stale one)."""  # noqa: D205, D209
+    by its canonical JSON, so an edited file or a fit's new values make a new model, never a stale one)."""
     return _model(json.dumps(values, sort_keys=True))
 
 

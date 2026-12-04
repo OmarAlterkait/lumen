@@ -77,7 +77,7 @@ def _windows(sensor, t, q, window):
 def electronics(model, v, sensor, t, rng, n_sensors: int, gate=None) -> SampledEvent:  # noqa: PLR0913
     """Return the hits and waveforms of given photoelectrons (sensor ids in [0, n_sensors), times ``t`` in ns) under a
     model's values ``v`` (the group's split values, ``lumen.readout.detection.values``); ``gate`` (ns): the readout
-    gate a hit is recorded in (None: every hit, no waveform)."""  # noqa: D205, D209
+    gate a hit is recorded in (None: every hit, no waveform)."""
     check_sensors(sensor, n_sensors, "electronics")
     v = _np(v)
     sensor, t = np.asarray(sensor, np.int64), np.asarray(t, np.float64)

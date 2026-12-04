@@ -56,7 +56,7 @@ def components(has) -> tuple[int, ...]:
 
     Geant4 11 (G4Scintillation::PostStepDoIt): three with SCINTILLATIONCOMPONENT3, else two with
     SCINTILLATIONCOMPONENT2, else one with SCINTILLATIONCOMPONENT1, else none.
-    """  # noqa: D205
+    """
     spectra = SCINTILLATION_KEYS["spectra"]
     n = next((i + 1 for i in reversed(range(len(spectra))) if has(spectra[i])), 0)
     return tuple(range(n))

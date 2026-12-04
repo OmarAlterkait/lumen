@@ -384,7 +384,7 @@ class GDMLDocument:
 
     def refuse(self, kind, where):
         """Raise the GDMLError of what Geant4 refuses (measured: ``tests/data/gdml_repairs``), naming the repair
-        ``kind`` where there is one (``lumen.gdml.repair.REPAIRS``)."""  # noqa: D205, D209
+        ``kind`` where there is one (``lumen.gdml.repair.REPAIRS``)."""
         msg = f"gdml {self.path}: {where}: Geant4 refuses it too"
         if kind in REPAIRS:
             msg += (f"; the repair {kind!r} ({REPAIRS[kind]}) writes a copy Geant4 and lumen both read: python -m "
@@ -401,7 +401,7 @@ class GDMLDocument:
 
     def integer(self, s, what):
         """Return an integer expression's value, refusing one with a fractional part, as Geant4 does
-        (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N)."""  # noqa: D205, D209
+        (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N)."""
         v = self.num(s, what)
         if v != int(v):
             raise GDMLError(f"{what}: {s!r} is expected to have an integer value (G4GDMLEvaluator::EvaluateInteger)")
@@ -409,7 +409,7 @@ class GDMLDocument:
 
     def unit(self, name, category, what):
         """Return a unit attribute's value in Geant4's internal units: a name of Geant4's units table, looked up
-        exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any)."""  # noqa: D205, D209
+        exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any)."""
         if name not in UNIT_TABLE:
             raise GDMLError(f"gdml {self.path}: {what}: unit {name!r} is not a name in Geant4's units table (an "
                             "attribute holds a unit's name, not an expression): Geant4 refuses it "
@@ -434,7 +434,7 @@ class GDMLDocument:
 
     def vec(self, el, kind, checked=True):
         """Return a position (m), rotation (rad) or scale element's three values. The unit's category is checked in a
-        ``<define>`` (G4GDMLReadDefine::PositionRead, RotationRead), not inline (``checked`` False: VectorRead)."""  # noqa: D205, D209
+        ``<define>`` (G4GDMLReadDefine::PositionRead, RotationRead), not inline (``checked`` False: VectorRead)."""
         what = f"{tag(el)} {el.get('name')!r}"
         if kind == "scale":
             return tuple(self.num(el.get(a, "1"), what) for a in ("x", "y", "z"))

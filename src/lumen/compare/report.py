@@ -96,7 +96,7 @@ def markdown(rows) -> str:
 
 def table(rows) -> str:
     """Return rows as they come from a check (no environment yet) as one Markdown table: detector, quantity, value
-    with its error, z and the verdict."""  # noqa: D205, D209
+    with its error, z and the verdict."""
     cols = [
         ("detector", lambda r: r["detector"]),
         ("quantity", lambda r: r["quantity"]),

@@ -138,7 +138,7 @@ def probe_points(df, n_uniform=20000, n_surface=20000):
 
 def located(path, n_uniform=20000, n_surface=20000) -> dict:
     """Return lumen's side of the check on a detector file: the points and their kind, and per point the material,
-    placement and instance of the whole world, the material of the scene as simulated, and the seconds taken."""  # noqa: D205, D209
+    placement and instance of the whole world, the material of the scene as simulated, and the seconds taken."""
     t0 = time.time()
     df = io.read(path)
     world, orc, lv, pts, kind = probe_points(df, n_uniform, n_surface)
@@ -157,7 +157,7 @@ def located(path, n_uniform=20000, n_surface=20000) -> dict:
 
 def compare(lum, gdml, g4ref, out) -> dict:
     """Return lumen's side (``located``) against Geant4's on ``gdml``; write ``out/geometry.json`` and
-    ``out/mismatches.npz``."""  # noqa: D205, D209
+    ``out/mismatches.npz``."""
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     pts, kind, n_uniform = lum["pts"], lum["kind"], lum["n_uniform"]
@@ -198,7 +198,7 @@ def compare(lum, gdml, g4ref, out) -> dict:
 
 def surfaces(df) -> dict:
     """Return {placement name (stripped as Geant4 strips it): frozenset of the optical surfaces at its points}: the
-    skin surfaces of its logical volume and the border surfaces naming it on either side."""  # noqa: D205, D209
+    skin surfaces of its logical volume and the border surfaces naming it on either side."""
     skins: dict = {}
     for k in df.skins:
         skins.setdefault(k.volume, set()).add(f"skin {k.surface}")

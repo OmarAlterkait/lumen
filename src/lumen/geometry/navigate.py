@@ -243,14 +243,14 @@ class Navigator:
 
     def rank(self, i):
         """Return the rank of candidate item i: minus its place in the rule's order (``prio``; a mesh chunk its mesh's),
-        so the volume a point belongs to ranks highest among the candidates holding it."""  # noqa: D205, D209
+        so the volume a point belongs to ranks highest among the candidates holding it."""
         D = self.dev()
         j = jnp.where(i >= self.CH0, self.n + 1 + D["cmesh"][jnp.clip(i - self.CH0, 0, D["cmesh"].shape[0] - 1)], i)
         return jnp.where(i >= 0, -D["prio"][jnp.clip(j, 0, D["prio"].shape[0] - 1)], I32(0))
 
     def _find(self, v, x):
         """Return the daughter (or owner) of v whose solid holds the point x, or -1 (Geant4's LevelLocate: the first in
-        the rule's order)."""  # noqa: D205, D209
+        the rule's order)."""
         n = self.n
 
         def visit(i, g):
@@ -461,7 +461,7 @@ class Navigator:
         item 0): a leaf visits its items; an inner node goes on to the children whose boxes the ray meets, the nearer
         first, the farther onto the stack with its entry t; then the stack's top, its entries past the best event
         dropped. The items are visited in the order, and against the best events, of a walk that tests each node's box
-        when it reaches it."""  # noqa: D205, D209
+        when it reaches it."""
         D = self.dev()
         node, stack, tins, sp, best, odg, invg, gend = c
         ps = node == -2

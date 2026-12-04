@@ -105,14 +105,14 @@ def defensive(p, cover, e=DEFENSIVE_SHARE):
 
 def defensive_q(p, cover, e=DEFENSIVE_SHARE):
     """Return the normalised probabilities of ``defensive`` (``p`` itself, normalised as given, where none is
-    covered)."""  # noqa: D205, D209
+    covered)."""
     q = defensive(p, cover, e)
     return jnp.where(jnp.any(cover & (sg(p) <= 0.0)), q / jnp.sum(q), sg(p))
 
 
 class EdgeRows(NamedTuple):
     """The defensive rows (``edge_rows``): ``surfaces`` the surface table's rows, ``lobes`` the bulk lobes' parameters
-    (medium, channel, name). Hashable (a static part of ``StepConfig``); false when there are none."""  # noqa: D205, D209
+    (medium, channel, name). Hashable (a static part of ``StepConfig``); false when there are none."""
 
     surfaces: tuple[int, ...] = ()
     lobes: tuple[tuple[str, str, str], ...] = ()
@@ -130,7 +130,7 @@ def edge_rows(tables, paths) -> EdgeRows:
     ``paths``: ("surfaces", row, name) for a surface parameter (its row type's ``role``), giving the surface row; and
     ("media", medium, channel, "lobe", name) for a bulk lobe's parameter (the lobe's ``defensive``), giving (medium,
     channel, name). Anything else has none. Where nothing is covered at the reference the rows draw from it as is.
-    """  # noqa: D205
+    """
     surfaces, lobes = set(), set()
     for path in paths:
         if len(path) >= 5 and path[0] == "media" and path[3] == "lobe":
@@ -150,7 +150,7 @@ def _row_table(tables, rows):
 
 def edge_floor(pr_r, row, tables, rows):
     """Return the reference probabilities a surface outcome is drawn from: at an edge row the one defensive mixture
-    (``defensive``) over its continuing outcomes, its support's outcomes covered; elsewhere the reference."""  # noqa: D205, D209
+    (``defensive``) over its continuing outcomes, its support's outcomes covered; elsewhere the reference."""
     E = jnp.asarray(_row_table(tables, rows))
     sup = np.zeros((max(len(tables.rows), 1), N_OUTCOMES), bool)
     sup[: len(tables.rows)] = tables.table.support

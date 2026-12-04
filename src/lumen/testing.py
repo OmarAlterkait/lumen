@@ -37,7 +37,7 @@ def _check(ok: bool, message) -> None:
 
 def check_value_set(name: str):
     """Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table and
-    gives a readout grid over a wide gate; return its sensor model."""  # noqa: D205, D209
+    gives a readout grid over a wide gate; return its sensor model."""
     m = load_value_set(name)
     _check("qe" in dict(m.tables), f"value set {name!r}: no qe table")
     m.grid((-400.0, 1100.0))
@@ -46,7 +46,7 @@ def check_value_set(name: str):
 
 def check_readout_gates(detectors: dict) -> set:
     """Check that every group with a timed sensor model (hits, waveforms) of each recipe in ``detectors`` (a package's
-    ``DETECTORS``) carries its readout gate, 0 <= lo < hi; return the names of the recipes with such a group."""  # noqa: D205, D209
+    ``DETECTORS``) carries its readout gate, 0 <= lo < hi; return the names of the recipes with such a group."""
     timed = set()
     for entry in detectors.values():
         recipe = entry.recipe
@@ -62,7 +62,7 @@ def check_readout_gates(detectors: dict) -> set:
 
 def check_references_gate(references) -> dict:
     """Check that no charge entry of a manifest (a package's ``REFERENCES``) scales a parameter to pass; return
-    {entry: whether it gates}."""  # noqa: D205, D209
+    {entry: whether it gates}."""
     m = (references,)
     names = refs.names("charge", m)
     scaled = [n for n in names if "scale" in refs.spec("charge", n, m)]
@@ -89,7 +89,7 @@ def check_notebooks_clean(paths) -> None:
 
 def run_notebook(path, work, *, timeout: int = 1800):
     """Run a notebook end to end in a fresh kernel in directory ``work`` (``timeout`` s per cell); write it there with
-    its outputs (``<package>_<name>.executed.ipynb``) whether or not it ran through; return the executed notebook."""  # noqa: D205, D209
+    its outputs (``<package>_<name>.executed.ipynb``) whether or not it ran through; return the executed notebook."""
     from pathlib import Path
 
     import nbformat
@@ -109,7 +109,7 @@ def run_notebook(path, work, *, timeout: int = 1800):
 def histograms(model, gate, n_sensors: int, photons: dict, *, group: str):
     """Return the readout histograms of a photon list: ``sensor``, ``lam``, ``time``, the deposit fields the grid's
     features read (``pos``, ``dir``, ``normal``: (n, 3) in the sensor's frame; ``gen``), optional ``inv_an`` (1 / A_n)
-    and ``weight``; ``group`` the group whose values the readout reads (``lumen.readout.grid.from_photons``)."""  # noqa: D205, D209
+    and ``weight``; ``group`` the group whose values the readout reads (``lumen.readout.grid.from_photons``)."""
     return from_photons(model, gate, n_sensors, photons, group=group)
 
 

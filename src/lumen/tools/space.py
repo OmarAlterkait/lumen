@@ -40,7 +40,7 @@ def _value(v):
 
 def factor_range(values, lo, hi) -> tuple:
     """Return the (lo, hi) of a positive factor f that keeps every entry f b of ``values`` inside [``lo``, ``hi``]:
-    an entry b > 0 bounds f to [lo / b, hi / b], an entry b < 0 to [hi / b, lo / b], an entry 0 not at all."""  # noqa: D205, D209
+    an entry b > 0 bounds f to [lo / b, hi / b], an entry b < 0 to [hi / b, lo / b], an entry 0 not at all."""
     b = np.asarray(values, np.float64).reshape(-1)
     pos, neg = b[b > 0], b[b < 0]
     with np.errstate(invalid="ignore"):
@@ -59,7 +59,7 @@ class Space:
 
     def __init__(self, params, keys=(), *, factors=()):
         """Declare the keys of ``params`` to vary; ``factors``: keys varied by one factor on their whole value
-        (appended after ``keys``: the natural form for a key whose own value has no natural scale)."""  # noqa: D205, D209
+        (appended after ``keys``: the natural form for a key whose own value has no natural scale)."""
         factors = tuple(factors)
         keys = tuple(keys) + tuple(k for k in factors if k not in keys)
         for k in keys:
@@ -70,7 +70,7 @@ class Space:
 
     def range(self, key) -> tuple:
         """Return the (lo, hi) of the key's values in the vector: its declared range, or a factor's own
-        (``factor_range`` of the space's values)."""  # noqa: D205, D209
+        (``factor_range`` of the space's values)."""
         lo, hi = self.base.info(key).range
         if key in self.factors:
             return factor_range(_value(self.base[key]), lo, hi)
@@ -78,7 +78,7 @@ class Space:
 
     def transform(self, key) -> str:
         """Return how a key's values enter the vector (the module docstring), from its ``range``: ``LOGIT`` (two
-        finite ends), ``LOG`` (one: the log of the distance from it) or ``VALUE`` (none)."""  # noqa: D205, D209
+        finite ends), ``LOG`` (one: the log of the distance from it) or ``VALUE`` (none)."""
         lo, hi = self.range(key)
         if np.isfinite(lo) and np.isfinite(hi):
             return LOGIT
@@ -90,7 +90,7 @@ class Space:
 
     def entry(self, key, v):
         """Return the vector's entry of a value ``v`` of ``key`` (a factor key: the factor; host numpy, or traced:
-        jax.numpy)."""  # noqa: D205, D209
+        jax.numpy)."""
         kind, xp, (lo, hi) = self.transform(key), jnp if isinstance(v, jax.Array) else np, self.range(key)
         if kind == LOGIT:
             return xp.log((v - lo) / (hi - v))
@@ -109,7 +109,7 @@ class Space:
 
     def outside(self, x) -> list:
         """Return the keys whose values at the vector ``x`` are outside their declared ranges or not finite (what a
-        run counts in ``health.invalid``); a factor key's whole value is checked."""  # noqa: D205, D209
+        run counts in ``health.invalid``); a factor key's whole value is checked."""
         out = []
         for k, v in self.values(x).items():
             if k in self.factors:
@@ -185,7 +185,7 @@ class Space:
 
     def sigma(self, cov, x=None) -> dict:
         """Return {key: standard errors in the key's units} of a covariance of the vector at ``x`` (default the space's
-        own; first order)."""  # noqa: D205, D209
+        own; first order)."""
         sd, out = np.sqrt(np.diag(np.asarray(cov, np.float64))), {}
         x = self.vector() if x is None else np.asarray(x, np.float64)
         for k in self.keys:
