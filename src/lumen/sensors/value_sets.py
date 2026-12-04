@@ -45,7 +45,7 @@ from lumen._core.domains import FRACTION, POSITIVE, Open, admits
 from lumen.format.io import check_format
 from lumen.params import Param
 from lumen.readout.grid import Axis, GateError, Grid, cells, node_spacing
-from lumen.rules.choices import Q_NEGATIVE, TIME_SPREAD_REACH
+from lumen.rules.choices import TIME_SPREAD_REACH
 from lumen.sensors import components as parts
 from lumen.sensors import features as feats
 
@@ -121,6 +121,7 @@ def _component(spec: dict | None, forms: dict, what: str, set_name: str):
         raise SensorValuesError(f"value set {set_name!r}: {what} form {form!r} is not one of {sorted(forms)}")
     comp = forms[form].from_spec(spec)
     vals = {_strip(k)[0]: np.asarray(v, np.float64) for k, v in spec.items() if k != "form" and k not in comp.STATIC}
+    vals = {**{k: np.asarray(v, np.float64) for k, v in comp.DEFAULTS.items()}, **vals}
     if set(vals) != set(comp.fields()):
         raise SensorValuesError(f"value set {set_name!r}: {what} ({form}) needs the fields {sorted(comp.fields())}, "
                                 f"got {sorted(vals)}")  # fmt: skip
@@ -193,6 +194,10 @@ class SensorValuesModel:
         inf = float("inf")
         default = (WAVEFORM_RANGES if self.readout == "waveform" else {}).get(k, DEFAULT_RANGES.get(k, (-inf, inf)))
         return tuple(self.ranges.get(k, getattr(form, "RANGES", {}).get(field, default)))
+
+    def charge_support(self) -> tuple:
+        """Return the static charge range (pe) the SPE's masses can reach for every value in its fields' ranges."""
+        return self.charge.support({f: self.range(f"charge/{f}") for f in self.charge.fields()})
 
     def grid(self, gate) -> Grid:
         """Return the static grid of the group's histograms for a readout gate (ns): the model's axes, and on a timed
@@ -320,6 +325,11 @@ class SensorValuesModel:
 
 def _ranges(d: dict, set_name: str, comps: dict, values: dict) -> dict:
     r = {k: tuple(float(x) for x in v) for k, v in d.get("ranges", {}).items()}
+    for c, comp in comps.items():  # a field the set omits is fixed at its default, unless the set declares a range
+        given = {_strip(k)[0] for k in d.get(c) or {}}
+        for f, v in getattr(comp, "DEFAULTS", {}).items():
+            if f not in given:
+                r.setdefault(f"{c}/{f}", (float(v), float(v)))
     if comps.get("tts") is None:
         return r
     declared = [k for k in WIDTHS if k in r]
@@ -494,10 +504,10 @@ def model_from_dict(d: dict) -> SensorValuesModel:
                      sampling=float(fe["sampling_ns"]), unit=fe["unit"], charge_step=float(fe["charge_step_pe"]),
                      charge_max=float(fe["charge_max_pe"]), values=values, ranges=ranges,
                      provenance=d["provenance"], units=units, **comps)  # fmt: skip
-    lo, hi = model.charge.support() if model.charge is not None else (0.0, 0.0)
-    if np.isfinite(hi) and (lo < -Q_NEGATIVE or hi > model.charge_max):  # a table: the lattice holds it whole
-        raise SensorValuesError(f"value set {name!r}: the charge table spans {lo:g} to {hi:g} pe, beyond the charge "
-                                f"lattice's {-Q_NEGATIVE:g} to charge_max_pe {model.charge_max:g} pe: raise "
+    lo, hi = model.charge_support() if model.charge is not None else (0.0, 0.0)
+    if np.isfinite(hi) and hi > model.charge_max:  # a table: the lattice holds it whole (below 0 it reaches it)
+        raise SensorValuesError(f"value set {name!r}: the charge table reaches {hi:g} pe (two of its charges where the "
+                                f"cross-talk may be above 0), beyond charge_max_pe {model.charge_max:g} pe: raise "
                                 f"charge_max_pe to at least {hi:g}")  # fmt: skip
     for k, (lo, hi) in (WAVEFORM_RANGES if model.readout == "waveform" else {}).items():
         if not admits(np, np.asarray(values[k], np.float64), lo, hi):

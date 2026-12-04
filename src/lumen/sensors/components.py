@@ -14,8 +14,9 @@ Delay (``delay``): a fixed-position delay table (a wavelength shifter's emission
 Time walk (``time_walk``): a per-hit shift and extra Gaussian spread against the hit's charge, linear in fixed
   charge knots and constant beyond them.
 Charge (SPE): ``gauss_exp(sigma, fraction, tau)``: a Gaussian main peak plus an exponential under-amplified part,
-  mean 1 pe by construction; ``table(pdf)``: a measured spectrum on fixed bins. ``pmf(p, edges)`` the masses on a
-  charge grid, ``moments(p)`` (mean, mean square), ``sample(rng, p, n)``.
+  mean 1 pe by construction; ``table(pdf)``: a measured spectrum on fixed bins. Either with ``crosstalk`` p (0 when
+  not given): a photoelectron counts as two with probability p. ``pmf(p, edges)`` the masses on a charge grid,
+  ``log_pdf(p, q)`` the density, ``moments(p)`` (mean, mean square), ``sample(rng, p, n)``.
 Threshold: ``table(accept)`` acceptance against charge knots; ``poly(coefficients, offset, limit)``: acceptance
   min(1, poly(Q + offset)) below ``limit`` and 1 above (WCSim's SKI form), clipped to [0, 1].
 Pulse (the single-photoelectron waveform, unit peak): ``bigauss(t_peak, sigma_rise, sigma_fall)``,
@@ -50,6 +51,7 @@ class Form:
 
     STATIC: ClassVar[tuple] = ()
     RANGES: ClassVar[dict] = {}  # {field: its admissible range} where a field has one (others: any finite value)
+    DEFAULTS: ClassVar[dict] = {}  # {field: its value} of a field a value set may omit
 
     @classmethod
     def from_spec(cls, spec: dict):
@@ -397,16 +399,112 @@ def _overlaps(edges: tuple, table: tuple):
     return frac.astype(np.float32), idx.astype(np.int32)
 
 
-@dataclass(frozen=True)
-class GaussExpCharge(Form):
-    """A Gaussian main peak (width ``sigma``, pe) plus an exponential part (``fraction``, mean ``tau``), mean 1 pe."""
+def _log_sub(la, lb):
+    """Return log(e^la - e^lb) for la >= lb (-inf where they are equal)."""
+    return jnp.where(lb < la, la + jnp.log(-jnp.expm1(jnp.minimum(lb - la, -_TINY))), -jnp.inf)
 
-    form: ClassVar[str] = "gauss_exp"
 
-    RANGES: ClassVar[dict] = {"sigma": POSITIVE, "fraction": FRACTION, "tau": POSITIVE}
+def _log_bins_gauss(e, mu, s):
+    """Return the log masses of N(mu, s^2) on the bins of edges e, each formed on its own side of the peak."""
+    z = (e - mu) / s
+    a, b = z[..., :-1], z[..., 1:]
+    up = a > 0.0  # right of the peak: survival functions; left: CDFs
+    return _log_sub(jnp.where(up, log_ndtr(-a), log_ndtr(b)), jnp.where(up, log_ndtr(-b), log_ndtr(a)))
+
+
+def _log_emg(q, mu, s, tau):
+    """Return (log density, log CDF, log survival) at q of N(mu, s^2) plus an exponential of mean tau."""
+    z = (q - mu) / s
+    a = 0.5 * (s / tau) ** 2 - (q - mu) / tau + log_ndtr(z - s / tau)  # log of the exponential's share of the CDF
+    return a - jnp.log(tau), _log_sub(log_ndtr(z), a), jnp.logaddexp(log_ndtr(-z), a)
+
+
+def _log_sf_gamma2(q, tau):
+    """Return log P(X > q), X the sum of two exponentials of mean tau."""
+    u = jnp.maximum(q, 0.0) / tau
+    return -u + jnp.log1p(u)
+
+
+class _SPE(Form):
+    """A single-photoelectron charge with cross-talk: with probability ``crosstalk`` (p) a photoelectron's charge is
+    that of two (one extra, never more), so the charge is S' = (1 - p) S + p (S * S), S the form's own spectrum and
+    S * S its convolution with itself; p is 0 unless the value set gives it. Each form gives S's and S * S's log
+    masses on bins (``_log_pmf``, ``_log_pmf2``), log densities, CDFs, moments and draws; S' is mixed here, in the log
+    (``_log_mix``: at p = 0 exactly S)."""  # noqa: D205, D209
+
+    DEFAULTS: ClassVar[dict] = {"crosstalk": 0.0}
 
     def fields(self):
         """Return the field units and shapes."""
+        return {**self._fields(), "crosstalk": ("", ())}
+
+    def log_pmf_parts(self, p, edges):
+        """Return (S's, S * S's) log masses on charge bins of the given edges (pe)."""
+        return self._log_pmf(p, edges), self._log_pmf2(p, edges)
+
+    def log_pdf_parts(self, p, q):
+        """Return (S's, S * S's) log densities (1 / pe) at charge q (pe)."""
+        q = jnp.asarray(q, jnp.float32)
+        return self._log_pdf(p, q), self._log_pdf2(p, q)
+
+    def mix(self, p, one, two):
+        """Return log((1 - p) e^one + p e^two): S' of S's and S * S's logs (masses or densities)."""
+        return _log_mix(one, two, p["crosstalk"])
+
+    def log_pmf(self, p, edges):
+        """Return the log masses on charge bins of the given edges (pe)."""
+        return self.mix(p, *self.log_pmf_parts(p, edges))
+
+    def pmf(self, p, edges):
+        """Return the masses on charge bins of the given edges (pe), mixed linearly: the derivative in the cross-talk
+        holds where S's mass is 0 (past a table, at p = 0), where its log has none."""  # noqa: D205, D209
+        one, two = self.log_pmf_parts(p, edges)
+        x = p["crosstalk"]
+        return (1.0 - x) * jnp.exp(one) + x * jnp.exp(two)
+
+    def log_pdf(self, p, q):
+        """Return the log density (1 / pe) at charge q (pe)."""
+        return self.mix(p, *self.log_pdf_parts(p, q))
+
+    def cdf(self, p, q):
+        """Return the charge CDF at q (pe)."""
+        x = p["crosstalk"]
+        return (1.0 - x) * self._cdf(p, q) + x * self._cdf2(p, q)
+
+    def moments(self, p):
+        """Return (mean, mean square) in pe, pe^2: S's m1, m2 become (1 + p) m1, (1 + p) m2 + 2 p m1^2."""
+        m1, m2 = self._moments(p)
+        x = p["crosstalk"]
+        return (1.0 + x) * m1, (1.0 + x) * m2 + 2.0 * x * m1 * m1
+
+    def sample(self, rng, p, n):
+        """Return n draws (numpy): S, plus a second S with probability p."""
+        q = self._sample(rng, p, n)
+        x = float(p["crosstalk"])
+        if x == 0.0:  # no cross-talk draws no extra numbers: the event's other draws are those without the field
+            return q
+        return q + np.where(rng.random(n) < x, self._sample(rng, p, n), 0.0)
+
+    def support(self, ranges=None):
+        """Return the static range (pe) outside which the masses are 0 for every value in ``ranges`` ({field: (lo,
+        hi)}, a field's own range by default): S's, and S * S's where the cross-talk may be above 0."""  # noqa: D205, D209
+        lo, hi = self._support()
+        if (ranges or {}).get("crosstalk", self.RANGES["crosstalk"])[1] > 0.0:
+            lo, hi = min(lo, 2.0 * lo), max(hi, 2.0 * hi)
+        return lo, hi
+
+
+@dataclass(frozen=True)
+class GaussExpCharge(_SPE):
+    """A Gaussian main peak (width ``sigma``, pe) plus an exponential part (``fraction``, mean ``tau``), mean 1 pe: S.
+    S * S = (1 - w)^2 N(2 mu, 2 sigma^2) + 2 w (1 - w) (N(mu, sigma^2) * Exp(tau)) + w^2 Gamma(2, tau), w the
+    fraction, each in closed form."""  # noqa: D205, D209
+
+    form: ClassVar[str] = "gauss_exp"
+
+    RANGES: ClassVar[dict] = {"sigma": POSITIVE, "fraction": FRACTION, "tau": POSITIVE, "crosstalk": FRACTION}
+
+    def _fields(self):
         return {"sigma": ("pe", ()), "fraction": ("", ()), "tau": ("pe", ())}
 
     def _peak(self, p):
@@ -415,15 +513,20 @@ class GaussExpCharge(Form):
     def _tau(self, p):
         return jnp.maximum(p["tau"], 1e-6)
 
-    def cdf(self, p, q):
-        """Return the charge CDF at q (pe)."""
+    def _cdf(self, p, q):
         w, tau = p["fraction"], self._tau(p)
         expo = jnp.where(q > 0.0, -jnp.expm1(-jnp.maximum(q, 0.0) / tau), 0.0)
         return (1.0 - w) * ndtr((q - self._peak(p)) / p["sigma"]) + w * expo
 
-    def log_pmf(self, p, edges):
-        """Return the log masses on charge bins of the given edges (pe), each formed on its own side of the peak (no
-        difference of CDFs near 1: a bin's mass keeps its relative precision however far in the tail)."""  # noqa: D205, D209
+    def _cdf2(self, p, q):
+        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
+        g2 = ndtr((q - 2.0 * mu) / (math.sqrt(2.0) * s))
+        gam = jnp.where(q > 0.0, -jnp.expm1(_log_sf_gamma2(q, tau)), 0.0)
+        return (1.0 - w) ** 2 * g2 + 2.0 * w * (1.0 - w) * jnp.exp(_log_emg(q, mu, s, tau)[1]) + w * w * gam
+
+    def _log_pmf(self, p, edges):
+        """S's log masses on the bins of edges, each formed on its own side of the peak (no difference of CDFs near
+        1: a bin's mass keeps its relative precision however far in the tail)."""  # noqa: D205, D209
         e = jnp.asarray(edges, jnp.float32)
         z = (e - self._peak(p)) / p["sigma"]
         a, b = z[..., :-1], z[..., 1:]
@@ -437,67 +540,118 @@ class GaussExpCharge(Form):
         le = jnp.where(eb > ea, le, -jnp.inf)
         return _log_mix(lg, le, p["fraction"])
 
-    def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe)."""
-        return jnp.exp(self.log_pmf(p, edges))
+    def _log_pmf2(self, p, edges):
+        """S * S's log masses on the bins of edges, each part formed on its own side (survival functions right of
+        the peak)."""  # noqa: D205, D209
+        e = jnp.asarray(edges, jnp.float32)
+        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
+        _, lc, ls = _log_emg(e, mu, s, tau)
+        emg = jnp.where(e[..., :-1] > mu, _log_sub(ls[..., :-1], ls[..., 1:]), _log_sub(lc[..., 1:], lc[..., :-1]))
+        lsf = _log_sf_gamma2(e, tau)
+        gam = _log_sub(lsf[..., :-1], lsf[..., 1:])
+        g2 = _log_bins_gauss(e, 2.0 * mu, math.sqrt(2.0) * s)
+        return _log_mix(_log_mix(g2, emg, w), _log_mix(emg, gam, w), w)  # (1-w)^2 g2 + 2 w (1-w) emg + w^2 gam
 
-    def log_pdf(self, p, q):
-        """Return the log density (1 / pe) at charge q (pe)."""
-        q = jnp.asarray(q, jnp.float32)
+    def _log_pdf(self, p, q):
         s, tau = p["sigma"], self._tau(p)
         lg = -0.5 * ((q - self._peak(p)) / s) ** 2 - jnp.log(s) - 0.5 * math.log(TWO_PI)
         le = jnp.where(q >= 0.0, -jnp.maximum(q, 0.0) / tau - jnp.log(tau), -jnp.inf)
         return _log_mix(lg, le, p["fraction"])
 
-    def support(self):
-        """Return the static range (pe) outside which the masses are 0: none for this form."""
+    def _log_pdf2(self, p, q):
+        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
+        g2 = -0.25 * ((q - 2.0 * mu) / s) ** 2 - jnp.log(s) - 0.5 * math.log(2.0 * TWO_PI)
+        pos = q > 0.0
+        gam = jnp.where(pos, jnp.log(jnp.where(pos, q, 1.0)) - 2.0 * jnp.log(tau) - q / tau, -jnp.inf)
+        emg = _log_emg(q, mu, s, tau)[0]
+        return _log_mix(_log_mix(g2, emg, w), _log_mix(emg, gam, w), w)
+
+    def _support(self):
         return -np.inf, np.inf
 
-    def moments(self, p):
-        """Return (mean, mean square) in pe, pe^2."""
+    def _moments(self, p):
         w, tau, m = p["fraction"], p["tau"], self._peak(p)
         return 1.0, (1.0 - w) * (p["sigma"] ** 2 + m**2) + w * 2.0 * tau**2
 
-    def sample(self, rng, p, n):
-        """Return n draws (numpy)."""
+    def _sample(self, rng, p, n):
         exp = rng.random(n) < float(p["fraction"])
         g = rng.normal(float(self._peak(p)), float(p["sigma"]), n)
         return np.where(exp, rng.exponential(float(p["tau"]), n), g)
 
 
+@functools.lru_cache(maxsize=None)
+def _self_convolution(edges: tuple, table: tuple):
+    """Return the static plan of a table's S * S on the lattice cells of ``edges`` (uniform, each cell centred on a
+    multiple of the step): (the table's cell edges, from cell k0 dq, as a tuple; k0; the requested cells' indices
+    into the masses' self-convolution, -1 off it)."""  # noqa: D205, D209
+    e = np.asarray(edges, np.float64)
+    dq = float(e[1] - e[0])
+    k = (e[:-1] + e[1:]) / (2.0 * dq)
+    if not (np.allclose(np.diff(e), dq, rtol=1e-6, atol=0.0) and np.allclose(k, np.rint(k), rtol=0.0, atol=1e-4)):
+        raise ValueError("a table's S * S is formed on the charge lattice: uniform edges, each cell centred on a "
+                         f"multiple of the step; got edges {e[0]:g} .. {e[-1]:g} pe")  # fmt: skip
+    k0 = int(math.floor(table[0] / dq + 0.5))
+    k1 = int(math.floor(table[-1] / dq + 0.5))
+    cells = (np.arange(k0, k1 + 2) - 0.5) * dq  # the cells k0 .. k1 hold the table whole
+    i = np.rint(k).astype(np.int64) - 2 * k0
+    return tuple(cells), k0, np.where((i >= 0) & (i < 2 * (k1 - k0) + 1), i, -1).astype(np.int32)
+
+
 @dataclass(frozen=True)
-class TableCharge(Form):
-    """A measured single-photoelectron spectrum: masses ``pdf`` on fixed bin ``edges`` (pe), uniform within bins."""
+class TableCharge(_SPE):
+    """A measured single-photoelectron spectrum: masses ``pdf`` on fixed bin ``edges`` (pe), uniform within bins: S.
+    S * S's masses on the charge lattice are the self-convolution of S's lattice masses (a window of two
+    photoelectrons is formed so); its density, CDF and draws are the exact ones of two such charges."""  # noqa: D205, D209
 
     edges: tuple
     form: ClassVar[str] = "table"
     STATIC: ClassVar[tuple] = ("edges_pe",)
 
-    RANGES: ClassVar[dict] = {"pdf": POSITIVE}
+    RANGES: ClassVar[dict] = {"pdf": POSITIVE, "crosstalk": FRACTION}
 
-    def fields(self):
-        """Return the field units and shapes."""
+    def _fields(self):
         return {"pdf": ("", (len(self.edges) - 1,))}
 
-    def cdf(self, p, q):
-        """Return the charge CDF at q (pe)."""
+    def _cdf(self, p, q):
         return _interp_cdf(q, self.edges, p["pdf"])
 
-    def log_pmf(self, p, edges):
-        """Return the log masses on charge bins of the given (static) edges (pe): each bin the sum of its overlaps with
-        the table's bins (no difference of CDFs near 1: a 1e-6 bin keeps its relative precision); -inf off the
-        table."""  # noqa: D205, D209
+    def _cdf2(self, p, q):
+        """P(X1 + X2 <= q) = sum_i d_i (H(q - a_i) - H(q - b_i)), H the integral of S's CDF (piecewise quadratic)."""
+        e = jnp.asarray(self.edges, jnp.float32)
+        w = p["pdf"] / jnp.sum(p["pdf"])
+        f = jnp.concatenate([jnp.zeros(1, w.dtype), jnp.cumsum(w)])  # the CDF at the edges
+        de = e[1:] - e[:-1]
+        h = jnp.concatenate([jnp.zeros(1, w.dtype), jnp.cumsum(0.5 * (f[:-1] + f[1:]) * de)])  # H at the edges
+
+        def big_h(y):
+            k = jnp.clip(jnp.searchsorted(e, y, side="right") - 1, 0, len(self.edges) - 2)
+            t = jnp.clip(y - e[k], 0.0, de[k])
+            inside = h[k] + f[k] * t + 0.5 * (f[k + 1] - f[k]) * t * t / de[k]
+            return jnp.where(y < e[0], 0.0, inside + jnp.maximum(y - e[-1], 0.0))
+
+        q = jnp.asarray(q, jnp.float32)[..., None]
+        d = w / de
+        return jnp.sum(d * (big_h(q - e[:-1]) - big_h(q - e[1:])), -1)
+
+    def _log_pmf(self, p, edges):
+        """S's log masses on the bins of the given (static) edges: each bin the sum of its overlaps with the table's
+        bins (no difference of CDFs near 1: a 1e-6 bin keeps its relative precision); -inf off the table."""  # noqa: D205, D209
         frac, idx = _overlaps(tuple(np.asarray(edges, np.float64)), self.edges)
         pdf = p["pdf"] / jnp.sum(p["pdf"])
         mass = jnp.sum(pdf[idx] * jnp.asarray(frac, pdf.dtype), -1)
         return jnp.where(mass > 0.0, jnp.log(jnp.where(mass > 0.0, mass, 1.0)), -jnp.inf)
 
-    def pmf(self, p, edges):
-        """Return the masses on charge bins of the given (static) edges (pe)."""
-        return jnp.exp(self.log_pmf(p, edges))
+    def _log_pmf2(self, p, edges):
+        """S * S's log masses on the lattice cells of ``edges``: S's cell masses convolved with themselves (direct,
+        float32 sums of positive terms)."""  # noqa: D205, D209
+        cells, _, i = _self_convolution(tuple(np.asarray(edges, np.float64)), self.edges)
+        mass = jnp.exp(self._log_pmf(p, np.asarray(cells)))
+        two = jnp.convolve(mass, mass, precision=jax.lax.Precision.HIGHEST)
+        m2 = jnp.where(jnp.asarray(i >= 0), two[np.maximum(i, 0)], 0.0)
+        return jnp.where(m2 > 0.0, jnp.log(jnp.where(m2 > 0.0, m2, 1.0)), -jnp.inf)
 
-    def log_pdf(self, p, q):
-        """Return the log density (1 / pe) at charge q (pe): its bin's mass over its width; -inf off the table."""
+    def _log_pdf(self, p, q):
+        """S's log density: its bin's mass over its width; -inf off the table."""
         e = np.asarray(self.edges, np.float64)
         k = jnp.clip(jnp.searchsorted(jnp.asarray(e, jnp.float32), q, side="right") - 1, 0, len(e) - 2)
         dens = p["pdf"] / jnp.sum(p["pdf"]) / jnp.asarray(np.diff(e), jnp.float32)
@@ -505,19 +659,32 @@ class TableCharge(Form):
         d = dens[k]
         return jnp.where(on & (d > 0.0), jnp.log(jnp.where(d > 0.0, d, 1.0)), -jnp.inf)
 
-    def support(self):
-        """Return the static range (pe) outside which the masses are 0: the table's edges."""
+    def _log_pdf2(self, p, q):
+        """S * S's log density: sum_i d_i S([q - b_i, q - a_i]), d_i S's density on its bin i = [a_i, b_i], each
+        mass from S's CDF on the lower side of the median, its survival function on the upper (exact: S is uniform
+        within bins)."""  # noqa: D205, D209
+        e = jnp.asarray(self.edges, jnp.float32)
+        w = p["pdf"] / jnp.sum(p["pdf"])
+        d = w / (e[1:] - e[:-1])
+        c = jnp.concatenate([jnp.zeros(1, w.dtype), jnp.cumsum(w)])
+        s = jnp.concatenate([jnp.cumsum(w[::-1])[::-1], jnp.zeros(1, w.dtype)])
+        q = jnp.asarray(q, jnp.float32)[..., None]
+        u, v = q - e[1:], q - e[:-1]
+        low = 0.5 * (u + v) < jnp.interp(0.5, c, e)  # the interval's centre below S's median
+        mass = jnp.where(low, jnp.interp(v, e, c) - jnp.interp(u, e, c), jnp.interp(u, e, s) - jnp.interp(v, e, s))
+        g = jnp.sum(d * jnp.maximum(mass, 0.0), -1)
+        return jnp.where(g > 0.0, jnp.log(jnp.where(g > 0.0, g, 1.0)), -jnp.inf)
+
+    def _support(self):
         return self.edges[0], self.edges[-1]
 
-    def moments(self, p):
-        """Return (mean, mean square) in pe, pe^2."""
+    def _moments(self, p):
         e = jnp.asarray(self.edges, jnp.float32)
         w = p["pdf"] / jnp.sum(p["pdf"])
         lo, hi = e[:-1], e[1:]
         return jnp.sum(w * 0.5 * (lo + hi)), jnp.sum(w * (lo * lo + lo * hi + hi * hi) / 3.0)
 
-    def sample(self, rng, p, n):
-        """Return n draws (numpy)."""
+    def _sample(self, rng, p, n):
         return _table_sample(rng, self.edges, p["pdf"], n)
 
 
@@ -548,7 +715,8 @@ def _log_mix_jvp(primals, tangents):
     in_w = lambda: jnp.where(ok & (le - o > _LOG_MAX), _MAX, share(le)) - share(lg)  # noqa: E731
     for t, f in zip(tangents, (lambda: share(a), lambda: share(b), in_w), strict=True):
         if not isinstance(t, jax.custom_derivatives.SymbolicZero):
-            dt = dt + f() * t
+            s = f()
+            dt = dt + jnp.where(s == 0.0, 0.0, s * t)  # a part of share 0 adds nothing, whatever its own derivative
     return out, dt
 
 

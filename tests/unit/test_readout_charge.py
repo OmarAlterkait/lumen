@@ -15,6 +15,7 @@ from lumen.sensors import SensorValuesError
 TABLE = dict(form="table", edges_pe=list(np.linspace(-0.5, 3.0, 15)),
              pdf=list(np.r_[0.2, 1, 3, 6, 9, 8, 6, 4, 2.5, 1.5, 1, 0.5, 0.3, 0.1]))  # fmt: skip
 GAUSS_EXP = dict(form="gauss_exp", sigma_pe=0.3, fraction=0.2, tau_pe=0.4)
+CROSSTALK = 0.15  # the probability a photoelectron counts as two
 
 
 def _expected(charge, **frontend):
@@ -23,20 +24,56 @@ def _expected(charge, **frontend):
     return rd.expected_hits(toys.hist(m, n=50, n_sensors=1, t0=30.0, spread=1.0), toys.params(m))
 
 
+def _bins(dist, a, b, mid):
+    """Float64 masses of a scipy distribution on the bins [a, b], each from its own side of ``mid``."""
+    return np.where(a > mid, dist.sf(a) - dist.sf(b), dist.cdf(b) - dist.cdf(a))
+
+
+def _parts(p):
+    """Float64 (w, peak, sigma, tau) and S * S's three parts, scipy's, of a Gaussian-plus-exponential SPE."""
+    s, w, tau = (float(p[k]) for k in ("sigma", "fraction", "tau"))
+    mu = (1.0 - w * tau) / (1.0 - w)
+    two = (stats.norm(2.0 * mu, np.sqrt(2.0) * s), stats.exponnorm(tau / s, mu, s), stats.gamma(2.0, scale=tau))
+    return (w, mu, s, tau), two, ((1.0 - w) ** 2, 2.0 * w * (1.0 - w), w * w)
+
+
 def _masses(charge, p, lo, hi, dq):
-    """Float64 SPE masses on the cells k dq, k = lo .. hi - 1 (each from its own side of the peak)."""
+    """Float64 SPE masses on the cells k dq, k = lo .. hi - 1 (each from its own side of the peak): (1 - x) S +
+    x (S * S), x the cross-talk (S * S a table's masses convolved, gauss_exp's closed form, scipy's parts)."""
     a = (np.arange(lo, hi) - 0.5) * dq
     b = a + dq
+    x = float(p.get("crosstalk", 0.0))
     if charge["form"] == "table":
         t, w = np.asarray(charge["edges_pe"]), np.asarray(p["pdf"], np.float64)
         w = w / w.sum() / np.diff(t)
-        return np.sum(np.clip(np.minimum(b[:, None], t[1:]) - np.maximum(a[:, None], t[:-1]), 0.0, None) * w, -1)
-    s, f, tau = (float(p[k]) for k in ("sigma", "fraction", "tau"))
-    peak = (1.0 - f * tau) / (1.0 - f)
+        one = np.sum(np.clip(np.minimum(b[:, None], t[1:]) - np.maximum(a[:, None], t[:-1]), 0.0, None) * w, -1)
+        return (1.0 - x) * one + x * np.convolve(one, one)[-lo : -lo + hi - lo]  # cell k of the fold: k - 2 lo
+    (f, peak, s, tau), two, wt = _parts(p)
     za, zb = (a - peak) / s, (b - peak) / s
     g = np.where(za > 0.0, stats.norm.sf(za) - stats.norm.sf(zb), stats.norm.cdf(zb) - stats.norm.cdf(za))
     e = np.exp(-np.maximum(a, 0.0) / tau) * -np.expm1(-(np.maximum(b, 0.0) - np.maximum(a, 0.0)) / tau)
-    return (1.0 - f) * g + f * e
+    one = (1.0 - f) * g + f * e
+    if x == 0.0:
+        return one
+    return (1.0 - x) * one + x * sum(wk * _bins(d, a, b, d.mean()) for wk, d in zip(wt, two, strict=True))
+
+
+def _density(charge, p, q):
+    """Float64 density (1 / pe) of the SPE with cross-talk at q: a table's S * S the sum over bin pairs of the
+    trapezoids of two uniform charges; gauss_exp's scipy's parts."""
+    x = float(p.get("crosstalk", 0.0))
+    if charge["form"] == "table":
+        t, w = np.asarray(charge["edges_pe"]), np.asarray(p["pdf"], np.float64) / np.sum(p["pdf"])
+        a, b, width = t[:-1], t[1:], np.diff(t)
+        k = np.clip(np.searchsorted(t, q, side="right") - 1, 0, len(w) - 1)
+        one = np.where((q >= t[0]) & (q < t[-1]), w[k] / width[k], 0.0)
+        qq = np.asarray(q)[:, None, None]
+        over = np.minimum(b[:, None], qq - a[None, :]) - np.maximum(a[:, None], qq - b[None, :])  # (q, i, j)
+        pair = w[:, None] * w[None, :] / (width[:, None] * width[None, :])
+        return (1.0 - x) * one + x * np.sum(np.clip(over, 0.0, None) * pair, (-1, -2))
+    (f, peak, s, tau), two, wt = _parts(p)
+    one = (1.0 - f) * stats.norm.pdf(q, peak, s) + f * stats.expon.pdf(q, scale=tau)
+    return (1.0 - x) * one + x * sum(wk * d.pdf(q) for wk, d in zip(wt, two, strict=True))
 
 
 def _reference(e, charge, q, m, p=None):
@@ -45,7 +82,7 @@ def _reference(e, charge, q, m, p=None):
     model, v = e.hist.model, e.values
     p = {k: np.asarray(x, np.float64) for k, x in (p or v["charge"]).items()}
     dq, sig = model.charge_step, float(v["frontend"]["charge_noise"])
-    k_lo = -int(np.ceil(rd.hits.Q_NEGATIVE / dq))
+    k_lo = -rd.hits.charge_grid(model)[1]  # the lattice's reach below 0
     k_hi = int(np.ceil((max(q) + 10.0) / dq))  # 10 pe of folds that a negative charge brings down
     spe = _masses(charge, p, k_lo, k_hi, dq)
     n_max = int(m + 12 * np.sqrt(m) + 30 + 1.2 * max(q))  # past the photoelectrons a far charge takes
@@ -229,3 +266,143 @@ def test_charge_density_gradients_match_the_direct_sum():
                     want.append((up - dn) / (2 * step))
                 want = np.stack(want, -1).reshape(got.shape)
                 np.testing.assert_allclose(got, want, rtol=2e-3, atol=2e-4, err_msg=f"{charge['form']} {k} m={m}")
+
+
+def _with(e, **charge):
+    """The expected hits ``e`` with the SPE's values changed."""
+    v = e.values
+    return e.__class__(**{**e.__dict__, "values": dict(v, charge=dict(v["charge"], **charge))})
+
+
+def _fd(ref, x, h=1e-4):
+    """A float64 derivative in x: central, or at x = 0 (the range's end) one-sided, second order."""
+    if x > 0.0:
+        return (ref(x + h) - ref(x - h)) / (2 * h)
+    return (4 * ref(h) - 3 * ref(0.0) - ref(2 * h)) / (2 * h)
+
+
+def test_cross_talk_is_one_or_two_spe_charges_on_the_lattice():
+    """With cross-talk x a photoelectron counts as two with probability x: the SPE is (1 - x) S + x (S * S) (a
+    table's S * S its lattice masses convolved, gauss_exp's in closed form). log f is the float64 direct sum's within
+    its per-hit bound, for both forms (v0.2.3 has no cross-talk: the field is refused)."""
+    for charge, top in ((dict(TABLE, crosstalk=CROSSTALK), 40.0), (dict(GAUSS_EXP, crosstalk=CROSSTALK), 7.0)):
+        e = _expected(charge)
+        q = np.linspace(0.05, top, 90)  # gauss_exp: below the lattice's cut (docs/explanation/known-limits.md)
+        for m in (0.0, 0.5, 4.0):
+            qj = jnp.asarray(q, jnp.float32)
+            got, err = (np.asarray(a, np.float64) for a in rd.hits._charge_logp(e, qj, jnp.full(q.shape, m), True))
+            want = _reference(e, charge, q, m)
+            ok = np.isfinite(got)
+            assert np.array_equal(ok, np.isfinite(want)), (charge["form"], m)
+            over = np.max((np.abs(got - want) - err)[ok])
+            assert np.all(np.abs(got - want)[ok] <= err[ok]), (charge["form"], m, over)
+            assert np.max(np.abs(got - want)[ok]) < 1e-3, (charge["form"], m)
+
+
+def test_cross_talk_without_noise_is_the_density_of_one_or_two_spe_charges():
+    """No noise, a window of one: f is (1 - x) S(q) + x (S * S)(q) at q itself, against float64 closed forms (a
+    table: the trapezoids of two uniform charges over the bin pairs; gauss_exp: scipy's normal, exponentially
+    modified normal and Gamma(2))."""
+    for charge, top in ((dict(TABLE, crosstalk=CROSSTALK), 6.0), (dict(GAUSS_EXP, crosstalk=CROSSTALK), 8.0)):
+        e = _expected(charge, charge_noise_pe=0.0)
+        q = np.linspace(0.02, top, 211)
+        want = np.log(_density(charge, {k: np.asarray(x) for k, x in e.values["charge"].items()}, q))
+        np.testing.assert_allclose(_logf(e, q, 0.0), want, rtol=1e-5, atol=1e-5, err_msg=charge["form"])
+
+
+def test_cross_talk_derivative_matches_the_direct_sum():
+    """d log f / dx, the cross-talk, against differences of the float64 direct sum (the lattice, m = 0, 0.5, 4) and
+    of the closed-form density (no noise), at x = 0 (one-sided) and x > 0, for both forms."""
+    q = np.array([0.4, 1.0, 1.9, 2.5, 4.0, 6.0])
+    for charge in (TABLE, GAUSS_EXP):
+        for x0 in (0.0, CROSSTALK):
+            c = dict(charge, crosstalk=x0)
+            e = _expected(c)
+            for m in (0.0, 0.5, 4.0):
+                f = lambda xx, m=m: rd.hits._charge_logp(_with(e, crosstalk=xx), jnp.asarray(q, jnp.float32),  # noqa: E731
+                                                         jnp.full(len(q), m))  # fmt: skip
+                got = np.asarray(jax.jacfwd(f)(jnp.float32(x0)), np.float64)
+                p0 = {k: np.asarray(v, np.float64) for k, v in e.values["charge"].items()}
+                want = _fd(lambda xx, m=m: _reference(e, c, q, m, {**p0, "crosstalk": xx}), x0)
+                on = np.isfinite(want)  # x = 0, m = 0: past S's support f is 0 (lumen's derivative of log 0 is 0)
+                assert np.all(np.isfinite(got)), (charge["form"], x0, m)
+                np.testing.assert_allclose(
+                    got[on], want[on], rtol=2e-3, atol=2e-4, err_msg=f"{charge['form']} {x0} {m}"
+                )
+            e0 = _expected(c, charge_noise_pe=0.0)
+            p0 = {k: np.asarray(v, np.float64) for k, v in e0.values["charge"].items()}
+            f = lambda xx: rd.hits._charge_logp(_with(e0, crosstalk=xx), jnp.asarray(q, jnp.float32),  # noqa: E731
+                                                jnp.zeros(len(q)))  # fmt: skip
+            got = np.asarray(jax.jacfwd(f)(jnp.float32(x0)), np.float64)
+            one, two = (_density(c, {**p0, "crosstalk": xx}, q) for xx in (0.0, 1.0))
+            f0 = (1 - x0) * one + x0 * two
+            on = f0 > 0.0  # where f is 0 lumen's derivative of log 0 is 0
+            assert np.all(np.isfinite(got)), (charge["form"], x0)
+            np.testing.assert_allclose(got[on], ((two - one) / np.where(on, f0, 1.0))[on], rtol=1e-4, atol=1e-5)
+
+
+def test_cross_talk_sampled_charge_and_moments():
+    """A sampled photoelectron's charge with cross-talk x has mean (1 + x) m1 and mean square (1 + x) m2 + 2 x m1^2
+    (m1, m2: S's), the moments the waveform readout uses."""
+    rng = np.random.default_rng(7)
+    n = 400_000
+    for charge in (TABLE, GAUSS_EXP):
+        model = toys.model(charge=dict(charge, crosstalk=CROSSTALK))
+        v = {k[7:]: np.asarray(x, np.float64) for k, x in model.values.items() if k.startswith("charge/")}
+        m1, m2 = (float(a) for a in model.charge.moments({**v, "crosstalk": 0.0}))
+        mean, square = (float(a) for a in model.charge.moments(v))
+        np.testing.assert_allclose([mean, square], [(1 + CROSSTALK) * m1, (1 + CROSSTALK) * m2 + 2 * CROSSTALK * m1**2],
+                                   rtol=1e-6)  # fmt: skip
+        draw = model.charge.sample(rng, v, n)
+        se = np.sqrt((square - mean**2) / n)
+        assert abs(draw.mean() - mean) < 5.0 * se, (charge["form"], draw.mean(), mean, se)
+        assert abs(np.mean(draw**2) - square) < 5.0 * np.std(draw**2) / np.sqrt(n), charge["form"]
+
+
+def test_no_cross_talk_is_the_spe_bit_for_bit():
+    """A value set without ``crosstalk`` has it fixed at 0 (its range [0, 0]), and then the masses, the density, the
+    CDF and the moments, and their derivatives, are S's own bit for bit; the draws are S's own, with no extra random
+    numbers; and the hit likelihood is that of a set giving cross-talk 0 (free in [0, 1]: S * S's support held)."""
+    for charge in (TABLE, GAUSS_EXP):
+        model = toys.model(charge=charge)
+        assert model.values["charge/crosstalk"] == 0.0
+        comp = model.charge
+        p = {k[7:]: jnp.asarray(x, jnp.float32) for k, x in model.values.items() if k.startswith("charge/")}
+        edges = (np.arange(-128, 1024) - 0.5) / 32
+        q = jnp.linspace(-1.0, 12.0, 301)
+        for k in (k for k in p if k != "crosstalk"):
+            for new, old in ((comp.log_pmf, comp._log_pmf), (comp.log_pdf, comp._log_pdf), (comp.cdf, comp._cdf)):
+                x = edges if new == comp.log_pmf else q
+                at = lambda f, val, k=k, x=x: f({**p, k: val}, x)  # noqa: E731
+                assert np.array_equal(at(new, p[k]), at(old, p[k]), equal_nan=True), (charge["form"], k)
+                j_new, j_old = (jax.jacfwd(lambda val, f=f: at(f, val))(p[k]) for f in (new, old))
+                assert np.array_equal(j_new, j_old, equal_nan=True), (charge["form"], k, "derivative")
+        assert all(np.array_equal(a, b) for a, b in zip(comp.moments(p), comp._moments(p), strict=True))
+        pn = {k: np.asarray(x, np.float64) for k, x in p.items()}
+        r1, r2 = np.random.default_rng(3), np.random.default_rng(3)
+        assert np.array_equal(comp.sample(r1, pn, 1000), comp._sample(r2, pn, 1000))
+        assert r1.random() == r2.random()
+        assert model.range("charge/crosstalk") == (0.0, 0.0)
+        e, e0 = _expected(charge), _expected(dict(charge, crosstalk=0.0))
+        assert e0.hist.model.range("charge/crosstalk") == (0.0, 1.0)
+        qh = jnp.asarray(np.linspace(0.05, 30.0, 200), jnp.float32)
+        for m in (0.0, 0.5, 4.0):
+            mm = jnp.full(qh.shape, m)
+            same = np.array_equal(rd.hits._charge_logp(e, qh, mm), rd.hits._charge_logp(e0, qh, mm))
+            assert same, (charge["form"], m)
+
+
+def test_a_table_whose_cross_talk_reaches_below_the_lattice_s_negative_end_extends_it():
+    """A table from -2.5 pe with cross-talk reaches -5 pe (two of its charges): the lattice reaches it below 0 (not
+    refused, not folded to the top), and log f is the direct sum's within its bound."""
+    charge = dict(TABLE, edges_pe=list(np.linspace(-2.5, 3.0, 15)), crosstalk=CROSSTALK)
+    e = _expected(charge)
+    assert rd.hits.charge_grid(e.hist.model)[1] * e.hist.model.charge_step >= 5.0
+    q = np.linspace(0.05, 20.0, 60)
+    for m in (0.0, 0.5, 4.0):
+        qj = jnp.asarray(q, jnp.float32)
+        got, err = (np.asarray(a, np.float64) for a in rd.hits._charge_logp(e, qj, jnp.full(q.shape, m), True))
+        want = _reference(e, charge, q, m)
+        ok = np.isfinite(got)
+        assert np.array_equal(ok, np.isfinite(want)), m
+        assert np.all(np.abs(got - want)[ok] <= err[ok]), m

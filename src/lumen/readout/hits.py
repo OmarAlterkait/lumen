@@ -123,8 +123,10 @@ jax.tree_util.register_dataclass(ExpectedHits, data_fields=_EXPECTED, meta_field
 
 def charge_grid(model):
     """Return (N, n_neg, q (N,)): the static charge grid in pe, in linear order (n_neg bins below 0)."""
-    n_neg = int(math.ceil(Q_NEGATIVE / model.charge_step))
-    n = 1 << int(math.ceil(math.log2((model.charge_max + Q_NEGATIVE) / model.charge_step)))
+    lo = model.charge_support()[0]  # below 0: Q_NEGATIVE, or the SPE's own reach where it is further (a table's)
+    neg = max(Q_NEGATIVE, -lo) if np.isfinite(lo) else Q_NEGATIVE
+    n_neg = int(math.ceil(neg / model.charge_step))
+    n = 1 << int(math.ceil(math.log2((model.charge_max + neg) / model.charge_step)))
     return n, n_neg, (np.arange(n) - n_neg) * model.charge_step
 
 
@@ -180,6 +182,7 @@ EPS32 = float(np.finfo(np.float32).eps)
 Z_EPS = math.sqrt(2.0 * math.log(1.0 / EPS32))
 # half of float32's exponent range: the tilt is kept to e^(theta x) within it over the read points
 EXP_HALF = 0.5 * math.log(float(np.finfo(np.float32).max))
+_F32_MAX = float(np.finfo(np.float32).max)
 
 
 @dataclass(frozen=True)
@@ -204,7 +207,7 @@ def _lattice(model) -> _Lattice:
     dq = model.charge_step
     i = np.arange(n)
     x = np.where(i < n - n_neg, i, i - n) * dq
-    lo, hi = model.charge.support()
+    lo, hi = model.charge_support()
     sup = np.nonzero((x + 0.5 * dq > lo) & (x - 0.5 * dq < hi))[0]
     reach = int(math.ceil(Z_EPS * float(model.values.get("frontend/charge_noise", 0.0)) / dq))
     theta_max = EXP_HALF / ((reach + 1) * dq)
@@ -213,10 +216,20 @@ def _lattice(model) -> _Lattice:
 
 
 def _log_spe(model, v, lat: _Lattice):
-    """Return the SPE's log masses on the lattice's cells (circular order), each mass formed directly."""
+    """Return the SPE's log masses on the lattice's cells (circular order), each mass formed directly, and its parts
+    (S's, S * S's: the cross-talk's)."""  # noqa: D205, D209
     n, n_neg, q = charge_grid(model)
     edges = np.r_[q - 0.5 * lat.step, q[-1] + 0.5 * lat.step]
-    return jnp.roll(model.charge.log_pmf(v["charge"], edges), -n_neg)
+    one, two = (jnp.roll(a, -n_neg) for a in model.charge.log_pmf_parts(v["charge"], edges))
+    return model.charge.mix(v["charge"], one, two), (one, two)
+
+
+def _zero_mass_slope(lmix, e1, e2, x):
+    """Return 0, with the derivative in the cross-talk x of a mass that is 0 at this x: (e2 - e1), the parts' masses
+    (S's, S * S's) in the same scale, where the mixture's log ``lmix`` is -inf (past S's support at x = 0), whose
+    log carries none (float32's largest where past it); elsewhere the log carries it."""  # noqa: D205, D209
+    d = jnp.clip(jnp.where(jnp.isfinite(lmix), 0.0, e2 - e1), -_F32_MAX, _F32_MAX)
+    return (x - jax.lax.stop_gradient(x)) * d
 
 
 def _log_expm1(lam):
@@ -273,7 +286,7 @@ def _tilt_range(lp, x, lat: _Lattice):
     return edge(-1.0), edge(1.0)
 
 
-def _tilted(lp, x, theta, m, n: int):
+def _tilted(lp, x, theta, m, n: int, parts=None):
     """Return the windows of 2 or more photoelectrons tilted by theta, per window: log M (the SPE's moment generating
     function at theta), the tilted SPE w, the rate lambda, R's tilted normalised masses r (folded modulo L) and
     e^lambda - 1 = e^c em1."""  # noqa: D205, D209
@@ -282,7 +295,13 @@ def _tilted(lp, x, theta, m, n: int):
     # (e^lambda - 1): two equal forms, one for lambda <= 1 (no cancellation), one above (no overflow)
     a = lp[None, :] + theta[:, None] * x[None, :]
     log_mgf = jax.scipy.special.logsumexp(a, -1)
+    if parts is not None:  # the cells of mass 0 at this cross-talk: their derivative in it, in M and in w
+        (one, two), xt = parts
+        e1, e2 = (sg(jnp.exp(b[None, :] + theta[:, None] * x[None, :] - log_mgf[:, None])) for b in (one, two))
+        log_mgf = log_mgf + jnp.sum(_zero_mass_slope(a, e1, e2, xt), -1)
     w = jnp.exp(a - log_mgf[:, None])
+    if parts is not None:
+        w = w + _zero_mass_slope(a, e1, e2, xt)
     psi = jnp.fft.rfft(w, n)
     lam = m * jnp.exp(jnp.where(m > 0.0, log_mgf, sg(log_mgf)))  # at m = 0 lambda (0) does not depend on M
     small = (lam <= 1.0)[:, None]
@@ -322,6 +341,30 @@ def _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q):  # noqa: PLR0913
     return top, t1, t2, jnp.exp(l_q - top)
 
 
+def _window_of_one(model, v, lat: _Lattice, q, m, xd, ci, lp, parts, accept):  # noqa: PLR0913
+    """Return the window of one photoelectron: its log masses at the read points and their parts (S's, S * S's), and
+    with no noise its log density at q and parts (-inf otherwise)."""  # noqa: D205, D209
+    x, n, dq = jnp.asarray(lat.x, jnp.float32), lat.n, lat.step
+    if lat.reach == 0:  # no noise (its convolution the identity): the window of one is the SPE's density at q itself
+        lp1 = jnp.full(xd.shape, -jnp.inf, jnp.float32)
+        p1 = (lp1, lp1)
+        a_q = accept(q)
+        rec = (q > 0.0) & (a_q > 0.0)  # recorded when positive
+        rest = lambda lq: jnp.where(rec, lq + math.log(dq) - m + jnp.log(jnp.where(rec, a_q, 1.0)), -jnp.inf)  # noqa: E731
+        pq = model.charge.log_pdf_parts(v["charge"], q)
+        l_q, pq = rest(model.charge.mix(v["charge"], *pq)), tuple(rest(b) for b in pq)
+    elif lat.bounded:  # the window of one: the SPE's masses at the read points (a table's lie on the lattice)
+        on = (xd > x.min() - 0.5 * dq) & (xd < x.min() + (n - 0.5) * dq)
+        lp1, l_q = jnp.where(on, lp[ci], -jnp.inf), jnp.full(q.shape, -jnp.inf, jnp.float32)
+        p1, pq = tuple(jnp.where(on, b[ci], -jnp.inf) for b in parts), (l_q, l_q)
+    else:
+        p1 = model.charge.log_pmf_parts(v["charge"], jnp.concatenate([xd, xd[:, -1:] + dq], -1) - 0.5 * dq)
+        lp1 = model.charge.mix(v["charge"], *p1)
+        l_q = jnp.full(q.shape, -jnp.inf, jnp.float32)
+        pq = (l_q, l_q)
+    return lp1, p1, l_q, pq
+
+
 def _charge(model, v, q, m, with_bound: bool = False):
     """Return log f(q | m) per window (and, with_bound, a bound on its error in nats): the density (pe) of a recorded
     window of 1 + Poisson(m) photoelectrons at measured charge q (pe) (the module docstring, "Charge").
@@ -337,11 +380,13 @@ def _charge(model, v, q, m, with_bound: bool = False):
     sg = jax.lax.stop_gradient
     n, dq = lat.n, lat.step
     x = jnp.asarray(lat.x, jnp.float32)
-    lp = _log_spe(model, v, lat)
+    lp, parts = _log_spe(model, v, lat)
+    xt = v["charge"]["crosstalk"]
     xs, lps = x[lat.sup], lp[lat.sup]
     t_lo, t_hi = (jnp.full(q.shape, t, jnp.float32) for t in _tilt_range(sg(lps), xs, lat))
     theta = sg(_saddle(sg(lps), xs, q, sg(m), t_lo, t_hi, lat.steps))
-    log_mgf, w, lam, r, c, em1 = _tilted(lp, x, theta, m, n)
+    # a bounded SPE (a table) has cells of mass 0, past its support at cross-talk 0: their derivative in it
+    log_mgf, w, lam, r, c, em1 = _tilted(lp, x, theta, m, n, (parts, xt) if lat.bounded else None)
     # the read: lattice points j - reach .. j + 1 + reach around the linear read's two points j, j + 1
     j = jnp.floor(q / dq).astype(jnp.int32)
     d = jnp.arange(-lat.reach, lat.reach + 2)
@@ -349,18 +394,7 @@ def _charge(model, v, q, m, with_bound: bool = False):
     ci = jnp.mod(j[:, None] + d[None, :], n)
     rd = jnp.take_along_axis(r, ci, -1)
     accept = (lambda y: model.threshold.accept(v["threshold"], y)) if model.threshold is not None else jnp.ones_like
-    if lat.reach == 0:  # no noise (its convolution the identity): the window of one is the SPE's density at q itself
-        lp1 = jnp.full(xd.shape, -jnp.inf, jnp.float32)
-        a_q = accept(q)
-        rec = (q > 0.0) & (a_q > 0.0)  # recorded when positive
-        l_q = model.charge.log_pdf(v["charge"], q) + math.log(dq) - m + jnp.log(jnp.where(rec, a_q, 1.0))
-        l_q = jnp.where(rec, l_q, -jnp.inf)
-    elif lat.bounded:  # the window of one: the SPE's masses at the read points (a table's lie on the lattice)
-        on = (xd > x.min() - 0.5 * dq) & (xd < x.min() + (n - 0.5) * dq)
-        lp1, l_q = jnp.where(on, lp[ci], -jnp.inf), jnp.full(q.shape, -jnp.inf, jnp.float32)
-    else:
-        lp1 = model.charge.log_pmf(v["charge"], jnp.concatenate([xd, xd[:, -1:] + dq], -1) - 0.5 * dq)
-        l_q = jnp.full(q.shape, -jnp.inf, jnp.float32)
+    lp1, p1, l_q, pq = _window_of_one(model, v, lat, q, m, xd, ci, lp, parts, accept)
     acc = accept(xd)
     # the noise on the lattice: the discrete Gaussian over its reach, normalised there (a point mass at noise 0)
     sig = v["frontend"]["charge_noise"]
@@ -378,6 +412,10 @@ def _charge(model, v, q, m, with_bound: bool = False):
     l_one = lp1 - m[:, None]
     l_two = log_mgf[:, None] - m[:, None] - theta[:, None] * xd + c[:, None]
     top, t1, t2, t_q = _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q)
+    if lat.bounded:  # a read point or q where the table's mass is 0 at this cross-talk: its derivative in it
+        sc = lambda b: jax.lax.stop_gradient(jnp.exp((b - m[:, None])[:, idx] + lk_b[None] - top[:, None, None]))  # noqa: E731
+        t1 = t1 + _zero_mass_slope(l_one[:, idx], *(sc(b) for b in p1), xt)
+        t_q = t_q + _zero_mass_slope(l_q, *(jax.lax.stop_gradient(jnp.exp(b - top)) for b in pq), xt)
     val = jnp.sum((t1 + t2) * acc[:, idx], -1)  # (Q, 2): the noisy density's two lattice points
     tot = jnp.sum(val * wb, -1) + t_q
     out = top + jnp.log(jnp.where(tot > 0.0, tot, 1.0)) + jnp.where(tot > 0.0, 0.0, -jnp.inf) - math.log(dq)

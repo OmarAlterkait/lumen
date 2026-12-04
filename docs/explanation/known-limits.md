@@ -298,6 +298,10 @@ exponentially tilted to q and read at q mod L. `hits_charge_error` returns each 
 - **An SPE form without bounded support (gauss_exp) is cut at the lattice's ends** in the windows of 2 or more, and
   the bound does not count the cut (the window of one is its masses at q, however far). No shipped set has one with a
   window: SBND's gauss_exp sets have none (m = 0). A table is held whole: a table past `charge_max_pe` is refused.
+- **Cross-talk is one extra SPE charge at most, and a table's is the lattice's.** With `crosstalk` p a
+  photoelectron's charge is S + S with probability p, never three or more. On the lattice a table's S * S is its cell
+  masses convolved (as a window of two photoelectrons is), not the masses of the continuous S * S on the cells; without
+  noise, at q itself, it is the continuous density. gauss_exp's S * S is in closed form in both.
 
 **The limit.** A hit whose bound is inf, or a gauss_exp SPE in a window, can carry an error of up to about 0.1 nats
 in log f; elsewhere the measured error is below 3e-4 nats.

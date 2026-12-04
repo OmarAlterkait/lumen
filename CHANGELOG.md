@@ -33,6 +33,14 @@ now, and what to do.
 
 ### Changed
 
+- **SPE cross-talk: a `crosstalk` value on every charge form** (`charge/crosstalk`, differentiable; a value set
+  that omits it has it fixed at 0, its range [0, 0] unless it declares one; given, its range is [0, 1]): with that
+  probability a photoelectron counts as two (one extra SPE charge, never more), the SPE
+  then (1 - p) S + p (S * S). It holds in `hits_nll` (the lattice and the no-noise density at q; gauss_exp's S * S in
+  closed form, a table's its lattice masses convolved), in `lumen.readout.sample` and in the waveform's moments
+  ((1 + p) m1, (1 + p) m2 + 2 p m1^2). At 0 every result is the one without it, bit for bit (no extra random draws).
+  Where the cross-talk's range reaches above 0 a table's static support is S * S's (twice its ends), and the charge
+  lattice reaches below 0 as far as it does (-4 pe at least, as before); the shipped sets omit it and are unchanged.
 - **`hits_charge_error(expected, hits)`** (new, `lumen.readout`) returns each hit's charge log f and a bound on its
   error in nats; inf flags a charge whose tilted window the lattice does not hold (raise `charge_max_pe`).
 - **`ExpectedHits.charge_grid` is gone** (the charge grid's points; `hits.charge_grid(model)` still gives them).
@@ -40,9 +48,10 @@ now, and what to do.
 
 ### Refused
 
-- **A charge table past `charge_max_pe` (or below -4 pe) is refused at load** (`SensorValuesError`): the windows of
-  2 or more photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the
-  table's top.
+- **A charge table past `charge_max_pe` is refused at load** (`SensorValuesError`): the windows of 2 or more
+  photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
+  (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
+  as far as the table does.
 
 ## 0.2.3 - 2026-12-02
 
