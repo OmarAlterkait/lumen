@@ -33,6 +33,7 @@ import functools
 from dataclasses import dataclass
 from typing import ClassVar
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 from jax.scipy.special import log_ndtr, ndtr
@@ -374,6 +375,24 @@ class TimeWalk(Form):
 
 
 # ------------------------------------------------------------------------------------------------ charge (SPE)
+_TINY = float(np.finfo(np.float32).tiny)  # the smallest normal float32: a log of a difference that is exactly 0
+
+
+@functools.lru_cache(maxsize=None)
+def _overlaps(edges: tuple, table: tuple):
+    """Return (fractions (n, K), bin indices (n, K)): each of the n bins of ``edges`` as the share of each table
+    bin it overlaps (at most K), static (numpy)."""  # noqa: D205, D209
+    e, t = np.asarray(edges), np.asarray(table)
+    lo, hi = e[:-1], e[1:]
+    first = np.clip(np.searchsorted(t, lo, "right") - 1, 0, len(t) - 2)
+    last = np.clip(np.searchsorted(t, hi, "left") - 1, 0, len(t) - 2)
+    k = int(max(1, (last - first).max() + 1))
+    idx = np.minimum(first[:, None] + np.arange(k)[None, :], len(t) - 2)
+    ov = np.minimum(hi[:, None], t[idx + 1]) - np.maximum(lo[:, None], t[idx])
+    frac = np.where((ov > 0) & (np.arange(k)[None, :] <= (last - first)[:, None]), ov / (t[idx + 1] - t[idx]), 0.0)
+    return frac.astype(np.float32), idx.astype(np.int32)
+
+
 @dataclass(frozen=True)
 class GaussExpCharge(Form):
     """A Gaussian main peak (width ``sigma``, pe) plus an exponential part (``fraction``, mean ``tau``), mean 1 pe."""
@@ -389,16 +408,42 @@ class GaussExpCharge(Form):
     def _peak(self, p):
         return (1.0 - p["fraction"] * p["tau"]) / (1.0 - p["fraction"])
 
+    def _tau(self, p):
+        return jnp.maximum(p["tau"], 1e-6)
+
     def cdf(self, p, q):
         """Return the charge CDF at q (pe)."""
-        w, tau = p["fraction"], p["tau"]
-        expo = jnp.where(q > 0.0, -jnp.expm1(-jnp.maximum(q, 0.0) / jnp.maximum(tau, 1e-6)), 0.0)
+        w, tau = p["fraction"], self._tau(p)
+        expo = jnp.where(q > 0.0, -jnp.expm1(-jnp.maximum(q, 0.0) / tau), 0.0)
         return (1.0 - w) * ndtr((q - self._peak(p)) / p["sigma"]) + w * expo
+
+    def log_pmf(self, p, edges):
+        """Return the log masses on charge bins of the given edges (pe), each formed on its own side of the peak (no
+        difference of CDFs near 1: a bin's mass keeps its relative precision however far in the tail)."""  # noqa: D205, D209
+        e = jnp.asarray(edges, jnp.float32)
+        z = (e - self._peak(p)) / p["sigma"]
+        a, b = z[..., :-1], z[..., 1:]
+        up = a > 0.0  # right of the peak: survival functions; left: CDFs
+        la, lb = jnp.where(up, log_ndtr(-a), log_ndtr(b)), jnp.where(up, log_ndtr(-b), log_ndtr(a))
+        lg = la + jnp.log(-jnp.expm1(jnp.minimum(lb - la, -_TINY)))  # log(e^la - e^lb), la >= lb
+        lg = jnp.where(lb < la, lg, -jnp.inf)
+        tau = self._tau(p)
+        ea, eb = jnp.maximum(e[..., :-1], 0.0), jnp.maximum(e[..., 1:], 0.0)
+        le = -ea / tau + jnp.log(-jnp.expm1(-jnp.maximum(eb - ea, _TINY) / tau))
+        le = jnp.where(eb > ea, le, -jnp.inf)
+        w = p["fraction"]
+        top = jax.lax.stop_gradient(jnp.maximum(lg, le))
+        top = jnp.where(jnp.isfinite(top), top, 0.0)
+        mass = (1.0 - w) * jnp.exp(lg - top) + w * jnp.exp(le - top)
+        return jnp.where(mass > 0.0, jnp.log(jnp.where(mass > 0.0, mass, 1.0)) + top, -jnp.inf)
 
     def pmf(self, p, edges):
         """Return the masses on charge bins of the given edges (pe)."""
-        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
-        return c[..., 1:] - c[..., :-1]
+        return jnp.exp(self.log_pmf(p, edges))
+
+    def support(self):
+        """Return the static range (pe) outside which the masses are 0: none for this form."""
+        return -np.inf, np.inf
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""
@@ -430,10 +475,22 @@ class TableCharge(Form):
         """Return the charge CDF at q (pe)."""
         return _interp_cdf(q, self.edges, p["pdf"])
 
+    def log_pmf(self, p, edges):
+        """Return the log masses on charge bins of the given (static) edges (pe): each bin the sum of its overlaps with
+        the table's bins (no difference of CDFs near 1: a 1e-6 bin keeps its relative precision); -inf off the
+        table."""  # noqa: D205, D209
+        frac, idx = _overlaps(tuple(np.asarray(edges, np.float64)), self.edges)
+        pdf = p["pdf"] / jnp.sum(p["pdf"])
+        mass = jnp.sum(pdf[idx] * jnp.asarray(frac, pdf.dtype), -1)
+        return jnp.where(mass > 0.0, jnp.log(jnp.where(mass > 0.0, mass, 1.0)), -jnp.inf)
+
     def pmf(self, p, edges):
-        """Return the masses on charge bins of the given edges (pe)."""
-        c = self.cdf(p, jnp.asarray(edges, jnp.float32))
-        return c[..., 1:] - c[..., :-1]
+        """Return the masses on charge bins of the given (static) edges (pe)."""
+        return jnp.exp(self.log_pmf(p, edges))
+
+    def support(self):
+        """Return the static range (pe) outside which the masses are 0: the table's edges."""
+        return self.edges[0], self.edges[-1]
 
     def moments(self, p):
         """Return (mean, mean square) in pe, pe^2."""

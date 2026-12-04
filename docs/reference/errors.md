@@ -840,6 +840,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `value set <name>: qe needs exactly one of wavelength_nm (knots) or band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <d> needs a tts and a charge record` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <get> is not one of <READOUTS>` | `SensorValuesError` | `lumen.sensors.value_sets` |
+| `value set <name>: the charge table spans <lo> to <hi> pe, beyond the charge lattice's <Q_NEGATIVE> to charge_max_pe <charge_max> pe: raise charge_max_pe to at least <hi>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: the wavelength's bands are band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: unknown records <unknown> (a value set's records: <KEYS>)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <set_name>: <k> = <tolist> is outside its declared range [<lo>, <hi>]; the time grid resolves only the declared range (a time spread below its declared minimum is not resolved): declare a range holding it` | `SensorValuesError` | `lumen.sensors.value_sets` |

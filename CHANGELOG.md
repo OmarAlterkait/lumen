@@ -3,6 +3,39 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Results that change
+
+- **`hits_nll`'s charge density is the lattice model at each hit's charge, without a grid top, a Gaussian switch or
+  a floor.** v0.2.3 read f(q | m) from one float32 FFT per hit on the value set's charge grid: below about 1e-8 of a
+  window's peak it was round-off (log f -17 to -24, or the 1e-30 floor, -69.1: WCTE at m = 0.5, q = 100 pe gave
+  -18.3 against -174.4), a charge above the grid's top was read at the top, and at 1 + m = charge_max_pe / 2 the
+  window became one Gaussian (log f stepped by up to 0.17 nats near the mean, tens in the tails). Now the window of
+  one photoelectron is the SPE's masses at q and the windows of 2 or more one transform per hit, exponentially
+  tilted to q and read at q mod L: measured against a float64 direct sum, within 3.2e-4 nats to q = 300 pe on WCTE
+  and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
+  likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
+  0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
+- **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
+  side of the peak and `TableCharge.pmf` as the bin's overlaps with the table's bins, not a difference of CDFs.
+- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0: ANNIE, SBND) a charge past
+  the SPE table's top and the noise's reach (sqrt(2 ln(1 / eps32)) widths of `charge_noise_pe`) has log f = -inf
+  (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
+
+### Changed
+
+- **`hits_charge_error(expected, hits)`** (new, `lumen.readout`) returns each hit's charge log f and a bound on its
+  error in nats; inf flags a charge whose tilted window the lattice does not hold (raise `charge_max_pe`).
+- **`ExpectedHits.charge_grid` is gone** (the charge grid's points; `hits.charge_grid(model)` still gives them).
+  A script reading it fails: call `lumen.readout.hits.charge_grid(model)[2]`.
+
+### Refused
+
+- **A charge table past `charge_max_pe` (or below -4 pe) is refused at load** (`SensorValuesError`): the windows of
+  2 or more photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the
+  table's top.
+
 ## 0.2.3 - 2026-12-02
 
 ### Results that change

@@ -45,7 +45,7 @@ from lumen._core.domains import FRACTION, POSITIVE, Open, admits
 from lumen.format.io import check_format
 from lumen.params import Param
 from lumen.readout.grid import Axis, GateError, Grid, cells, node_spacing
-from lumen.rules.choices import TIME_SPREAD_REACH
+from lumen.rules.choices import Q_NEGATIVE, TIME_SPREAD_REACH
 from lumen.sensors import components as parts
 from lumen.sensors import features as feats
 
@@ -494,6 +494,11 @@ def model_from_dict(d: dict) -> SensorValuesModel:
                      sampling=float(fe["sampling_ns"]), unit=fe["unit"], charge_step=float(fe["charge_step_pe"]),
                      charge_max=float(fe["charge_max_pe"]), values=values, ranges=ranges,
                      provenance=d["provenance"], units=units, **comps)  # fmt: skip
+    lo, hi = model.charge.support() if model.charge is not None else (0.0, 0.0)
+    if np.isfinite(hi) and (lo < -Q_NEGATIVE or hi > model.charge_max):  # a table: the lattice holds it whole
+        raise SensorValuesError(f"value set {name!r}: the charge table spans {lo:g} to {hi:g} pe, beyond the charge "
+                                f"lattice's {-Q_NEGATIVE:g} to charge_max_pe {model.charge_max:g} pe: raise "
+                                f"charge_max_pe to at least {hi:g}")  # fmt: skip
     for k, (lo, hi) in (WAVEFORM_RANGES if model.readout == "waveform" else {}).items():
         if not admits(np, np.asarray(values[k], np.float64), lo, hi):
             raise SensorValuesError(f"value set {name!r}: a waveform readout needs {k} > 0 (the variance where no "
