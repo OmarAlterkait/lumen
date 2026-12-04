@@ -280,7 +280,7 @@ def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m lumen.compare geometry-file", description=__doc__.splitlines()[0])
     ap.add_argument("detector_file")
     ap.add_argument("--gdml", required=True, help="the GDML the detector file was converted from")
-    ap.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4)")
+    ap.add_argument("--g4ref", help="the g4ref binary (Geant4 10.7.4; default: compiled in the lumen-sim image)")
     ap.add_argument("--write-points", help="write the probe points to this file (mm, for g4ref --probe) and exit")
     ap.add_argument("--probe-csv", help="Geant4's answers: the CSV of g4ref --probe run elsewhere on those points")
     ap.add_argument("--out", help="the result directory (required unless --write-points)")
@@ -292,9 +292,14 @@ def main(argv=None) -> int:
 
         write_points(probe_points(io.read(a.detector_file), a.uniform, a.surface)[3], a.write_points)
         return 0
-    if (a.g4ref is None) == (a.probe_csv is None) or a.out is None:
-        ap.error("give --out and one of --g4ref and --probe-csv")
-    res = check(a.detector_file, a.gdml, Precomputed(a.probe_csv) if a.probe_csv else a.g4ref, a.out, a.uniform,
-                a.surface)  # fmt: skip
+    if (a.g4ref and a.probe_csv) or a.out is None:
+        ap.error("give --out, and --g4ref or --probe-csv or neither (g4ref compiled in the lumen-sim image)")
+    if a.probe_csv:
+        g4ref = Precomputed(a.probe_csv)
+    else:
+        from lumen.compare import recipes
+
+        g4ref = a.g4ref or recipes.G4ref.binary()
+    res = check(a.detector_file, a.gdml, g4ref, a.out, a.uniform, a.surface)
     sys.stdout.write(json.dumps(res, indent=1, default=str) + "\n")
     return 1 if res["mismatch_outside_meshes"] else 0

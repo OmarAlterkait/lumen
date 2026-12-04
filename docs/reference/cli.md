@@ -23,8 +23,8 @@ A check's name is an entry of a reference manifest: lumen's own, or a detector p
 | `events` | Geant4 events' light against lumen's from the same steps (*GPU*; reads the events reference you build, one event per chunk: `reference build sk-g4ref-events-export --package lumen_wc --chunks 0-9`) | `python -m lumen.compare events sk_events --package lumen_wc --detector-file sk.lumen` |
 | `gradients` | the derivatives of a run against finite differences (*GPU*) | `python -m lumen.compare gradients wcte --package lumen_wc --detector-file wcte.lumen --seeds 4 --no-reverse` |
 | `geometry` | lumen's point location against Geant4's navigator on the entry's GDML (*lumen-sim*, *GPU*) | `python -m lumen.compare geometry wcte --package lumen_wc --detector-file wcte.lumen` |
-| `geometry-file` | the same for any detector file and its GDML | `python -m lumen.compare geometry-file example_tank.lumen --gdml lumen/examples/data/example_tank.gdml --out geometry-toy` (*lumen-sim*) |
-| `overlaps` | lumen's own overlap toys against their Geant4 references (*GPU*; the toys' references built first: `reference build toy-cs_A`, ...) | `python -m lumen.compare overlaps coinc_sib` |
+| `geometry-file` | the same for any detector file and its GDML | `python -m lumen.compare geometry-file wcte.lumen --gdml wcte-export.gdml --out geometry-wcte` (*lumen-sim*; the GDML from `export` below) |
+| `overlaps` | lumen's own overlap toys against their Geant4 references (*GPU*; its 18 toy references built first in lumen-sim, `reference build toy-coinT_AB ...`: `reference list` names them) | `python -m lumen.compare overlaps coinc_sib` |
 | `report` | the Markdown report of the records in one or more directories | `python -m lumen.compare report validation --package lumen_wc --out report.md` |
 | `export` | a detector file's overlap-free GDML (what the `*-export` references run) | `python -m lumen.compare export wcte.lumen wcte-export.gdml` |
 | `gate` | the MC gate: this lumen against a release, bit for bit, on one GPU (*GPU*; for development: [dev/validation.md](../dev/validation.md)) | `python -m lumen.compare gate --package lumen_wc wcte` |
