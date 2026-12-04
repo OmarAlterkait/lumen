@@ -55,7 +55,7 @@ def _reference(e, charge, q, m, p=None):
             lw = np.logaddexp(lw, stats.poisson.logpmf(n - 1, m) + np.log(conv[: k_hi - k_lo]))
             conv = np.convolve(conv[: k_hi - k_lo], spe)[-k_lo:]  # the next fold, its first cell at k_lo again
         r = int(np.ceil(np.sqrt(2.0 * np.log(1.0 / np.finfo(np.float32).eps)) * sig / dq))  # to its eps32 point
-        lk = -0.5 * (np.arange(-r, r + 1) * dq / sig) ** 2
+        lk = -0.5 * (np.arange(-r, r + 1) * dq / sig) ** 2 if sig > 0.0 else np.zeros(1)  # noise 0: a point mass
         lk -= special.logsumexp(lk)
         pad = np.r_[np.full(r, -np.inf), lw, np.full(r, -np.inf)]
         noisy = special.logsumexp(np.lib.stride_tricks.sliding_window_view(pad, 2 * r + 1) + lk[::-1], -1)
@@ -127,6 +127,58 @@ def test_a_single_photoelectron_far_above_the_lattice_is_the_spe_s_density():
     e = _expected(GAUSS_EXP)
     q = np.array([0.5, 1.0, 3.0, 61.0, 200.0])
     np.testing.assert_allclose(_logf(e, q, 0.0), _reference(e, GAUSS_EXP, q, 0.0), rtol=1e-5)
+
+
+def test_a_gaussian_spe_without_its_exponential_part_keeps_its_far_density():
+    """An SBND-like SPE: a narrow Gaussian (0.099 pe), fraction 0, no noise, on a 0.25 pe lattice, a window of one
+    (m = 0). v0.2.3 and the lattice read smeared it (a linear read between 0.25 pe masses: an effective width of
+    0.159 pe), and the masses were -inf above about 2.4 pe (the exponential part, of weight 0, set the scale the
+    Gaussian underflowed against). With no noise the window of one is the SPE's own density at q: log f is the
+    Gaussian's (float64) out to 30 widths, and its derivatives in sigma and in the fraction (at 0) the closed form's,
+    d/dsigma = (z^2 - 1) / sigma and d/dw = e^(le - lg) - 1 (within float32's range)."""
+    sigma, tau = 0.099, 1.0
+    sbnd = dict(form="gauss_exp", sigma_pe=sigma, fraction=0.0, tau_pe=tau)
+    e = _expected(sbnd, charge_step_pe=0.25, charge_max_pe=64.0, charge_noise_pe=0.0)
+    q = np.array([0.5, 0.9, 1.0, 1.05, 1.3, 2.0, 3.0, 4.0])
+    z = (q - 1.0) / sigma
+    lg = stats.norm.logpdf(z) - np.log(sigma)
+    got = _logf(e, q, 0.0)
+    np.testing.assert_allclose(got, lg, rtol=2e-6, atol=2e-6)
+    v = e.values
+    want = {"sigma": (z * z - 1.0) / sigma, "fraction": np.exp(-q / tau - np.log(tau) - lg) - 1.0}
+    for k in ("sigma", "fraction"):
+
+        def f(val, k=k):
+            ee = e.__class__(**{**e.__dict__, "values": dict(v, charge=dict(v["charge"], **{k: val}))})
+            return rd.hits._charge_logp(ee, jnp.asarray(q, jnp.float32), jnp.zeros(len(q)))
+
+        got = np.asarray(jax.jacfwd(f)(jnp.asarray(v["charge"][k], jnp.float32)), np.float64)
+        rep = want[k] < np.finfo(np.float32).max / 2  # d/dw at 3 and 4 pe (e^178, e^359) is past float32's range
+        np.testing.assert_allclose(got[rep], want[k][rep], rtol=1e-4, atol=1e-4, err_msg=k)
+        assert np.all(got[~rep] >= np.finfo(np.float32).max / 2), k
+
+
+def test_a_table_spe_without_noise_is_its_bin_density():
+    """An ANNIE-like window of one: a table SPE, no noise, m = 0. The lattice read interpolated between bin masses
+    (up to 0.66 nats off on ANNIE's table); log f is now the table's piecewise-constant density at q, and its
+    derivative in a bin's value the closed form's (1 / pdf_k at q in bin k, less 1 / sum pdf)."""
+    e = _expected(TABLE, charge_noise_pe=0.0)
+    edges, pdf = np.asarray(TABLE["edges_pe"]), np.asarray(TABLE["pdf"], np.float64)
+    q = np.array([-0.4, 0.1, 0.33, 0.77, 1.2, 2.0, 2.9])
+    k = np.searchsorted(edges, q, side="right") - 1
+    dens = pdf / pdf.sum() / np.diff(edges)
+    want = np.where(q > 0.0, np.log(dens[k]), -np.inf)
+    np.testing.assert_allclose(_logf(e, q, 0.0), want, rtol=2e-6, atol=2e-6)
+    v = e.values
+
+    def f(val):
+        ee = e.__class__(**{**e.__dict__, "values": dict(v, charge=dict(v["charge"], pdf=val))})
+        return rd.hits._charge_logp(ee, jnp.asarray(q[q > 0], jnp.float32), jnp.zeros(int((q > 0).sum())))
+
+    got = np.asarray(jax.jacfwd(f)(jnp.asarray(v["charge"]["pdf"], jnp.float32)), np.float64)
+    jac = -np.ones((int((q > 0).sum()), len(pdf))) / pdf.sum()
+    jac[np.arange(len(jac)), k[q > 0]] += 1.0 / pdf[k[q > 0]]
+    np.testing.assert_allclose(got, jac, rtol=1e-4, atol=1e-6)
 
 
 def test_a_charge_table_the_lattice_does_not_hold_is_refused():

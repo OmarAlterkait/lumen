@@ -30,6 +30,7 @@ Notation: x a time lag (ns), q a charge (pe), F a CDF, S a survival function.
 from __future__ import annotations
 
 import functools
+import math
 from dataclasses import dataclass
 from typing import ClassVar
 
@@ -40,6 +41,7 @@ from jax.scipy.special import log_ndtr, ndtr
 
 from lumen._core.domains import FRACTION, POSITIVE
 from lumen._core.safe import clip01
+from lumen.units import TWO_PI
 
 
 class Form:
@@ -376,6 +378,8 @@ class TimeWalk(Form):
 
 # ------------------------------------------------------------------------------------------------ charge (SPE)
 _TINY = float(np.finfo(np.float32).tiny)  # the smallest normal float32: a log of a difference that is exactly 0
+_MAX = float(np.finfo(np.float32).max)  # the largest float32, and its log
+_LOG_MAX = float(np.log(_MAX))
 
 
 @functools.lru_cache(maxsize=None)
@@ -431,15 +435,19 @@ class GaussExpCharge(Form):
         ea, eb = jnp.maximum(e[..., :-1], 0.0), jnp.maximum(e[..., 1:], 0.0)
         le = -ea / tau + jnp.log(-jnp.expm1(-jnp.maximum(eb - ea, _TINY) / tau))
         le = jnp.where(eb > ea, le, -jnp.inf)
-        w = p["fraction"]
-        top = jax.lax.stop_gradient(jnp.maximum(lg, le))
-        top = jnp.where(jnp.isfinite(top), top, 0.0)
-        mass = (1.0 - w) * jnp.exp(lg - top) + w * jnp.exp(le - top)
-        return jnp.where(mass > 0.0, jnp.log(jnp.where(mass > 0.0, mass, 1.0)) + top, -jnp.inf)
+        return _log_mix(lg, le, p["fraction"])
 
     def pmf(self, p, edges):
         """Return the masses on charge bins of the given edges (pe)."""
         return jnp.exp(self.log_pmf(p, edges))
+
+    def log_pdf(self, p, q):
+        """Return the log density (1 / pe) at charge q (pe)."""
+        q = jnp.asarray(q, jnp.float32)
+        s, tau = p["sigma"], self._tau(p)
+        lg = -0.5 * ((q - self._peak(p)) / s) ** 2 - jnp.log(s) - 0.5 * math.log(TWO_PI)
+        le = jnp.where(q >= 0.0, -jnp.maximum(q, 0.0) / tau - jnp.log(tau), -jnp.inf)
+        return _log_mix(lg, le, p["fraction"])
 
     def support(self):
         """Return the static range (pe) outside which the masses are 0: none for this form."""
@@ -488,6 +496,15 @@ class TableCharge(Form):
         """Return the masses on charge bins of the given (static) edges (pe)."""
         return jnp.exp(self.log_pmf(p, edges))
 
+    def log_pdf(self, p, q):
+        """Return the log density (1 / pe) at charge q (pe): its bin's mass over its width; -inf off the table."""
+        e = np.asarray(self.edges, np.float64)
+        k = jnp.clip(jnp.searchsorted(jnp.asarray(e, jnp.float32), q, side="right") - 1, 0, len(e) - 2)
+        dens = p["pdf"] / jnp.sum(p["pdf"]) / jnp.asarray(np.diff(e), jnp.float32)
+        on = (q >= e[0]) & (q < e[-1])
+        d = dens[k]
+        return jnp.where(on & (d > 0.0), jnp.log(jnp.where(d > 0.0, d, 1.0)), -jnp.inf)
+
     def support(self):
         """Return the static range (pe) outside which the masses are 0: the table's edges."""
         return self.edges[0], self.edges[-1]
@@ -502,6 +519,40 @@ class TableCharge(Form):
     def sample(self, rng, p, n):
         """Return n draws (numpy)."""
         return _table_sample(rng, self.edges, p["pdf"], n)
+
+
+def _log_parts(lg, le, w):
+    """Return the two parts of a mixture in the log, weighted: log((1 - w) e^lg), log(w e^le) (-inf at weight 0)."""
+    a = jnp.where(w < 1.0, jnp.log1p(-jnp.minimum(w, 1.0 - _TINY)) + lg, -jnp.inf)
+    return a, jnp.where(w > 0.0, jnp.log(jnp.maximum(w, _TINY)) + le, -jnp.inf)
+
+
+@jax.custom_jvp
+def _log_mix(lg, le, w):
+    """Return log((1 - w) e^lg + w e^le), each part weighted in the log (no part underflows against the other, at
+    w = 0 or 1 too). Its derivative from the parts' shares; in w, e^(le - out) - e^(lg - out) (at w = 0 the
+    exponential part's share can pass float32's range: ``_log_mix_jvp``); none taken where w is not varied."""  # noqa: D205, D209
+    return jnp.logaddexp(*_log_parts(lg, le, w))
+
+
+def _log_mix_jvp(primals, tangents):
+    lg, le, w = primals
+    out = _log_mix(lg, le, w)
+    ok = jnp.isfinite(out)
+    o = jnp.where(ok, out, 0.0)
+    share = lambda x: jnp.where(ok, jnp.exp(x - o), 0.0)  # noqa: E731
+    a, b = _log_parts(lg, le, w)
+    dt = jnp.zeros_like(out)
+    # in w the exponential part's share e^(le - out), to float32's largest: a mass whose log derivative is past it
+    # is below float32's smallest (its e^out times it is the mixture's own derivative), so it weighs 0 wherever summed
+    in_w = lambda: jnp.where(ok & (le - o > _LOG_MAX), _MAX, share(le)) - share(lg)  # noqa: E731
+    for t, f in zip(tangents, (lambda: share(a), lambda: share(b), in_w), strict=True):
+        if not isinstance(t, jax.custom_derivatives.SymbolicZero):
+            dt = dt + f() * t
+    return out, dt
+
+
+_log_mix.defjvp(_log_mix_jvp, symbolic_zeros=True)
 
 
 # ------------------------------------------------------------------------------------------------ threshold

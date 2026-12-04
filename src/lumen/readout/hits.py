@@ -284,7 +284,7 @@ def _tilted(lp, x, theta, m, n: int):
     log_mgf = jax.scipy.special.logsumexp(a, -1)
     w = jnp.exp(a - log_mgf[:, None])
     psi = jnp.fft.rfft(w, n)
-    lam = m * jnp.exp(log_mgf)
+    lam = m * jnp.exp(jnp.where(m > 0.0, log_mgf, sg(log_mgf)))  # at m = 0 lambda (0) does not depend on M
     small = (lam <= 1.0)[:, None]
     l1 = jnp.where(small, lam[:, None], 1.0)
     l2 = jnp.where(small, 1.0, lam[:, None])
@@ -299,6 +299,29 @@ def _tilted(lp, x, theta, m, n: int):
     return log_mgf, w, lam, r, c, em1
 
 
+def _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q):  # noqa: PLR0913
+    """Return the read's scale and its terms per window, read point and kernel point (scaled by e^-top): the window
+    of one, e^(l_one) times the kernel, or (no noise) e^(l_q) at q itself; the windows of 2 or more, e^(l_two) em1 r
+    times the kernel, R's weight in the exponent (no term overflows against another; at m = 0, em1 = 0, R is 0 but
+    not its derivative in m)."""  # noqa: D205, D209
+    sg = jax.lax.stop_gradient
+    wr = em1[:, None] * rd  # R's weight in the read (0 at m = 0), in the exponent: no term overflows against another
+    ok = wr > 0.0
+    l_r = jnp.where(ok, l_two + jnp.log(jnp.where(ok, wr, 1.0)), -jnp.inf)
+    cand = jnp.maximum(sg(l_one), sg(l_r))
+    cand = cand[:, idx] + lk_b[None]
+    top = jnp.maximum(jnp.max(jnp.where(jnp.isfinite(cand), cand, -jnp.inf), (-2, -1)), sg(l_q))
+    top = jnp.where(jnp.isfinite(top), top, 0.0)
+    t1 = jnp.exp(jnp.where(jnp.isfinite(l_one), l_one, -jnp.inf)[:, idx] + lk_b[None] - top[:, None, None])
+    t2 = jnp.exp(l_r[:, idx] + lk_b[None] - top[:, None, None])
+    # at m = 0 (em1 = 0) R is 0 but not its derivative in m: em1' e^(l_two) rd, where that is within float32's range
+    g = jnp.exp(jnp.where(rd > 0.0, l_two + jnp.log(jnp.where(rd > 0.0, rd, 1.0)), -jnp.inf)[:, idx] + lk_b[None]
+                - top[:, None, None])  # fmt: skip
+    d_em1 = (em1 - sg(em1))[:, None, None]
+    t2 = jnp.where((em1 > 0.0)[:, None, None], t2, jnp.where(jnp.isfinite(g), d_em1 * sg(g), 0.0))
+    return top, t1, t2, jnp.exp(l_q - top)
+
+
 def _charge(model, v, q, m, with_bound: bool = False):
     """Return log f(q | m) per window (and, with_bound, a bound on its error in nats): the density (pe) of a recorded
     window of 1 + Poisson(m) photoelectrons at measured charge q (pe) (the module docstring, "Charge").
@@ -307,8 +330,9 @@ def _charge(model, v, q, m, with_bound: bool = False):
     between lattice points. Windows of 2 or more photoelectrons are one transform per window, exponentially tilted
     (e^(theta x), theta the saddle point at q, outside the derivative: the identity holds for every theta), so that
     q sits at the tilted window's centre, where float32 keeps its relative precision; it is read at q mod L. The
-    window of one photoelectron is the SPE's masses read directly. Only the lattice points within the noise's reach
-    of q are read."""  # noqa: D205, D209
+    window of one photoelectron is the SPE's masses read directly, or with no noise (a reach of 0) the SPE's own
+    density at q (the noise's convolution is then the identity: no lattice is needed). Only the lattice points
+    within the noise's reach of q are read."""  # noqa: D205, D209
     lat = _lattice(model)
     sg = jax.lax.stop_gradient
     n, dq = lat.n, lat.step
@@ -324,12 +348,20 @@ def _charge(model, v, q, m, with_bound: bool = False):
     xd = (j[:, None] + d[None, :]).astype(jnp.float32) * dq
     ci = jnp.mod(j[:, None] + d[None, :], n)
     rd = jnp.take_along_axis(r, ci, -1)
-    if lat.bounded:  # the window of one: the SPE's masses at the read points (a table's lie on the lattice)
+    accept = (lambda y: model.threshold.accept(v["threshold"], y)) if model.threshold is not None else jnp.ones_like
+    if lat.reach == 0:  # no noise (its convolution the identity): the window of one is the SPE's density at q itself
+        lp1 = jnp.full(xd.shape, -jnp.inf, jnp.float32)
+        a_q = accept(q)
+        rec = (q > 0.0) & (a_q > 0.0)  # recorded when positive
+        l_q = model.charge.log_pdf(v["charge"], q) + math.log(dq) - m + jnp.log(jnp.where(rec, a_q, 1.0))
+        l_q = jnp.where(rec, l_q, -jnp.inf)
+    elif lat.bounded:  # the window of one: the SPE's masses at the read points (a table's lie on the lattice)
         on = (xd > x.min() - 0.5 * dq) & (xd < x.min() + (n - 0.5) * dq)
-        lp1 = jnp.where(on, lp[ci], -jnp.inf)
+        lp1, l_q = jnp.where(on, lp[ci], -jnp.inf), jnp.full(q.shape, -jnp.inf, jnp.float32)
     else:
         lp1 = model.charge.log_pmf(v["charge"], jnp.concatenate([xd, xd[:, -1:] + dq], -1) - 0.5 * dq)
-    acc = model.threshold.accept(v["threshold"], xd) if model.threshold is not None else jnp.ones_like(xd)
+        l_q = jnp.full(q.shape, -jnp.inf, jnp.float32)
+    acc = accept(xd)
     # the noise on the lattice: the discrete Gaussian over its reach, normalised there (a point mass at noise 0)
     sig = v["frontend"]["charge_noise"]
     on_s = sig > 0.0
@@ -345,15 +377,9 @@ def _charge(model, v, q, m, with_bound: bool = False):
     # log terms: window 1, e^-m p1; windows of 2 or more, M e^-m e^c em1 e^(-theta x) r
     l_one = lp1 - m[:, None]
     l_two = log_mgf[:, None] - m[:, None] - theta[:, None] * xd + c[:, None]
-    ok = rd > 0.0
-    cand = jnp.maximum(sg(l_one), jnp.where(ok, sg(l_two + jnp.log(jnp.where(ok, rd, 1.0))), -jnp.inf))
-    cand = cand[:, idx] + lk_b[None]
-    top = jnp.max(jnp.where(jnp.isfinite(cand), cand, -jnp.inf), (-2, -1))
-    top = jnp.where(jnp.isfinite(top), top, 0.0)
-    t1 = jnp.exp(jnp.where(jnp.isfinite(l_one), l_one, -jnp.inf)[:, idx] + lk_b[None] - top[:, None, None])
-    t2 = jnp.exp(l_two[:, idx] + lk_b[None] - top[:, None, None]) * (em1[:, None] * rd)[:, idx]
+    top, t1, t2, t_q = _read_terms(l_one, l_two, rd, em1, lk_b, idx, l_q)
     val = jnp.sum((t1 + t2) * acc[:, idx], -1)  # (Q, 2): the noisy density's two lattice points
-    tot = jnp.sum(val * wb, -1)
+    tot = jnp.sum(val * wb, -1) + t_q
     out = top + jnp.log(jnp.where(tot > 0.0, tot, 1.0)) + jnp.where(tot > 0.0, 0.0, -jnp.inf) - math.log(dq)
     if not with_bound:
         return out
@@ -363,7 +389,9 @@ def _charge(model, v, q, m, with_bound: bool = False):
         + (jnp.abs(l_two[:, idx]) + 2.0) * t2
         + (jnp.abs(lk_b)[None] + jnp.abs(top)[:, None, None]) * (t1 + t2)
     )
-    mag = jnp.sum(jnp.sum(mag * acc[:, idx], -1) * wb, -1)
+    mag = (
+        jnp.sum(jnp.sum(mag * acc[:, idx], -1) * wb, -1) + jnp.where(t_q > 0.0, jnp.abs(l_q) + jnp.abs(top), 0.0) * t_q
+    )
     return out, _bound(
         lat, lps, xs, theta, (t_lo, t_hi), m, q, r, w, lam, em1, l_two, lk_b, idx, acc, wb, top, tot, mag, out
     )
@@ -388,8 +416,9 @@ def _bound(lat, lps, xs, theta, tilts, m, q, r, w, lam, em1, l_two, lk_b, idx, a
     rnd = EPS32 * math.log2(lat.n) * ((1.0 + lam) * jnp.sqrt(jnp.sum(w * w, -1)) + jnp.sqrt(jnp.sum(r * r, -1)))
     # |delta f| <= (alias + rnd) sum over the read of R's untilting factor times the kernel, threshold and read weight
     alias = jnp.where(jnp.isfinite(alias), alias, 1.0)
-    lw = l_two[:, idx] + lk_b[None] - top[:, None, None]
-    dr = jnp.sum(jnp.sum(jnp.exp(lw) * acc[:, idx], -1) * wb, -1) * em1 * (alias + rnd)  # R's share (0 at m = 0)
+    on = em1 > 0.0  # R's share (0 at m = 0), its weight in the exponent
+    lw = l_two[:, idx] + lk_b[None] - top[:, None, None] + jnp.log(jnp.where(on, em1, 1.0))[:, None, None]
+    dr = jnp.where(on, jnp.sum(jnp.sum(jnp.exp(lw) * acc[:, idx], -1) * wb, -1), 0.0) * (alias + rnd)
     rel = dr / jnp.where(tot > 0.0, tot, 1.0)
     err = jnp.where(rel < 1.0, -jnp.log1p(-jnp.minimum(rel, 1.0 - EPS32)), jnp.inf)
     # f = 0 is exact where only the window of one reaches (m = 0: past its support and the noise's reach)

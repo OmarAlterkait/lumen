@@ -17,11 +17,19 @@ now, and what to do.
   and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
   likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
   0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
+- **With no charge noise the window of one photoelectron is the SPE's own density at q** (the noise's convolution
+  is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
+  Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
+  width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
+  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. The
+  charge forms have a `log_pdf(values, q)`. Sets with noise (the water Cherenkov PMTs) keep the lattice.
 - **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
-  side of the peak and `TableCharge.pmf` as the bin's overlaps with the table's bins, not a difference of CDFs.
-- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0: ANNIE, SBND) a charge past
-  the SPE table's top and the noise's reach (sqrt(2 ln(1 / eps32)) widths of `charge_noise_pe`) has log f = -inf
-  (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
+  side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
+  about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
+  difference of CDFs.
+- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0) a charge outside the SPE
+  table (ANNIE), or with noise past the table and the noise's reach (sqrt(2 ln(1 / eps32)) widths of
+  `charge_noise_pe`), has log f = -inf (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
 
 ### Changed
 

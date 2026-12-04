@@ -285,13 +285,16 @@ exponentially tilted to q and read at q mod L. `hits_charge_error` returns each 
   Hyper-K R14374 (the same L) are within 3.2e-4 nats to q = 300 pe for m <= 500 (WCTE 1.4e-3 at m = 1000), with the
   bound at 0.01 from 40 to 110 pe and inf from 271 to 381 pe at m <= 10 (WCTE; Hyper-K none to 600 pe). A hit whose
   bound is inf needs a larger `charge_max_pe`.
-- **float32 rounding inside the SPE masses and the threshold is not in the bound.** A threshold polynomial with large
-  cancelling coefficients (the water Cherenkov sets': up to 2.5e3) is 1e-5 to 2e-4 off in float32 near its limit,
-  and log f there by up to 5e-5 nats; ANNIE R7081's and SBND X-ARAPUCA's masses by up to 5e-5 and 1.4e-5 nats.
+- **float32 rounding inside the threshold is not in the bound.** A threshold polynomial with large cancelling
+  coefficients (the water Cherenkov sets': up to 2.5e3) is 1e-5 to 2e-4 off in float32 near its limit, and log f
+  there by up to 5e-5 nats. Without noise the window of one is the SPE's density at q: SBND X-ARAPUCA is within
+  3.5e-6 nats of the float64 density over its peak and 9.4e-5 at 4 pe (log f = -450), ANNIE R7081 within 6.7e-7.
 - **The noise is the discrete Gaussian to its float32 eps point.** Its reach in cells comes from the value set's
   `charge_noise_pe` (sqrt(2 ln(1 / eps32)) widths, normalised there): past a window of one's support and that reach
   (a sensor without a window, m = 0) f is 0 and log f -inf; a fitted noise well above the value set's is cut at
-  fewer widths.
+  fewer widths, and a value set without noise has none (its window of one the SPE's density, not the lattice's).
+- **The derivative in a gauss_exp SPE's fraction at 0 can pass float32's range.** It is e^(le - lg) - 1 (the
+  exponential part's density over the Gaussian's): e^178 at 3 pe on SBND's SPE. lumen gives float32's largest there.
 - **An SPE form without bounded support (gauss_exp) is cut at the lattice's ends** in the windows of 2 or more, and
   the bound does not count the cut (the window of one is its masses at q, however far). No shipped set has one with a
   window: SBND's gauss_exp sets have none (m = 0). A table is held whole: a table past `charge_max_pe` is refused.
