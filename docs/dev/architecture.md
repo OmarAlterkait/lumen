@@ -480,8 +480,8 @@ positions, seed, samples) and asserts zero new compilations.
 
 **Source-position derivatives** are not in 0.2 (the moving-source method was removed; decision of 2026-11-20). A
 tangent on a source's `MOVING` field raises `GradientNotAvailable`. The method would need a separately compiled step
-carrying per-photon state; what is still here for it is the navigator's `surface_at` (re-evaluate the winning surface
-without walking) and the one `custom_jvp` rule.
+carrying per-photon state and a way to re-evaluate the winning surface without walking (the navigator's `surface_at`
+was that; with no caller it was removed in 0.2.4). What is still here for it is the one `custom_jvp` rule.
 
 User-facing text for these limits: `docs/explanation/known-limits.md`.
 
