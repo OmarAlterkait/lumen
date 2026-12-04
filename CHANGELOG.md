@@ -83,6 +83,27 @@ now, and what to do.
 
 ### Changed
 
+- **`lumen.MadeRecipe(base, make)`: one type for a recipe made at conversion.** A detector package's recipe that
+  depends on its files (lumen-wc's readout gates, from each GDML's detector volume; lumen-tpc's ICARUS, whose PMT value
+  set is one of its inputs) is a `MadeRecipe`: it reads as its `base` recipe (`name`, `detector_volume`, `groups`,
+  `inputs`) and the package's `prepare` makes it, `make(base, gdml, inputs)`, from the files as converted. It replaces
+  `lumen_wc.wcsim.Gated` and `lumen_tpc.icarus.InputRecipe` (removed, with `lumen_tpc.icarus.recipe`: call
+  `lumen_tpc.icarus.ICARUS(gdml, inputs)`). A package's `DETECTORS[name].recipe.groups` is now the base recipe's
+  groups in both families (lumen-wc's was `.recipe.recipe.groups`).
+- **`lumen_wc.inputs` and `lumen_tpc.inputs` are gone**: they were the same wrappers of `lumen.inputs`. Use
+  `lumen.inputs` with the package's `GDML_DIR` (`lumen_wc.GDML_DIR`, `lumen_tpc.GDML_DIR`):
+  `inputs.gdml_file(path, GDML_DIR)`, `inputs.shipped(GDML_DIR)`, `inputs.require(...)`.
+- **`lumen.testing.check_value_set` checks that each number of a value set is transcribed (`provenance.fields`) or a
+  stated choice (`provenance.choices`)**, never both and never neither: the rule both families' tests held. DUNE's
+  three value sets (lumen-tpc) now follow it: their provenance names each record (`fields`: `qe`, `delay`,
+  `frontend/sampling_ns`, `dark_rate_hz`; `choices`: the rest); their numbers are unchanged.
+- **`lumen.sensors.value_sets.skeleton(name, source, status, readout, **provenance)`** (new): the start of a value set
+  a package's transcription tool writes. The families' three tools (lumen-wc and lumen-tpc `tools/transcribe.py`,
+  lumen-tpc `tools/dune_values.py`) use it in place of their own copies.
+- **`lumen.compare.references.build_commands(recipes, package, chunks)`** (new): the commands that build a package's
+  reference recipes in the lumen-sim image, which both families' notebook 02 print when a reference is not built (each
+  had its own copy). Notebooks 02 to 04 load the detector file notebook 00 converted instead of converting it again.
+
 - **SPE cross-talk: a `crosstalk` value on every charge form** (`charge/crosstalk`, differentiable; a value set
   that omits it has it fixed at 0, its range [0, 0] unless it declares one; given, its range is [0, 1]): with that
   probability a photoelectron counts as two (one extra SPE charge, never more), the SPE

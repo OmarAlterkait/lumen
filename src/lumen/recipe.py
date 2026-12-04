@@ -79,6 +79,33 @@ class Recipe:
         return import_structure(df, SensorSet(self.groups), columns)
 
 
+@dataclass(frozen=True)
+class MadeRecipe:
+    """A recipe finished at conversion from the files converted: ``make(base, gdml, inputs) -> Recipe``.
+
+    For a detector whose recipe depends on its files (a readout gate from the GDML's detector volume, a value set that
+    is one of its inputs). Until it is made it reads as its ``base`` (``name``, ``detector_volume``, ``groups``,
+    ``inputs``); a package's ``prepare`` makes it from the GDML and inputs as converted, after their sha256 check
+    (``lumen.inputs.package``). The made recipe keeps the base's name and detector volume.
+    """
+
+    base: Recipe
+    make: Callable
+
+    name = property(lambda self: self.base.name)
+    detector_volume = property(lambda self: self.base.detector_volume)
+    groups = property(lambda self: self.base.groups)
+    inputs = property(lambda self: self.base.inputs)
+
+    def __call__(self, gdml, inputs=None) -> Recipe:
+        """Return the recipe made from the GDML file and the inputs ({name: path})."""
+        made = self.make(self.base, gdml, dict(inputs or {}))
+        if (made.name, made.detector_volume) != (self.base.name, self.base.detector_volume):
+            raise ValueError(f"recipe {self.base.name!r}: made as {made.name!r} with detector volume "
+                             f"{made.detector_volume!r}, not its base's {self.base.detector_volume!r}")  # fmt: skip
+        return made
+
+
 def _with_values(groups) -> tuple:
     """Return the groups with each value set a group names copied in (``SensorGroup.values``), read once here."""
     from lumen.sensors import read_values

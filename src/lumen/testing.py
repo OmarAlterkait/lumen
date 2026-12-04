@@ -3,7 +3,7 @@
 A detector package (lumen-wc, lumen-tpc, ...) exposes ``DETECTORS`` (name: ``lumen.DetectorEntry``) and
 ``REFERENCES`` (its manifest's path); its tests call these and keep only their own numbers:
 
-    m = lumen.testing.check_value_set("lumen_wc:sk_r3600")       # loads, with a QE table; returns the sensor model
+    m = lumen.testing.check_value_set("lumen_wc:sk_r3600")       # loads, each number sourced; the sensor model
     timed = lumen.testing.check_readout_gates(lumen_wc.DETECTORS)  # every timed group gated; the names with one
     gate = lumen.testing.check_references_gate(lumen_wc.REFERENCES)   # {charge entry: gated}; no entry scales
 
@@ -31,14 +31,29 @@ def load_value_set(name: str):
         return load_model(name)
 
 
+# a value set's records that are no number a source or a choice accounts for (the front end's: each of its numbers)
+NOT_NUMBERS = frozenset({"schema", "model", "name", "readout", "provenance", "frontend"})
+
+
 def _check(ok: bool, message) -> None:
     if not ok:
         raise AssertionError(message)
 
 
 def check_value_set(name: str):
-    """Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table and
-    gives a readout grid over a wide gate; return its sensor model."""  # noqa: D205, D209
+    """Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table, gives
+    a readout grid over a wide gate, and that each of its numbers is transcribed (``provenance.fields``) or a stated
+    choice (``provenance.choices``), never both and never neither; return its sensor model."""  # noqa: D205, D209
+    from lumen.sensors import read_values
+
+    d = read_values(name)
+    fields, choices = d["provenance"].get("fields", {}), d["provenance"].get("choices", {})
+    numbers = {k for k, v in d.items() if k not in NOT_NUMBERS and v is not None}
+    numbers |= {f"frontend/{k}" for k, v in d.get("frontend", {}).items() if not isinstance(v, str)}
+    _check(not set(fields) & set(choices), f"value set {name!r}: both transcribed and chosen: "
+           f"{sorted(set(fields) & set(choices))}")  # fmt: skip
+    _check(numbers <= set(fields) | set(choices), f"value set {name!r}: neither transcribed nor a stated choice: "
+           f"{sorted(numbers - set(fields) - set(choices))}")  # fmt: skip
     m = load_value_set(name)
     _check("qe" in dict(m.tables), f"value set {name!r}: no qe table")
     m.grid((-400.0, 1100.0))
