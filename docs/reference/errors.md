@@ -357,6 +357,10 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: its sampler does not draw its density (chi2/ndf <chi2>)` | `ModelError` | `lumen._core.checks` |
 | `(a message built at run time)` | `GradientNotAvailable` | `lumen._core.errors` |
 | `lumen: a jitted function traced with an object that no longer exists` | `ReferenceError` | `lumen._core.static` |
+| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen._memory` |
+| `not one unit fits` | `MemoryError` | `lumen._memory` |
+| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen._memory` |
+| `the readout's cells need <kept> GB (float32), twice at the run's end, over the <f> GB free (<free_note>): shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen._memory` |
 | `(a message built at run time)` | `_closure_error` | `lumen.api` |
 | `<name>: its detector file asks for precision <want> (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <got> the layers it needs <want> for would not be tracked: load it in <want> (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
 | `<out> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.api` |
@@ -394,7 +398,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `simulate: truth rows are built on the host from each chunk: run them outside jax.jit and jax.vmap` | `ValueError` | `lumen.api` |
 | `simulate: truth rows decide each photon's fate at the run's own values; a reference= other than params is refused (leave it out)` | `ValueError` | `lumen.api` |
 | `simulate: with truth rows the roulette must be a number <= 1 (got <r>)` | `ValueError` | `lumen.api` |
-| `the readout's cells need <cells> GB (float32), twice at the run's end, over the <free> GB free: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen.api` |
 | `no material in the detector volume <detector_volume> has RINDEX: Geant4 kills every optical photon there (NoRINDEX)<why>` | `error` | `lumen.build.binding` |
 | `<free> sensors are in no sensor group, e.g. <free> (id-map columns <cols>): the groups that select a volume select each of its sensors, in exactly one group` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> declares <taken>, keys the detector has already (rename them)` | `ValueError` | `lumen.build.build` |
@@ -817,8 +820,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a launch appends <count> deposit records (int32), over the <room> slots that fit: give fewer rows (<why>)` | `MemoryError` | `lumen.run` |
 | `backend must be one of <BACKENDS>, got <backend>` | `ValueError` | `lumen.run` |
 | `max_vertices must be >= 1, got <max_vertices>` | `ValueError` | `lumen.run` |
-| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen.run` |
-| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen.run` |
 | `run: give the rows' analog weights (analog=) exactly when the model carries the analog photon` | `ValueError` | `lumen.run` |
 | `tallymap reports <d> deposit records dropped by a launch that appended <a>, within its <slots> slots: the counts disagree (a tallymap bug; report it)` | `RuntimeError` | `lumen.run` |
 | `the photon loop closes over <floats> float array(s) <floats>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | `lumen.run` |

@@ -5,8 +5,27 @@ now, and what to do.
 
 ## Unreleased
 
+### Results that change
+
+- **A run's memory has one plan.** Photons per launch, record slots, readout blocks and a readout stage's blocks of
+  rows now come from one read of the free bytes per run (`lumen._memory`). A CPU run's launch may take all of the
+  host's free bytes (it took half): CPU runs near their limit run in fewer, larger launches. A GPU run is planned at
+  half its pool's free bytes as before, but a readout stage now states its rows for a derivative, so its blocks can
+  be half as large. A run that fits one launch gives the same bits as 0.2.3; a run split differently into launches or
+  blocks sums its float32 records in a different order (differences at float32 rounding).
+
 ### Fixed
 
+- **jax.vmap members are counted.** The readout's cells, a launch's held records and the readout's blocks were planned
+  for one member: Super-K with two vmap members was killed at a 6 GB limit. They are now counted per member.
+- **A readout stage's derivative fits its plan.** A gradient of `hits_nll` or `expected_hits` held up to 1.69x the
+  rows its blocks were planned for (XLA's compiled memory, CPU); stages are now planned for a derivative.
+- **Records leave the readout room.** A run could give its records the bytes its readout needed and then stop with
+  `RecordsUnknown` (0.2.3: at 34 MB, for a run that fits in two launches); the slots now leave the readout's least
+  launch its share.
+- **`lumen.run.trace` takes `capacity`.** Its counted mode (slots from a count, retraced per launch) is removed: it was
+  slower than the loop (Super-K, CPU: 2.3x for 2^16 photons, 3.8x for a gradient). A script calling `trace` without
+  `capacity` fails: pass the slots (`lumen.run.run` does).
 - **A CPU run inside a container under Slurm sees the job's memory limit.** `apptainer exec` mounts its own `/sys`
   without the cgroup filesystem, so lumen found no cgroup limit and planned a CPU run against the whole machine's
   available memory (an 8 GB job read 1579 GB). A run whose plan followed that (the readout in one block, the record

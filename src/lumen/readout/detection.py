@@ -34,6 +34,7 @@ from lumen.sources._base import bucket
 from lumen.units import S_PER_NS
 
 FFT_ARRAYS = 8  # float32 arrays of an FFT's length one sensor's convolution holds (padded input, transforms, product)
+DERIVATIVE = 2  # copies of a stage's arrays a derivative holds: each with its tangent or its cotangent (``rows_map``)
 
 
 def histograms(light) -> Histograms:
@@ -150,26 +151,30 @@ def _einsum_events(h: Histograms, v: dict):
 def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
     """Return ``f(0, n)``: the arrays (each of leading axis n, one row per sensor or hit) of n independent rows,
     computed over blocks of rows. ``f(start, size)`` returns the rows [start, start + size) (``start`` an int when
-    the whole fits, else traced); ``row_bytes``: a row's working memory, ``out_row_bytes``: its output's.
+    the whole fits, else traced); ``row_bytes``: a row's working memory in a value (the arrays its forward computation
+    holds, an upper bound: ``tests/unit/test_memory.py``), ``out_row_bytes``: its output's.
 
+    A stage cannot see whether a derivative follows (``jax.grad`` of a ``jax.jit`` traces it as a value), so a row is
+    planned as a derivative's: every array with its tangent or cotangent beside it, twice a value's (``DERIVATIVE``).
     A block is as many rows as fit in their share (``lumen._memory.share``) of the device's free bytes
-    (``lumen._memory.free``) beside the output; all of them fit: one call ``f(0, n)``. Otherwise a power of two of equal
-    blocks (so one block size serves free bytes within a factor of two: no new compile) run in turn (``lax.scan``, the
-    last one ending at row n), each written into the output in place (``dynamic_update_slice``) and rematerialised in
-    reverse mode (``jax.checkpoint``), so neither a value nor a derivative holds more than one block's intermediates.
-    MemoryError when one row does not fit.
+    (``lumen._memory.free`` of JAX's default device, where the stage runs) beside the output; all of them fit: one call
+    ``f(0, n)``. Otherwise a power of two of equal blocks (``lumen._memory.pieces``: one block size serves free bytes
+    within a factor of two, no new compile) run in turn (``lax.scan``, the last one ending at row n), each written into
+    the output in place (``dynamic_update_slice``) and rematerialised in reverse mode (``jax.checkpoint``), so neither a
+    value nor a derivative holds more than one block's intermediates. MemoryError when one row does not fit. A
+    jax.vmap of a stage holds each member's rows: its members are not seen here.
     """  # noqa: D205
     from lumen import _memory
 
-    budget = _memory.share(_memory.free("auto"), n * out_row_bytes)
-    b = int(budget // max(row_bytes, 1.0))
+    budget = _memory.share(_memory.free("auto"), n * out_row_bytes * DERIVATIVE, _memory.split("auto"))
+    b = int(budget // max(row_bytes * DERIVATIVE, 1.0))
     if b >= n:
         return f(0, n)
     if b < 1:
-        raise MemoryError(f"the readout of one sensor needs {row_bytes / 1e9:.2f} GB, over the {budget / 1e9:.2f} GB "
-                          "free for it: shorten the readout gates, widen the time spreads' declared lower ranges "
-                          "(coarser nodes)")  # fmt: skip
-    nb = min(1 << (-(-n // b) - 1).bit_length(), n)  # a power of two of blocks: one size for free bytes within 2x
+        raise MemoryError(f"the readout of one sensor needs {row_bytes * DERIVATIVE / 1e9:.2f} GB, over the "
+                          f"{budget / 1e9:.2f} GB free for it: shorten the readout gates, widen the time spreads' "
+                          "declared lower ranges (coarser nodes)")  # fmt: skip
+    nb = _memory.pieces(n, b)
     b = -(-n // nb)  # equal blocks
     starts = jnp.minimum(jnp.arange(nb, dtype=jnp.int32) * b, n - b)
     block = jax.checkpoint(lambda s: f(s, b))

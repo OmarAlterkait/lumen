@@ -2,13 +2,12 @@
 
 The loop runs once to compile, then again with each kind of value changed: materials, surfaces, sensors, a
 calibration, source fields, controls, the seed and the number of samples. No new XLA compilation may happen, except
-for a launch whose deposit records take a power of two of slots not seen before (``lumen.run.capacity``: the slots are
-the launch's own count, so a handful of record shapes compile, never one per value), and the photon's step is never
-traced again (tallymap traces its item at each counted launch; the step inside it is traced once per model and
-shapes, ``lumen.run._once``). ``simulate`` compiles once per power of two of rows: a new number of samples, of
-FromArrays rows or of CherenkovSteps steps in the same power of two compiles nothing, nor does a new position of a
-source whose position is differentiated, nor a new event (new step data in the same shapes). A loop that closes over a
-float array is refused.
+for a launch whose deposit records take a power of two of slots not seen before (``lumen._memory.capacity``: the slots
+follow the launches' counts, so a handful of record shapes compile, never one per value), and the photon's step is
+never traced again (it is traced once per model and shapes, ``lumen.run._once``). ``simulate`` compiles once per power
+of two of rows: a new number of samples, of FromArrays rows or of CherenkovSteps steps in the same power of two
+compiles nothing, nor does a new position of a source whose position is differentiated, nor a new event (new step data
+in the same shapes). A loop that closes over a float array is refused.
 
 The physics tier (one GPU, ``backend="auto"``): on a CPU the loop's first compile alone takes minutes. The toy is the
 unit tier's (tests/unit/test_api.py: a tank and two tubes).

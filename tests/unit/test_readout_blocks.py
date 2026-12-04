@@ -41,7 +41,7 @@ def _small(monkeypatch, rows):
 
     def rows_map(f, n, row_bytes, out_row_bytes=0.0):
         calls.append(n)
-        free = n * out_row_bytes + _memory.SHARE * rows * row_bytes
+        free = (n * out_row_bytes + _memory.split("auto") * rows * row_bytes) * detection.DERIVATIVE
         monkeypatch.setattr(_memory, "free", lambda backend: free)
         return real(f, n, row_bytes, out_row_bytes)
 

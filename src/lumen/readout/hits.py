@@ -288,6 +288,13 @@ def _sensor_row_bytes(h) -> float:
     return masses_row_bytes(h) + CELL_BYTES * SENSOR_ARRAYS * (h.grid.nt + 3)
 
 
+def _hit_row_bytes(h) -> float:
+    """Return one hit's working memory in ``hits_nll`` (a value's, ``detection.rows_map``): its light on the time
+    nodes and its charge density on the charge lattice. The hit likelihood's one statement of its memory: a change to
+    the likelihood restates it here (``tests/unit/test_memory.py`` checks it against XLA's)."""  # noqa: D205, D209
+    return CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + 16 * charge_grid(h.model)[0])
+
+
 def _restrict(e: ExpectedHits, start, size: int, rows=None) -> ExpectedHits:
     """Return the expected hits of the sensors [start, start + size), or of the sensors ``rows`` (an index array,
     repeats allowed): every per-sensor array and value cut (the whole itself)."""  # noqa: D205, D209
@@ -368,6 +375,5 @@ def hits_nll(e: ExpectedHits, data: Hits):
         extra_pe = _mass(Hm, tt, T0, tau, tau + W, cdf, sf) + _dark(eb, rows, tau, tau + W)
         return -jnp.log(dens) - _charge_logp(e, q, extra_pe) + gap + tail
 
-    n_q = e.charge_grid.shape[0]
-    per_hit = rows_map(hits, K, CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + 16 * n_q), CELL_BYTES)
+    per_hit = rows_map(hits, K, _hit_row_bytes(h), CELL_BYTES)
     return none + jnp.sum(per_hit)

@@ -235,10 +235,12 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
     cells (``sensor_cells``, and the arrivals in the first) fit in ``budget`` bytes (``tm.max_cells``: with a
     derivative's tangent cells) and every output's cells stay int32 indices (``MAX_CELLS``). One launch when
     everything fits; MemoryError when one sensor does not. ``budget`` is the launch's share of the memory
-    (``lumen._memory.share``). The readout runs in a power of two of launches' worth of cells, each 1/n of them (and
-    a sensor): the plan, and so the launches it compiles, depends on the free memory only through n, so runs whose
-    free bytes differ by less than a factor of two reuse one plan (a plan that followed the free bytes compiled new
-    launches at each run: Hyper-K's outer detector charge check, 10.4 s per call against 3.1 s)."""  # noqa: D205, D209
+    (``lumen._memory.Plan.readout``). The readout runs in a power of two of launches' worth of cells, each 1/n of them
+    (and a sensor; ``lumen._memory.pieces``): the plan, and so the launches it compiles, depends on the free memory
+    only through n, so runs whose free bytes differ by less than a factor of two reuse one plan (a plan that followed
+    the free bytes compiled new launches at each run: Hyper-K's outer detector charge check, 10.4 s per call against
+    3.1 s)."""  # noqa: D205, D209
+    from lumen import _memory
     from lumen.run import resolve_backend
 
     rs = tuple(layouts)
@@ -250,8 +252,8 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
                           "indices reach: fewer events per run")  # fmt: skip
     used = len(ARRIVALS) * max(rs[0].events, 1) * n_all  # the arrivals' cells, in the first launch
     total = used + sum(sensor_cells(r) * r.n_sensors for r in rs)
-    if total > cap > 0:  # n launches' worth, n a power of two: each 1/n of the cells, and a sensor for the packing
-        n = 1 << (-(-total // cap) - 1).bit_length()
+    if total > cap > 0:  # n launches' worth: each 1/n of the cells, and a sensor for the packing
+        n = _memory.pieces(total, cap)
         cap = min(cap, -(-total // n) + max(sensor_cells(r) for r in rs))
     blocks, cur = [], [None] * len(rs)
     for k, r in enumerate(rs):
