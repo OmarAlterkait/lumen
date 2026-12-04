@@ -114,3 +114,17 @@ def test_the_efficiency_on_entry_is_a_setting_of_a_group_without_a_value_set():
         SensorSet((SensorGroup("x", rule="any_entry", lv="X", settings={"efficiency": 0.5}),))
     assert set(build.group_settings(SensorGroup("x", rule="any_entry", lv="X", settings={"entry_efficiency": 0.5}))) \
         == {"sensors/x/entry_efficiency"}  # fmt: skip
+
+
+def test_only_an_unverified_set_warns_at_load_and_a_note_stays_in_its_provenance():
+    """A transcribed set's ``warning`` is a provenance note (what it leaves out of its source): kept in the model, not
+    warned at every load; an unverified set warns, with its note."""
+    import warnings
+
+    note = "not modelled: the cross-talk"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        m = value_sets.model_from_dict(toys.toy_set(provenance=dict(source="s", status="transcribed", warning=note)))
+    assert m.provenance["warning"] == note
+    with pytest.warns(UserWarning, match="status unverified: not modelled"):
+        value_sets.model_from_dict(toys.toy_set(provenance=dict(source="s", status="unverified", warning=note)))

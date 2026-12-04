@@ -50,9 +50,12 @@ class ValueRules(NamedTuple):
 def check(key: str, old, new) -> None:
     """Refuse a value ``new`` that changes the structure of ``old`` (a Property, a Table or a number)."""
     old_e = getattr(old, "energy", None)
-    if isinstance(new, Table) != (old_e is not None):
-        raise ValueError(f"{key}: a {'table' if old_e is not None else 'constant'} property needs a "
-                         f"{'Table' if old_e is not None else 'number'}")  # fmt: skip
+    if old_e is not None and not isinstance(new, Table):
+        raise ValueError(f"{key}: a table property needs a lumen.Table(energy, value): new values at its "
+                         "energies are lumen.Table(params[key].energy, values); Params.scale(key, factor) scales "
+                         "them")  # fmt: skip
+    if old_e is None and isinstance(new, Table):
+        raise ValueError(f"{key}: a constant property needs a number")
     if old_e is not None:
         es, vs = np.shape(new.energy), np.shape(new.value)
         if es != np.shape(old_e) or vs != es:

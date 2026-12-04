@@ -19,7 +19,9 @@ one run stops at wrong values with errors that are too small. A product of the t
 - the score is (Ta^T (n - mu_b) + Tb^T (n - mu_a)) / 2 with T = J / mu (a cell whose own mu is 0 adds nothing);
 - the information is its derivative, (Ta^T Jb + Tb^T Ja) / 2;
 - the covariance is the sandwich I^-1 V I^-1, V the score's variance: the data's Poisson noise and the Monte Carlo noise
-  of the two runs (from their difference). It holds lumen's own error.
+  of the two runs (from their difference). It holds lumen's own error: where the model's runs follow fewer photons
+  than the data hold, that part dominates (``res.sigma`` falls slower than 1 / sqrt(data)), and more ``samples`` in
+  the model shrink it toward the data's own error, the Cramér-Rao bound (``fisher``).
 
 The information's eigenvalues have a Monte Carlo error, estimated from the two runs. A direction whose eigenvalue is
 not ``DETERMINED`` of its errors above 0 (or above the float32 Jacobian's resolution) is undetermined: the fit does not

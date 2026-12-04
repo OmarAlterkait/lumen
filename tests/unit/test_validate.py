@@ -112,7 +112,7 @@ def test_a_user_supplied_product_is_read_from_the_store_unchecked_and_its_check_
         references.product("u", {"_store": str(store)}, (path,))
     from lumen.compare import cli
 
-    a = types.SimpleNamespace(check="charge", names=[], references=[str(path)], out=str(tmp_path / "v"),
+    a = types.SimpleNamespace(check="charge", names=[], all=True, references=[str(path)], out=str(tmp_path / "v"),
                               detector_file=None, photons_factor=None)  # fmt: skip
     assert cli.validate(a) == 0 and "charge u: skipped: u: a user-supplied reference" in capsys.readouterr().out
     (store / "u").mkdir(parents=True)
@@ -190,6 +190,21 @@ def test_the_report_prints_every_gated_charge_row(tmp_path):
     md = report.markdown(records.read([tmp_path / "out"]))
     assert "| charge | toydet | 4 of 4 |" in md and "4 of 4 gated rows pass." in md
     assert all(f"| toydet | {r['quantity']} |" in md for r in rows)
+
+
+def test_a_statistic_without_its_own_scale_is_shown_with_the_limit_it_passes_below():
+    """The per-sensor and arrival-time rows carry their pass limit (the largest |z| and the KS distance whose p-value
+    is the level), and the tables print it beside the value."""
+    from scipy.stats import kstwobign
+
+    rng = np.random.default_rng(0)
+    h = rng.poisson(50.0, 40).astype(float)
+    tm = stats.times(h, h[::-1], 1.0, 1e4, level=1e-3)
+    en = np.sqrt(h.sum() * 1e4 / (h.sum() + 1e4))
+    np.testing.assert_allclose(kstwobign.sf(tm["ks_limit"] * en), 1e-3, rtol=1e-6)
+    assert stats.times(h, h, 1.0, 1e4)["ks_limit"] is None  # no level, no limit
+    row = records.row("charge", "toydet", "sensors agree source 0 (largest |z|)", 3.45, limit=4.05, passed=True)
+    assert "| 3.45 (limit 4.05) |" in report.table([row])
 
 
 def test_the_pass_rules_and_the_statistics():
@@ -447,6 +462,18 @@ def test_each_check_takes_its_own_flags_only(tmp_path, monkeypatch):
     monkeypatch.setattr(geometry, "main", lambda argv: pytest.fail("the detector-file parser ran"))
     monkeypatch.setattr(cli, "validate", lambda a: (a.check, a.names, a.g4ref))
     assert cli.main(["geometry", "sk", "--g4ref", "g4"]) == ("geometry", ["sk"], "g4")
+
+
+def test_a_check_runs_the_entries_named_or_all_of_them_only_when_asked(monkeypatch, capsys):
+    """A check without entry names runs nothing: it asks for names or ``--all`` (every entry is many detectors)."""
+    from lumen.compare import cli
+
+    monkeypatch.setattr(cli, "validate", lambda a: (a.names, a.all))
+    for argv in (["charge"], ["gradients", "sk", "--all"]):
+        with pytest.raises(SystemExit):
+            cli.main(argv)
+    assert "or --all" in capsys.readouterr().err
+    assert cli.main(["charge", "sk"]) == (["sk"], False) and cli.main(["overlaps", "--all"]) == ([], True)
 
 
 def test_the_mc_gate_compares_bit_for_bit():

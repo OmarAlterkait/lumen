@@ -284,7 +284,8 @@ def _rows(name, spec, out, health, run, orig_id=None):
                                 passed=gate(r["ratio_passed"]), reference=ref, **{k: v for k, v in r.items()
                                 if k not in ("ratio", "err", "z", "ratio_passed", "times", "mean_time")}))  # fmt: skip
         a = r["agree"]
-        rows.append(records.row("charge", name, f"sensors agree {tag}", a["stat"],
+        limit = stats.z_limit(a["n"], level=a["level"]) if a["n"] else None  # the largest |z| that passes
+        rows.append(records.row("charge", name, f"sensors agree {tag} (largest |z|)", a["stat"], limit=limit,
                                 passed=None if a["passed"] is None else gate(a["passed"]), reference=ref,
                                 **{k: v for k, v in a.items() if k != "passed"},
                                 chi2_ndf=r["chi2"] / max(r["ndf"], 1), ndf=r["ndf"], null=r["null"],
@@ -293,9 +294,10 @@ def _rows(name, spec, out, health, run, orig_id=None):
         rows.append(records.row("charge", name, f"mean time lumen - reference {tag} (ns)", mt["dt"], mt["dt_err"],
                                 z=mt["z"], passed=None if mt["passed"] is None else gate(mt["passed"]), reference=ref,
                                 t_lumen=mt["t_lumen"], t_ref=mt["t_ref"]))  # fmt: skip
-        rows.append(records.row("charge", name, f"arrival times agree {tag}", tm["ks_d"],
+        rows.append(records.row("charge", name, f"arrival times agree {tag} (KS distance)", tm["ks_d"],
                                 passed=None if tm["ks_passed"] is None else gate(tm["ks_passed"]), reference=ref,
-                                **{k: v for k, v in tm.items() if k not in ("ks_d", "ks_passed")}))  # fmt: skip
+                                limit=tm["ks_limit"], **{k: v for k, v in tm.items()
+                                                         if k not in ("ks_d", "ks_passed", "ks_limit")}))  # fmt: skip
     nr, mu = sum(r["n_ref"] for r in out), sum(r["mu"] for r in out)
     mc = sum(r["mc_var"] for r in out)
     t = stats.ratio_test(mu, mc, nr)

@@ -181,7 +181,7 @@ def test_derivatives_of_the_new_forms_match_finite_differences():
     h = tg.from_photons(m, (0.0, 120.0), 3, ph, group="pmt")
     p0 = toys.params(m)
     ev = rd.sample(h, p0, seed=2)
-    data = rd.Hits.from_list(ev.hits["sensor"], ev.hits["t"], ev.hits["q"], 3)
+    data = ev.hits
     with enable_x64():
         h64 = jax.tree_util.tree_map(lambda x: jnp.asarray(x, jnp.float64), h)
         p64 = {k: jnp.asarray(v, jnp.float64) for k, v in p0.items()}

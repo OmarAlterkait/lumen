@@ -22,7 +22,7 @@ def _setup():
     p = {k: np.asarray(v, np.float64) for k, v in toys.params(m, n_sensors=S).items()}
     p["sensors/pmt/t_offset"] = np.linspace(4.0, 6.0, S)  # a per-sensor value that differs
     ev = rd.sample(h, p, seed=3)
-    data = rd.Hits.from_list(ev.hits["sensor"], ev.hits["t"], ev.hits["q"], S)
+    data = ev.hits
     h64 = jax.tree_util.tree_map(lambda x: jnp.asarray(x, jnp.float64), h)
     return h64, {k: jnp.asarray(v, jnp.float64) for k, v in p.items()}, data
 

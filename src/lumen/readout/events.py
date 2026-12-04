@@ -1,6 +1,7 @@
 """A simulated event from the expected light: photoelectrons, hits and waveforms (pseudo-data; not differentiable).
 
     ev = lumen.readout.sample(light, params, seed=1)            # ev.pe, ev.hits, ev.waveforms
+    nll = lumen.readout.hits_nll(lumen.readout.expected_hits(light, params), ev.hits)
 
 Photoelectron counts are Poisson in each bin of the expected density (dark included), uniform within the bin (the
 density already holds the time spread and the transit offset). ``electronics`` turns given photoelectrons into hits
@@ -20,6 +21,7 @@ import numpy as np
 
 from lumen.readout.detection import density, histograms, values
 from lumen.readout.grid import check_sensors
+from lumen.readout.hits import Hits
 from lumen.sources._base import bucket
 
 _DENSITY = jax.jit(lambda h, v: density(h, v, dark=True))
@@ -32,13 +34,12 @@ NEGATIVE_SHARE = 1e-6
 class SampledEvent:
     """One simulated event: photoelectrons per sensor ``pe`` (S,), the hit list ``hits`` and ``waveforms``.
 
-    ``hits`` is a dict of arrays: ``sensor``, ``t`` (ns), ``q`` (measured units), ``n_pe`` (photoelectrons in the
-    window) and ``t_first`` (its first photoelectron, ns). ``waveforms`` (S, n) in the front end's unit, sample k
-    at ``t0 + k dt`` (ns), or None.
+    ``hits`` is the measured hit list ``hits_nll`` takes (``lumen.readout.Hits``: ``sensor``, ``t`` in ns, ``q`` in
+    measured units). ``waveforms`` (S, n) in the front end's unit, sample k at ``t0 + k dt`` (ns), or None.
     """
 
     pe: np.ndarray
-    hits: dict
+    hits: Hits
     waveforms: np.ndarray | None
     t0: float
     dt: float
@@ -57,7 +58,7 @@ def _np(v):
 
 
 def _windows(sensor, t, q, window):
-    """Return per window (sensor, first time, charge, photoelectrons) of time-sorted integration (numpy)."""
+    """Return per window (sensor, first time, charge) of time-sorted integration (numpy)."""
     order = np.lexsort((t, sensor))
     s, t, q = sensor[order], t[order], q[order]
     free = np.ones(len(t), bool)
@@ -68,10 +69,9 @@ def _windows(sensor, t, q, window):
         start = np.full(int(s.max()) + 1, np.inf)
         start[us] = t[idx[first]]
         inw = free & (t <= start[s] + window)
-        out.append((us, start[us], np.bincount(s[inw], q[inw], len(start))[us],
-                    np.bincount(s[inw], minlength=len(start))[us]))  # fmt: skip
+        out.append((us, start[us], np.bincount(s[inw], q[inw], len(start))[us]))
         free &= ~inw
-    return [np.concatenate(c) for c in zip(*out, strict=False)] if out else [np.zeros(0)] * 4
+    return [np.concatenate(c) for c in zip(*out, strict=False)] if out else [np.zeros(0)] * 3
 
 
 def electronics(model, v, sensor, t, rng, n_sensors: int, gate=None) -> SampledEvent:  # noqa: PLR0913
@@ -83,11 +83,11 @@ def electronics(model, v, sensor, t, rng, n_sensors: int, gate=None) -> SampledE
     sensor, t = np.asarray(sensor, np.int64), np.asarray(t, np.float64)
     g = model.charge.sample(rng, v["charge"], len(t))
     fe = v["frontend"]
-    ws, wt, wq, wn = _windows(sensor, t, g, float(fe["window"]))
+    ws, wt, wq = _windows(sensor, t, g, float(fe["window"]))
     acc = _padded(lambda q: model.threshold.accept(v["threshold"], q), wq) if model.threshold is not None else 1.0
     qm = wq + rng.normal(0.0, float(fe["charge_noise"]), len(wq))
     keep = (rng.random(len(wq)) < acc) & (qm > 0.0)
-    ws, wt, qm, wn = ws[keep], wt[keep], qm[keep], wn[keep]
+    ws, wt, qm = ws[keep], wt[keep], qm[keep]
     first = wt.copy()
     if model.time_walk is not None:
         shift = _padded(lambda q: model.time_walk.at(v["time_walk"], q)[0], qm)
@@ -97,10 +97,8 @@ def electronics(model, v, sensor, t, rng, n_sensors: int, gate=None) -> SampledE
         # photoelectron's time, as the likelihood does (hits_nll's Lambda_r: the windows opening in the gate); the
         # time walk then moves the recorded time, which may lie just outside the gate
         inside = (first >= gate[0]) & (first <= gate[1])
-        ws, wt, qm, wn, first = ws[inside], wt[inside], qm[inside], wn[inside], first[inside]
-    hits = dict(
-        sensor=ws.astype(np.int64), t=wt, q=qm * float(fe["charge_scale"]), n_pe=wn.astype(np.int64), t_first=first
-    )
+        ws, wt, qm = ws[inside], wt[inside], qm[inside]
+    hits = Hits.from_list(ws, wt, qm * float(fe["charge_scale"]), n_sensors)
     pe = np.bincount(sensor, minlength=n_sensors).astype(np.float64)
     if model.pulse is None or model.readout != "waveform" or gate is None:
         return SampledEvent(pe, hits, None, 0.0, 0.0)

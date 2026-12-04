@@ -34,7 +34,7 @@ print(light.arrivals.shape, float(light.arrivals.sum()))
 ```
 
 A spectrum instead of one wavelength: `spectrum=` a table of photon energies (eV) and intensities, as
-`lumen.format.calibrations.Table(energy, value)`. The position has no derivative in this version: a tangent on
+`lumen.Table(energy, value)`. The position has no derivative in this version: a tangent on
 `source/position` is refused ([known limits](../explanation/known-limits.md#derivatives-in-the-source-position)).
 
 ## Charged particles: `CherenkovSegment`, `ScintillationPoint`, `ScintillationSegment`

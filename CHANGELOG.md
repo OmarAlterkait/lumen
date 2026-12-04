@@ -3,6 +3,31 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Changed
+
+- **`lumen.readout.sample(...).hits` is a `lumen.readout.Hits`**, the hit list `hits_nll` takes: `hits_nll(e,
+  ev.hits)` works as it comes. It was a dict that `hits_nll` refused (an AttributeError). Read `ev.hits.sensor`,
+  `.t`, `.q` (sorted by sensor, then time) where a script read `ev.hits["sensor"]`; the dict's `n_pe` and `t_first`
+  (truth no likelihood reads) are gone: `simulate(..., truth=lumen.readout.Truth())` gives each detected photon.
+- **`lumen.Table`** (was only `lumen.format.calibrations.Table`) is exported at the top level and listed in api.md.
+  `Params.set` with a number for a table property now says what to give: `lumen.Table(params[key].energy, values)`,
+  or `Params.scale(key, factor)`.
+- **`python -m lumen.compare charge|events|gradients|geometry|overlaps` runs the entries named, or every one with
+  `--all`.** Without either it exits 2 asking for them; it ran every entry of every manifest given (each a detector's
+  run). Add `--all` to a script that relied on that.
+- **A value set warns at load only when its status is `unverified`**, as docs/reference/value-sets.md says. A
+  transcribed set's `provenance.warning` (what it does not take from its source) warned at every `lumen.load`: four
+  warnings on SBND, one on Super-K. It stays in the model's `provenance`, and the families' detector pages list it.
+- **The charge check's "sensors agree" and "arrival times agree" rows name their statistic and its limit**: the
+  quantities are now "sensors agree source N (largest |z|)" and "arrival times agree source N (KS distance)", each
+  row's extra holds `limit`, the value at which it would fail (its p-value at the level), and the report's and
+  `report.table`'s value column prints it, "3.45 (limit 4.05)". Records from before keep their old names.
+- Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
+  images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
+  noise and that the model's `samples` shrink it.
+
 ## 0.2.3 - 2026-12-02
 
 ### Results that change

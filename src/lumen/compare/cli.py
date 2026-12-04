@@ -16,8 +16,9 @@
 
 A check's name is a manifest entry (``lumen.compare.references``): lumen's own detectors, or a manifest given with
 ``--references`` or by a detector package (``--package PKG``: its ``REFERENCES``). Every check takes its own
-flags only (``--help`` per check). Records go to ``--out`` (default
-``./validation``), never into a reference store. The exit status is 0 when some row passes and none fails
+flags only (``--help`` per check) and runs the entries named, or every entry of the check with ``--all`` (never by
+default: an entry is a detector's run). Records go to ``--out`` (default ``./validation``), never into a reference
+store. The exit status is 0 when some row passes and none fails
 (``lumen.tools.stats.gate``: a check with nothing gated fails).
 """
 
@@ -42,7 +43,8 @@ def _parser() -> argparse.ArgumentParser:
 
     def check(name, help_):
         c = sub.add_parser(name, help=help_)
-        c.add_argument("names", nargs="*", help="manifest entries (default: every entry of the check)")
+        c.add_argument("names", nargs="*", help="manifest entries (`python -m lumen.compare list` lists them)")
+        c.add_argument("--all", action="store_true", help="every entry of the check, in place of names")
         c.add_argument("--references", action="append", default=[], help="another reference manifest (JSON)")
         c.add_argument("--package", action="append", default=[],
                        help="a detector package whose manifest (REFERENCES) to read")  # fmt: skip
@@ -114,7 +116,7 @@ def validate(a) -> int:
         sys.stdout.write(f"{path}\n")
         return 0
     ok = True
-    for name in a.names or references.names(a.check, a.references):
+    for name in references.names(a.check, a.references) if a.all else a.names:
         t0 = time.time()
         out, tag = a.out or "validation", f"{a.check}_{name}"
         if getattr(a, "merge", False):
@@ -184,6 +186,9 @@ def main(argv=None) -> int:
         return ownership.main(argv[1:])
     if head == ["geometry-file"]:  # the check on a detector file and its GDML, not a manifest entry
         return geometry.main(argv[1:])
-    a = _parser().parse_args(argv)
+    v = _parser()
+    a = v.parse_args(argv)
+    if a.check in CHECKS and bool(a.names) == a.all:
+        v.error(f"{a.check}: give the manifest entries to run (python -m lumen.compare list), or --all for every one")
     a.references = [*a.references, *package_references(a.package)]
     return validate(a)
