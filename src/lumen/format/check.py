@@ -59,8 +59,10 @@ def check_bindings(skins, borders, placement_names, error) -> None:
     count, pairs = Counter(placement_names), set()
     for name, pv1, pv2 in borders:
         for r in (pv1, pv2):
-            if count.get(r, 0) != 1:
-                raise error(f"border surface {name!r}: physvol {r!r} names {count.get(r, 0)} physical volumes; Geant4 "
+            if count.get(r, 0) == 0:
+                raise error(f"border surface {name!r}: no physical volume is named {r!r}")
+            if count[r] != 1:
+                raise error(f"border surface {name!r}: physvol {r!r} names {count[r]} physical volumes; Geant4 "
                             "binds a border to the first one only, so the border is ambiguous")  # fmt: skip
         if (pv1, pv2) in pairs:
             raise error(f"border surface {name!r}: the pair {pv1!r} -> {pv2!r} has a border already (Geant4 keeps "

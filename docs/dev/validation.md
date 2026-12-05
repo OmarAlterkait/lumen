@@ -87,28 +87,37 @@ python -m lumen.compare gate --package lumen_wc [sk wcte annie] [--base REF] --o
 python -m lumen.compare gate --package lumen_tpc --out validation/mc --envs SCRATCH_DIR
 ```
 
-It compares the working tree with a base ref of lumen (`--base`, default the latest release tag), bit for bit, in one
-job on one device. Nothing is stored or fetched: no record outlives the run, so there is no reference to re-baseline
-and no GPU model to pin.
+It compares the working trees of lumen and the package with a base release of both (`--base`, a ref both clones
+have; default lumen's latest release tag), bit for bit, in one job on one device. Run it from clones of both (lumen
+installed with `pip install -e` or on `PYTHONPATH`, the package the same way), with their release tags fetched
+(`git fetch --tags`). Nothing is stored or fetched: no record outlives the run, so there is no reference to
+re-baseline and no GPU model to pin.
 
-- The base is installed from its commit with its own pinned dependencies (its own tallymap and jax) into an isolated
-  environment under `--envs` (default `LUMEN_GATE_ENVS`, else lumen's cache root), kept per commit, with its own
-  caches. A first run per commit installs it (minutes; a few GB with JAX's CUDA libraries).
+- Each side runs entirely from its own trees, in its own process: the base is lumen at the base ref with the
+  package's clone checked out at the same ref, the working side both clones as they are. A release that moves the
+  package onto a new lumen API (lumen-wc and lumen-tpc 0.2.4 on `lumen.MadeRecipe`) is so compared with the last
+  release as it was.
+- The base's lumen is installed from its commit with its own pinned dependencies (its own tallymap and jax) into an
+  isolated environment under `--envs` (default `LUMEN_GATE_ENVS`, else lumen's cache root), kept per commit, with its
+  own caches; the package's checkout sits beside it. A first run per commit installs it (minutes; a few GB with JAX's
+  CUDA libraries).
+- Each side starts `python -I` (no PYTHONPATH, user site or script directory) on `src/lumen/compare/gate_side.py`,
+  which puts its side's trees first on the import path and refuses to run when lumen or the package is imported from
+  anywhere else (another installation shadowing the tree): a pass never comes from the wrong side.
 - Every `mc` entry of the package's manifest names a detector and the parameter keys to differentiate. The working
-  tree writes the entry's photons once: 65,536 isotropic rows at the sources of the gradients entry of the same name.
-  Each side converts the detector with its own lumen and the package's recipe, and writes its record: 16 seeds ×
-  65,536 photons, the arrivals and the forward derivatives along each key, with its environment (lumen, tallymap,
-  jax, the device). `src/lumen/compare/gate_side.py` does both, run by path under each side's python and using only
-  lumen's public API.
+  trees write the entry's photons once: 65,536 isotropic rows at the sources of the gradients entry of the same name.
+  Each side converts the detector with its own lumen and its own package's recipe, and writes its record: 16 seeds ×
+  65,536 photons, the arrivals and the forward derivatives along each key, with its environment (lumen, the package,
+  tallymap, jax, the device), using only lumen's public API.
 - The records are compared array by array. The output names the environment entries that differ, then per array
   whether it is bitwise identical, how many cells differ and the totals' relative change. Exit 0 when every array of
   every entry is identical.
 
-A change meant to keep results passes. A change meant to alter outputs fails by design, and the gate says so; such a
+A change meant to keep results passes. A change meant to alter outputs (in lumen or in the package's recipes and value
+sets) fails by design, and the gate says so: explain each entry that differs by the change that moved it. Such a
 change is validated by the Geant4 charge check and the gradient check (`python -m lumen.compare charge|gradients`),
 and, for the expected size of a physics change, by `python -m lumen.compare mc agree` on records of independent
-seeds (`mc run --seed0 1000`). The base cannot run a package whose recipes need what the base does not have: then the
-gate fails to run and names the side that broke; give a `--base` that can.
+seeds (`mc run --seed0 1000`).
 
 ## The absorbing Fresnel derivative
 

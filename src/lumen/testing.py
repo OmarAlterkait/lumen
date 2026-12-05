@@ -12,6 +12,10 @@ own readout numbers. ``notebooks``, ``check_notebooks_clean`` and ``run_notebook
 
     for path in lumen.testing.notebooks(ROOT / "notebooks"):          # NN_*.ipynb, in order
         lumen.testing.run_notebook(path, work)                      # a fresh kernel in ``work``; written with outputs
+
+A package's ``tests/conftest.py`` takes lumen's test-process setup, ``pytest_configure``, by importing it:
+
+    from lumen.testing import pytest_configure  # noqa: F401 -- the test process leaves the GPU to the notebooks
 """
 
 from __future__ import annotations
@@ -102,6 +106,16 @@ def check_notebooks_clean(paths) -> None:
         _check(not any(c.get("outputs") or c.get("execution_count") for c in code), f"{path}: committed with outputs")
 
 
+def pytest_configure(config) -> None:
+    """Set the test process's JAX device memory before any test starts it: taken as needed
+    (``XLA_PYTHON_CLIENT_PREALLOCATE=false``, unless set), not JAX's default 75 % of the GPU at the first operation.
+    The notebooks run beside it, each kernel a process of its own on the same GPU (``run_notebook``): a test process
+    holding three quarters of an 11 GB GPU for an in-process test left notebook 03 out of memory."""
+    from lumen import _env
+
+    _env.no_preallocation()
+
+
 def run_notebook(path, work, *, timeout: int = 1800):
     """Run a notebook end to end in a fresh kernel in directory ``work`` (``timeout`` s per cell); write it there with
     its outputs (``<package>_<name>.executed.ipynb``) whether or not it ran through; return the executed notebook."""
@@ -129,4 +143,4 @@ def histograms(model, gate, n_sensors: int, photons: dict, *, group: str):
 
 
 __all__ = ["check_notebooks_clean", "check_readout_gates", "check_references_gate", "check_value_set", "histograms",
-           "load_value_set", "notebooks", "run_notebook"]  # fmt: skip
+           "load_value_set", "notebooks", "pytest_configure", "run_notebook"]  # fmt: skip

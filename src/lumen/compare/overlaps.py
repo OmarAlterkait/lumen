@@ -34,12 +34,14 @@ TOYS = Path(__file__).with_name("toys")  # the toys' GDMLs and sources (their re
 SEED = 3
 
 
-def toy_detector(gdml, spec, toy):
-    """Return the toy's detector, converted once into the cache (keyed by the GDML's content)."""
+def toy_detector(gdml, spec):
+    """Return the toy's detector (named for its GDML), converted once into the cache (keyed by the GDML's content):
+    a manifest's ``convert`` (gdml, recipe)."""
+    toy = Path(gdml).stem
     group = SensorGroup("slab", rule="any_entry", lv=spec["sensor_lv"], settings={"entry_efficiency": 1.0})
     recipe = Recipe(toy, spec["world"], groups=(group,))
     sha = sha256_file(gdml).removeprefix("sha256:")[:16]  # and the file's name, which the detector file records
-    out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{Path(gdml).stem}-{sha}.lumen"
+    out = _env.cache_dir() / "validate" / "toys" / f"{toy}-{sha}.lumen"
     return lumen.load(api._convert_once(gdml, recipe, out))  # a cache entry: concurrent runs place it once
 
 
@@ -78,7 +80,7 @@ def check(name, *, extra=()) -> list:
     for toy in spec["toys"]:
         ref = spec["recipe"].format(toy=toy)  # each toy's reference: a recipe (python -m lumen.compare reference build)
         d = references.product(ref, spec, extra)  # Geant4 on the toy's overlap-free export
-        det = toy_detector(TOYS / f"{toy}.gdml", spec, toy)
+        det = toy_detector(TOYS / f"{toy}.gdml", spec)
         f, ef, tl, etl, q, health = lumen_toy(det, spec, toy in spec["isotropic"])
         fg, eg, tg, etg, n_g4 = geant4(d)
         z = (f - fg) / np.hypot(ef, eg) if np.hypot(ef, eg) > 0 else 0.0

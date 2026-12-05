@@ -6,7 +6,7 @@ lined with a black sheet, with 12 disc PMTs. The file was written with two delib
 exporters produce, so that you can see how lumen reports them.
 
 Every code block comes from `examples/your_own_detector.py` and `examples/compare_with_geant4.py`, which run as they
-stand. The outputs shown are from lumen 0.2.2 on an NVIDIA A100.
+stand. The outputs shown are from lumen 0.2.2 on an NVIDIA A100; 0.2.4 prints the same.
 
 ```bash
 export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations && mkdir -p $LUMEN_DETECTORS

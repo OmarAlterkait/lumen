@@ -422,7 +422,14 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     assert len(blocks) > 1 and sum(b - a for a, b in spans) == sum(x.n_sensors for x in r)
     assert [b.arrivals for b in blocks] == [True] + [False] * (len(blocks) - 1)
     assert start(floats + k * hist, end=hist).end == hist  # the histograms fit their share beside the cells
-    with pytest.raises(MemoryError, match="histograms built from them at the run's end"):
+    with pytest.raises(MemoryError, match="histograms built from them at the run's end") as e:
+        start(floats + k * hist - 1.0, end=hist)
+    # the bytes it compares (the end against one launch's share) and remedies that act on them: neither the samples
+    # nor the chunk does (0.2.4 advised "a smaller chunk", which failed the same way)
+    assert f"over the {(hist - 1.0) / 1e9:.2f} GB that one launch may take" in str(e.value)
+    assert "do not change these bytes" in str(e.value) and "smaller chunk" not in str(e.value)
+    monkeypatch.setattr(_memory, "_pool", lambda backend: {"bytes_limit": 1.0})  # a GPU's pool
+    with pytest.raises(MemoryError, match="XLA_PYTHON_CLIENT_MEM_FRACTION"):
         start(floats + k * hist - 1.0, end=hist)
     pieces = [_memory.pieces(n, m) for n, m in ((10, 10), (10, 9), (10, 5), (10, 4), (10, 1), (3, 1))]
     assert pieces == [1, 2, 2, 4, 10, 3]  # a power of two, or one unit each

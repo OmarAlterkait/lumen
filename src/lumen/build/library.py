@@ -39,7 +39,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import warnings
 import weakref
 from collections import Counter
 from dataclasses import dataclass
@@ -456,9 +455,9 @@ def border_bindings(df, tree) -> dict:
     mother (or the sibling enclosing it, ``outside_volume``) and that volume -> the detector placement are bound,
     the mother as the tree's outside
     (the last never crossed: the outside holds no photon). A border whose first volume lies outside the kept
-    detector is dropped with a warning: Geant4 consults a border only for a photon in its first volume, and lumen
-    tracks no light outside. Fail closed otherwise when a border matches nothing (the detector placement -> a
-    sibling outside it: the outside is one region, see ``outside_volume``).
+    detector is dropped, silently (it changes nothing lumen tracks): Geant4 consults a border only for a photon in
+    its first volume, and lumen tracks no light outside. Fail closed otherwise when a border matches nothing (the
+    detector placement -> a sibling outside it: the outside is one region, see ``outside_volume``).
     """
     lv_of = {p.name: p.volume for p in df.placements}  # physvol -> its LV
     x, det_lv = binding.outside_volume(df), schema.detector_lv(df)
@@ -478,22 +477,17 @@ def border_bindings(df, tree) -> dict:
             return None
         return (a, b)  # touching, or across coincident faces (one that no coincident face joins: refused by lookup)
 
-    out, dropped = {}, []
+    out = {}
     for border in df.borders:
         a, b = border.pv1, border.pv2
         k = key(a, b)
         if k is None and a not in have:
-            dropped.append(border.name)  # its first volume lies outside the kept detector: never consulted
-            continue
+            continue  # its first volume lies outside the kept detector: never consulted
         if k is None:
             raise lookup.OpticsError(f"bordersurface {border.name!r} ({a!r} -> {b!r}): no adjacent world instances "
                                       "(a border from the detector volume to a volume outside it other than its "
                                       "mother or an enclosing sibling: lumen's outside is one region)")  # fmt: skip
         out[k] = border.surface
-    if dropped:
-        warnings.warn(f"{len(dropped)} border surfaces start outside the kept detector and are dropped (e.g. "
-                      f"{dropped[:3]}): Geant4 consults them only for light outside the detector volume, which lumen "
-                      "does not track. This is correct; the recipe needs no action", stacklevel=2)  # fmt: skip
     return out
 
 

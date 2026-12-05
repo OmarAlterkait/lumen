@@ -6,8 +6,8 @@
 #
 # Runs, from lumen's top directory: the physics tier, the unit tests marked slow, the example scripts; then for each
 # family repository given: its tests (the notebooks included), and its MC gate, every "mc" check of its manifest
-# (lumen's base ref, GATE_BASE or by default the latest release tag, against this tree, bit for bit on this GPU; the
-# base's environment under GATE_ENVS, else LUMEN_GATE_ENVS or lumen's cache root).
+# (lumen and the family at the base release, GATE_BASE or by default lumen's latest release tag, against both working
+# trees, bit for bit on this GPU; the base's environment under GATE_ENVS, else LUMEN_GATE_ENVS or lumen's cache root).
 # Run it inside a GPU allocation of your site (a Slurm job, for example); it starts no job itself. Outputs go to
 # $OUT (default: a new temporary directory).
 set -euo pipefail

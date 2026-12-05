@@ -367,7 +367,11 @@ def test_borders_at_the_detector_volume_are_bound_as_geant4_binds_them(border, w
 
 @pytest.mark.parametrize("border", [("sib", "tank"), ("sib", "det")])  # wholly outside; from outside into it
 def test_a_border_from_outside_the_detector_volume_is_dropped(border):
-    with pytest.warns(UserWarning, match="needs no action"):
+    """Silently: it changes nothing lumen tracks (0.2.4 warned at every load of ANNIE that this was correct)."""
+    import warnings
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
         assert glue.border_bindings(*_cut(border)) == {}
 
 
