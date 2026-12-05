@@ -340,14 +340,14 @@ non-owner less its owners, a protruding daughter within its mother).
 **Who is affected.** MicroBooNE's public GDML places its three wire planes as siblings of `volTPCActive`, inside it
 but for 1 mm at each end in z: the planes own that region, so their 8,254 wires are seen from the active volume. Of
 100,000 rays uniform in `volTPCActive`, isotropic, 4,501 meet a wire first (a wire solid lies before Geant4's first
-opaque volume on 4,503 of the same rays), and the light reaching the PMTs from a uniform 128 nm source falls by 22 %.
-So lumen differs from Geant4 on MicroBooNE's own GDML by 0.784 in charge; the charge check gates against Geant4 on the
-overlap-free GDML, where it agrees, and reports Geant4 on the two files, which differ by the same 0.784
-(validation.md, References). The geometry check likewise gates on the export (every point agrees) and reports the
-original, where the planes' points are Titanium for lumen and LAr for Geant4.
-The PMT lens owns the coincident underside, the end caps own their overlaps with the TPC, and the
-TPC and the end caps, which stick 8 to 19 cm out of the cryostat, end at the cryostat's wall. Geant4 10.7.4's
-CheckOverlaps finds nothing on the overlap-free GDML, and on 100,000 rays from the TPC's box its first volume is
-lumen's on 99,994. SBND's ullage owns its overlap with the field cage. ANNIE's holders, LAPPDs and two black sheets
+opaque volume on 4,503 of the same rays), and the light reaching the PMTs from the charge check's five 128 nm sources
+falls by 21 %. So lumen differs from Geant4 on MicroBooNE's own GDML (`microboonev12.gdml`) by 0.792 in charge; the
+charge check gates against Geant4 on the overlap-free GDML, where it agrees, and reports Geant4 on the two files, which
+differ by the same 0.792 (validation.md, References). The geometry check likewise gates on the export (every point in
+the detector volume agrees) and reports the original, where the planes' points are Titanium for lumen and LAr for
+Geant4. The PMT lens owns the coincident underside, and each PMT's volume its overlap with a light-guide paddle.
+(The ray counts and Geant4 10.7.4's CheckOverlaps, which found nothing on the overlap-free GDML, with lumen's first
+volume on 99,994 of 100,000 rays from the TPC's box, were measured on `microboone.gdml`, the file lumen-tpc shipped
+before 0.2.4, whose TPC is the same.) SBND's ullage owns its overlap with the field cage. ANNIE's holders, LAPPDs and two black sheets
 own their overlaps with the tessellated frame (CheckOverlaps: nothing on the export; 99,995 of 100,000 rays through
 the frame region agree).

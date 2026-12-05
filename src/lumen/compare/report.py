@@ -35,8 +35,9 @@ def _verdict(r):
 
 
 def _table(rows, cols):
+    """Return a Markdown table; a cell's own "|" (a quantity's "largest |z|") is escaped, so it stays one cell."""
     head = "| " + " | ".join(c for c, _ in cols) + " |\n|" + "---|" * len(cols) + "\n"
-    return head + "".join("| " + " | ".join(f(r) for _, f in cols) + " |\n" for r in rows)
+    return head + "".join("| " + " | ".join(str(f(r)).replace("|", "\\|") for _, f in cols) + " |\n" for r in rows)
 
 
 def _latest(rows):

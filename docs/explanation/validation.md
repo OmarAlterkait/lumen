@@ -73,9 +73,12 @@ placement check reports (a contact within the tolerance is none); everything els
 and placements, so a detector without overlaps exports as it is. On a GDML whose volumes really overlap, Geant4's answer depends on the path each photon
 takes, so the same sources run on the original GDML are reported beside the gate, never gated: the charge check shows
 lumen against Geant4 on the original GDML, and Geant4 on the export against Geant4 on the original (the overlap
-effect), and the geometry check probes both files. An
+effect), and the geometry check probes both files. The geometry check's verdict counts the points in the detector
+volume, the region lumen transports light in and the export resolves (lumen's scene as simulated places the point
+inside it, or Geant4 places it in the detector's placement or one below it); points of the detector's box outside it
+are counted and reported (`mismatch_outside_detector`), never failed. An
 export product names its original run (`producer.export.original` in the manifest). MicroBooNE's wire planes overlap
-`volTPCActive`: Geant4 on the export sees 0.784 of the light Geant4 on the original GDML sees. On a detector without real overlaps the ratio is consistent
+`volTPCActive`: Geant4 on the export sees 0.792 of the light Geant4 on the original GDML sees. On a detector without real overlaps the ratio is consistent
 with 1.
 
 Any other simulation of a detector (the experiment's own software on another Geant4 build) is reported beside a

@@ -65,9 +65,27 @@ now, and what to do.
   moves by -11 % to +7 % per source (-2.7 % in all); lumen against Geant4 on the new export 0.99991 ± 0.00088, Geant4
   export / original 0.792 (0.784 before). Convert `lumen_tpc:microboone` again; build the MicroBooNE g4ref references
   again (new keys).
+- **lumen-tpc: ICARUS is the geometry its Geant4 stage loads, `icarus_refactored_nounderscore_20230918.gdml`.**
+  icaruscode's `larg4_icarus.fcl` reaches icarusalg's `geometry_icarus.fcl`, which names the 2023 file; lumen-tpc
+  shipped `icarus_complete_20220518_overburden.gdml`, which only the detector-simulation stages still name. The two
+  files differ in names only (the CRT volumes lose their underscores; the 6220 polystyrene volumes become 11); every
+  volume inside the cryostats and all 360 PMTs are the same. Light per sensor at `icarus.cfg`'s five sources, the
+  three ICARUS parameters' bounds and their closure fits are bit for bit the same. Convert `lumen_tpc:icarus` again;
+  build the ICARUS g4ref references again (new keys).
+- **The geometry check counts the points in the detector volume.** `lumen.compare.geometry` probes the detector
+  volume's bounding box; points of the box outside the detector volume (the room around a detector's cryostat, the
+  vacuum around a water tank) are now reported (`mismatch_outside_detector`), not failed: lumen transports no light
+  there and the export resolves overlaps only inside it. Of the 13 lumen-tpc and lumen-wc detectors, only
+  MicroBooNE's verdict changes (the export: 4 mismatches, all outside its detector volume, failed; now passes). No
+  excluded point lies in lumen's scene, and none is in a material with a refractive index but ANNIE's air around its
+  tank. A report's rate is now over the points in the detector volume (MicroBooNE's original: 0.852, was 0.934 over
+  the box).
 
 ### Fixed
 
+- **A report's quantity with a `|` stays one table cell.** `lumen.compare.report` wrote a quantity's name into its
+  Markdown table as is; "sensors agree source N (largest |z|)" split the row into extra columns. Cells now escape
+  `|`.
 - **The diffusion jump's clearance table holds pass A's pieces a part at a time.** A detector's first run with the
   jump built every (box, block of nodes) piece of the bound's pass A on the host before evaluating any: DUNE FD1's
   1x2x6 workspace (its wires) peaked at 36.8 GB of host memory in its first `simulate` (0.2.3 the same), and a 19 GB
