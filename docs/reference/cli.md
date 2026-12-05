@@ -54,7 +54,7 @@ Scripts in the clones, for rebuilding inputs, value sets, references and pages. 
 | lumen-tpc `tools/transcribe.py` | lumen-tpc's value sets and LArSoft optics tables from sbndcode, larsim, LArSoft, uboone | `python lumen-tpc/tools/transcribe.py --help` |
 | lumen-tpc `tools/dune_values.py` | DUNE's value sets from duneopdet's `opticaldetectorservices_dune.fcl` (written into `src/lumen_tpc/sensor_values/`) | `cd lumen-tpc && python tools/dune_values.py opticaldetectorservices_dune.fcl` |
 | lumen-tpc `tools/icarus_inputs.py` | ICARUS's three inputs from icarusalg and icaruscode | `python lumen-tpc/tools/icarus_inputs.py --help` |
-| `python -m lumen_tpc.microboone_optics` | the MicroBooNE GDML with LArSoft's optics, which its g4ref references read | `xz -dc lumen-tpc/src/lumen_tpc/gdml/microboone.gdml.xz > microboone.gdml && python -m lumen_tpc.microboone_optics microboone.gdml microboone_optics.gdml` |
+| `python -m lumen_tpc.microboone_optics` | the MicroBooNE GDML with LArSoft's optics, which its g4ref references read | `xz -dc lumen-tpc/src/lumen_tpc/gdml/microboonev12.gdml.xz > microboonev12.gdml && python -m lumen_tpc.microboone_optics microboonev12.gdml microboone_optics.gdml` |
 
 `lumen.compare.gate_side` (run by `gate` in each environment) and lumen-wc's `refs/wcsim/annie_v2_merge.py` (how
 ANNIE's GDML was made, `refs/README.md`) are not meant to be run by hand.

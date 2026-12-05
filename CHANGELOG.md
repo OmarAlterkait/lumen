@@ -57,6 +57,14 @@ now, and what to do.
   was made from; `x0=` among the fit settings still chooses another), and `CoverageResult.converged` (T,) says which
   toys converged with every error finite; `pulls` (C, P) and `covered` are of those only, and `fits` / `sigma` keep
   every toy. Coverage numbers change; a script reading `len(cov.pulls)` as the number of toys reads the converged ones.
+- **lumen-tpc: MicroBooNE is the geometry its simulation loads, `microboonev12.gdml`, with its 32 PMTs.** lumen-tpc
+  shipped ubcore's `microboone.gdml`, the MCC5 geometry (MicroBooNE's default until 2015: 30 PMTs on an idealised
+  grid); ubcore's `geometry_microboone.fcl` has loaded `microboonev12.gdml` since 2018 (through v11_01_00). The
+  detector file now has 32 sensors, at the PMTs' surveyed places; the 4 light-guide paddles hold no optical detector
+  (LArSoft's are the `volOpDetSensitive` volumes) and are opaque acrylic. Light at `microboone.cfg`'s five sources
+  moves by -11 % to +7 % per source (-2.7 % in all); lumen against Geant4 on the new export 0.99991 ± 0.00088, Geant4
+  export / original 0.792 (0.784 before). Convert `lumen_tpc:microboone` again; build the MicroBooNE g4ref references
+  again (new keys).
 
 ### Fixed
 
