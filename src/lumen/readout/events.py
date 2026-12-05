@@ -137,7 +137,7 @@ def sample(light, params, *, seed: int) -> SampledEvent:
     bound = np.asarray(_ROUNDING(h, v), np.float64)
     bad = np.flatnonzero(neg > bound)
     if bad.size:
-        i = bad[np.argmax(neg[bad] / np.maximum(bound[bad], 1e-300))]
+        i = bad[np.argmax(neg[bad])]
         raise ValueError(f"sample: the expected density of sensor(s) {bad[:8].tolist()} of group {h.group!r} is "
                          f"negative beyond its floating-point rounding (sensor {int(i)}: negative bins of l2 norm "
                          f"{neg[i]:.3g}, rounding at most {bound[i]:.3g}): not a rounding of the readout's "

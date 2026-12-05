@@ -151,7 +151,8 @@ readout/detection.py | masses_row_bytes | 4 | 1 | derivable | float32 bytes (CEL
 readout/detection.py | density_row_bytes | 4 | 1 | derivable | float32 bytes (CELL_BYTES) / a stated count; read in place
 readout/detection.py | masses | 4 | 1 | derivable | float32 bytes (CELL_BYTES) / a stated count; read in place
 readout/detection.py | n_bins | 1e-09 | 1 | choice | no stated reason in place
-readout/events.py | <module> | 1e-06 | 1 | choice | no stated reason in place
+readout/detection.py | fft_rounding | 4.0 | 2 | structural | exact math (Higham Thm 24.2: gamma_4 = 4u / (1 - 4u))
+readout/detection.py | fft_rounding | 3.0 | 1 | structural | exact math (three transforms: two forward, one inverse)
 readout/events.py | _windows | 3 | 1 | structural | the 3 arrays of a window (a count)
 readout/events.py | _waveforms | 1e-09 | 1 | choice | no stated reason in place
 readout/fill.py | plan | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
@@ -188,6 +189,7 @@ sensors/components.py | <module> | 6.0 | 2 | structural | exact math (cubic B-sp
 sensors/components.py | GaussExpCharge._tau | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | GaussExpCharge._log_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/components.py | GaussExpCharge._log_pdf2 | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | stated in place: a table's width is a quarter bin, nodes at a sixteenth (decision 33: the measured spacing)
 sensors/components.py | TableCharge._moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | BiGaussPulse.shape | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/features.py | polar_angle | 1e-30 | 1 | choice | no stated reason in place
