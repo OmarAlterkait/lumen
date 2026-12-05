@@ -11,4 +11,5 @@ OUT=${1:-g4ref}
 # shellcheck disable=SC2046
 g++ -O2 -std=c++17 $(geant4-config --cflags | sed 's/-std=c++11//') -Wno-shadow -o "$OUT" "$HERE/../../src/lumen/compare/g4ref.cc" \
   $(geant4-config --libs) -lxerces-c
-"$OUT" --help | head -3
+"$OUT" --help > /dev/null  # it runs (its usage is long; head would close the pipe under pipefail: exit 141)
+echo "built $OUT"

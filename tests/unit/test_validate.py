@@ -467,6 +467,23 @@ def test_each_check_takes_its_own_flags_only(tmp_path, monkeypatch):
     assert cli.main(["geometry", "sk", "--g4ref", "g4"]) == ("geometry", ["sk"], "g4")
 
 
+def test_a_geometry_check_outside_lumen_sim_fails_in_one_line(monkeypatch, capsys):
+    """Without lumen-sim's tool chain (and no --g4ref) the geometry check cannot run Geant4: a FAIL line naming both
+    remedies, not a RecipeError traceback."""
+    from lumen.compare import cli, geometry, recipes
+
+    def outside(*a, **k):
+        raise recipes.RecipeError("a reference is built in the lumen-sim image")
+
+    monkeypatch.setattr(geometry, "validate", outside)
+    assert cli.main(["geometry", "wcte"]) == 1
+    out = capsys.readouterr().out
+    assert (
+        out == "geometry wcte: FAIL: a reference is built in the lumen-sim image (or give --g4ref, a g4ref binary: "
+        "tools/g4ref/build.sh)\n"
+    )
+
+
 def test_a_check_runs_the_entries_named_or_all_of_them_only_when_asked(monkeypatch, capsys):
     """A check without entry names runs nothing: it asks for names or ``--all`` (every entry is many detectors)."""
     from lumen.compare import cli

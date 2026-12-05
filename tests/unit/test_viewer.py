@@ -400,6 +400,16 @@ def test_a_port_in_use_is_reported_before_the_scene_is_built(monkeypatch, capsys
         taken.server_close()
 
 
+def test_without_the_view_extra_the_command_line_says_what_to_install(monkeypatch, capsys):
+    """One line naming the package to add to this environment, not a traceback (nor a reinstall of lumen from main)."""
+    monkeypatch.setattr(mesh, "_mf", None)
+    monkeypatch.setattr(scene, "build", lambda *a, **k: pytest.fail("built without the extra"))
+    assert server.main(["tank.gdml", "--out", "x.json"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("lumen.viewer needs manifold3d") and 'pip install "manifold3d' in err
+    assert err.count("\n") == 1
+
+
 def test_the_command_line_parses():
     a = server.parser().parse_args(["lumen_wc:sk", "--port", "9000", "--open", "--up", "y", "--range", "300", "600",
                                     "--token", "abc-1_2"])  # fmt: skip

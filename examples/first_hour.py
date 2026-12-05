@@ -3,8 +3,9 @@
     export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations     # where your calibrations go (any directory)
     python examples/first_hour.py
 
-Writes the converted detector, the calibration and two figures (if matplotlib is installed) into ./lumen-examples
-(or $LUMEN_EXAMPLES_OUT). Run it on a GPU node; on a CPU it works too, but compiles slowly.
+Writes the converted detector and two figures (if matplotlib is installed) into $LUMEN_EXAMPLES_OUT, else
+"examples" under lumen's cache root (example_tank.OUT), and the calibration into $LUMEN_DETECTORS. Run it on a GPU
+node; on a CPU it works too, but compiles slowly.
 """
 # ruff: noqa: T201, TID251, D103  (an example script: it prints, reads its output directory from the environment)
 # fmt: off

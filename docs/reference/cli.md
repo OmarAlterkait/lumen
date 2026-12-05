@@ -17,7 +17,7 @@ A check's name is an entry of a reference manifest: lumen's own, or a detector p
 | Command | What it does | Example |
 |---|---|---|
 | `list` | every check of the manifests and its entries | `python -m lumen.compare list --package lumen_tpc` |
-| `reference list` | each reference recipe and its state (`missing`, `k/N chunks`, `built`) | `python -m lumen.compare reference list --package lumen_wc` |
+| `reference list` | each reference recipe and its state (`not prepared`, `missing`, `k/N chunks run`, `k/N chunks`, `built`) | `python -m lumen.compare reference list --package lumen_wc` |
 | `reference build` | build a Geant4 or WCSim reference from its recipe, into `LUMEN_DATA` (*lumen-sim*; [references](../howto/references.md)) | `python -m lumen.compare reference build wcte-g4ref-export --package lumen_wc --chunks 0-13 --jobs 32` |
 | `charge` | light per sensor against a reference run (*GPU*) | `python -m lumen.compare charge wcte_g4 --package lumen_wc --detector-file wcte.lumen --photons-factor 0.1` |
 | `events` | Geant4 events' light against lumen's from the same steps (*GPU*; reads the events reference you build, one event per chunk: `reference build sk-g4ref-events-export --package lumen_wc --chunks 0-9`) | `python -m lumen.compare events sk_events --package lumen_wc --detector-file sk.lumen` |

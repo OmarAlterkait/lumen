@@ -284,8 +284,10 @@ def main(argv=None) -> int:
     ap.add_argument("--write-points", help="write the probe points to this file (mm, for g4ref --probe) and exit")
     ap.add_argument("--probe-csv", help="Geant4's answers: the CSV of g4ref --probe run elsewhere on those points")
     ap.add_argument("--out", help="the result directory (required unless --write-points)")
-    ap.add_argument("--uniform", type=int, default=20000)
-    ap.add_argument("--surface", type=int, default=20000)
+    ap.add_argument("--uniform", type=int, default=20000, help="points drawn uniformly in the detector volume's box")
+    ap.add_argument(
+        "--surface", type=int, default=20000, help="points in pairs just inside and outside solids' surfaces"
+    )
     a = ap.parse_args(argv)
     if a.write_points:
         from lumen.format import io

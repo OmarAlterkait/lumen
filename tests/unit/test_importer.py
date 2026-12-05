@@ -122,7 +122,7 @@ def test_a_changed_file_is_refused(tmp_path):
     "old,new,match",
     [
         ('value="0.1">', ">", "no 'value' attribute"),
-        ('<physvolref ref="pmt0x10"/>', '<physvolref ref="pmtX"/>', "names 0 physical volumes"),
+        ('<physvolref ref="pmt0x10"/>', '<physvolref ref="pmtX"/>', "no physical volume is named 'pmtX'"),
         ('name="pmt0x20"', 'name="pmt0x10"', "names 2 physical volumes"),
         (
             "</structure>",

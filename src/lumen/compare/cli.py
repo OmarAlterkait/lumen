@@ -30,6 +30,7 @@ import time
 from pathlib import Path
 
 from lumen.compare import charge, event, geometry, gradients, mc, overlaps, ownership, records, references, report
+from lumen.compare.recipes import RecipeError
 from lumen.tools import stats
 
 CHECKS = ("charge", "events", "gradients", "geometry", "overlaps")
@@ -137,8 +138,10 @@ def validate(a) -> int:
             except references.ReferenceUnavailableError as e:  # a reference its user makes, not made: not a failure
                 sys.stdout.write(f"{a.check} {name}: skipped: {e}\n")
                 continue
-            except references.ReferenceStoreError as e:  # an unknown name, a product missing or changed: a failure
-                sys.stdout.write(f"{a.check} {name}: FAIL: {e}\n")
+            except (references.ReferenceStoreError, RecipeError) as e:  # an unknown name, a product missing
+                # or changed, a Geant4 run outside lumen-sim's tool chain: a failure, stated in one line
+                hint = " (or give --g4ref, a g4ref binary: tools/g4ref/build.sh)" if a.check == "geometry" else ""
+                sys.stdout.write(f"{a.check} {name}: FAIL: {e}{hint}\n")
                 ok = False
                 continue
             if getattr(a, "shard", None):

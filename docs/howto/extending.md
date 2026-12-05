@@ -80,7 +80,7 @@ def cos_m_led(m):
     return led
 ```
 
-`lumen.tools.extend.check_source(src, logpdf)` compares a source's weighted directions with a density you give (a
+`check_source(src, logpdf)` (`from lumen.tools.extend import check_source`) compares a source's weighted directions with a density you give (a
 chi^2 in cells of equal solid angle).
 
 ## 3. Write a sensor response
