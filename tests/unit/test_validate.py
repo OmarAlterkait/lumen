@@ -207,6 +207,23 @@ def test_a_statistic_without_its_own_scale_is_shown_with_the_limit_it_passes_bel
     assert "| 3.45 (limit 4.05) |" in report.table([row])
 
 
+def test_a_quantity_with_a_pipe_stays_one_cell(tmp_path):
+    """The per-sensor row's quantity holds "|z|": the report escapes it, so the row keeps its columns, its verdict and
+    its place in the gated count."""
+    import re
+
+    rows = [records.row("charge", "toydet", "sensors agree source 0 (largest |z|)", 3.45, limit=4.05, passed=True,
+                        reference="toyref"),
+            records.row("charge", "toydet", "ratio", 1.0, 0.01, passed=True, reference="toyref")]  # fmt: skip
+    records.write(rows, tmp_path / "out", "charge_toydet")
+    md = report.markdown(records.read([tmp_path / "out"]))
+    lines = [ln for ln in md.splitlines() if ln.startswith("| toydet |")]
+    head = next(ln for ln in md.splitlines() if ln.startswith("| detector |"))
+    cells = lambda ln: len(re.split(r"(?<!\\)\|", ln))  # noqa: E731
+    assert len(lines) == 2 and all(cells(ln) == cells(head) for ln in lines)
+    assert "| charge | toydet | 2 of 2 |" in md and "(largest \\|z\\|)" in md
+
+
 def test_the_pass_rules_and_the_statistics():
     # three standard deviations above the null, no floor: Pearson terms (1, 2), or the null of the terms given
     assert stats.chi2_passes(1.04, 11096) and not stats.chi2_passes(1.041, 11096)
@@ -869,3 +886,38 @@ def test_a_placement_name_alone_is_reported_and_a_material_or_surface_mismatch_f
     _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])  # the same material, but B carries a skin A has not: fails
     r = geometry.compare(skinned, "toy.gdml", "g4ref", tmp_path / "c")
     assert r["placement_mismatch"] == 1 and r["placement_name_only"] == 0 and r["mismatch_outside_meshes"] == 1
+
+
+def test_the_geometry_verdict_counts_the_points_in_the_detector_volume(monkeypatch, tmp_path):
+    """A mismatch outside the detector volume (its box reaches the surroundings: overlapping siblings there that lumen
+    neither transports light in nor resolves) is reported, not failed; one inside fails, whichever side places the
+    point inside: lumen's scene as simulated, or Geant4 in a placement of the detector."""
+    from lumen.compare import geometry
+
+    # points: 0 outside on both sides, a material mismatch; 1 inside as lumen simulates it; 2 inside by Geant4's name
+    lum = _located(_overlap_df(), ["Foam", "LAr", "LAr"], ["pvA", "pvA", "pvA"])
+    lum["used_inst"] = np.array([-1, 0, -1])
+    lum["detector_pv"] = {"pvB"}
+    _probe(monkeypatch, ["Air", "LAr", "LAr"], ["pvA", "pvA", "pvB"])
+    r = geometry.compare(lum, "toy.gdml", "g4ref", tmp_path / "a")
+    assert r["detector_points"] == 2 and r["mismatch_outside_detector"] == 1 and r["mismatch_in_detector"] == 0
+    _probe(monkeypatch, ["Air", "LAr", "STEEL"], ["pvA", "pvA", "pvB"])  # Geant4 has steel in the detector: fails
+    r = geometry.compare(lum, "toy.gdml", "g4ref", tmp_path / "b")
+    assert r["mismatch_in_detector"] == 1 and r["mismatch_outside_detector"] == 1
+
+
+def test_the_detector_volume_s_names_are_its_placement_and_every_one_below_it(monkeypatch):
+    from types import SimpleNamespace as V
+
+    from lumen.build import lowering
+    from lumen.compare import geometry
+
+    pl = [V(name="pvDet0x1", volume="Det"), V(name="pvIn", volume="In"), V(name="pvDeep", volume="Leaf"),
+          V(name="pvOut", volume="Out")]  # fmt: skip
+    vols = {"W": V(daughters=(0, 3)), "Det": V(daughters=(1,)), "In": V(daughters=(2,)), "Leaf": V(daughters=()),
+            "Out": V(daughters=())}  # fmt: skip
+    df = V(placements=pl, volumes=vols, detector_volume="Det")
+    monkeypatch.setattr(lowering, "find_detector", lambda df_, spec: V(lv="Det", placement="pvDet0x1"))
+    assert geometry.detector_names(df) == ({"pvDet", "pvIn", "pvDeep"}, {"pvOut"})
+    monkeypatch.setattr(lowering, "find_detector", lambda df_, spec: V(lv="W", placement=None))  # the world
+    assert geometry.detector_names(df) == (None, set())
