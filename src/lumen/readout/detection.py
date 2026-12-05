@@ -28,6 +28,7 @@ import math
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from lumen.readout.grid import CELL_BYTES, Histograms
 from lumen.sources._base import bucket
@@ -210,7 +211,7 @@ def masses_row_bytes(h: Histograms) -> float:
     g, m = h.grid, h.model
     work = 4 * g.n_delay * g.nt
     if m.delay is not None:
-        off0, ntap = m.delay.taps(g.dt)[:2]
+        off0, ntap = m.delay.taps(g.dt, g.split)[:2]
         work += FFT_ARRAYS * g.n_delay * bucket(g.nt + ntap + abs(off0))
     return CELL_BYTES * work
 
@@ -252,7 +253,7 @@ def block_masses(h: Histograms, v: dict):
     scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
     m = h.model
     if m.delay is not None:
-        H = m.delay.apply(v["delay"], H, h.grid.dt)
+        H = m.delay.apply(v["delay"], H, h.grid.dt, h.grid.split)
         shift = m.delay.mean(v["delay"])
         late, early = late.at[..., 1].add(late[..., 0] * shift), early.at[..., 1].add(early[..., 0] * shift)
         late, early = late.sum(red), early.sum(red)
@@ -316,3 +317,51 @@ def block_density(h: Histograms, v: dict, dark: bool = False):
         tm = (cell[:, 1] / jnp.where(cell[:, 0] != 0.0, cell[:, 0], 1.0))[:, None]
         out = out + cell[:, :1] * jnp.diff(F(e[None, :] - tm - T0), axis=-1)
     return out + jnp.reshape(v["dark_rate"], (-1, 1)) * S_PER_NS * g.dt if dark else out
+
+
+def fft_rounding(n: int, dtype) -> float:
+    """Return the relative rounding of a convolution by FFTs of length n in ``dtype``: 3 log2(n) eta + u.
+
+    u the unit roundoff, eta = mu + gamma_4 (sqrt(2) + mu) one radix-2 stage's (Higham, Accuracy and Stability of
+    Numerical Algorithms, 2nd ed., Thm 24.2; gamma_4 = 4u / (1 - 4u), mu = u the twiddle factors' own rounding):
+    each of the three transforms (two forward, one inverse) is off by at most log2(n) eta of its operand's l2 norm, the
+    product by u. For a >= 0 and a kernel k of l1 norm at most 1 the computed a * k is then off by at most this times
+    sum(a), in l2 norm (the transforms' norms bounded by ||a||_1 ||k||_1).
+    """
+    u = float(jnp.finfo(dtype).eps) / 2.0
+    eta = u + 4.0 * u / (1.0 - 4.0 * u) * (math.sqrt(2.0) + u)
+    return 3.0 * math.log2(n) * eta + u
+
+
+def density_rounding(h: Histograms, v: dict):
+    """Return per sensor (S,) a bound on the l2 norm of ``density``'s floating-point rounding (its precision, the
+    histograms' dtype), from the computation's own inputs: the convolutions' lengths and the node masses.
+
+    ``density`` is the node masses (each sensor's time histogram times its scale, ``block_masses``) through the delay
+    (``DelayTable.apply``: an FFT convolution with taps of l1 norm at most T, the largest column sum of the taps'
+    absolute weights, 1 without a delay) and then the time spread (``fft_conv``: an FFT convolution with CDF
+    differences, of l1 norm at most 1), plus the overflow cells and dark counts, added bin by bin as differences of
+    a non-decreasing CDF. With A = |scale| sum |node masses|, the delay's rounding is at most ``fft_rounding``(n_d) T A
+    and the spread's fold carries it at most unchanged (Young: ||e * k||_2 <= ||e||_2 ||k||_1); the fold's own rounding
+    is at most ``fft_rounding``(n_f) T A. Where the exact density is >= 0, a negative computed bin is no larger than
+    its error, so the l2 norm of the negative bins is at most this bound: more is not rounding (``sample`` refuses it).
+    Under either split (``lumen.readout.grid.SPLITS``) the exact density of its own spread is >= 0 at the precision:
+    the linear split's masses and every fold are non-negative; the cubic's signed weights on a smooth spread leave
+    negatives below float64's rounding (measured on SBND's PMTs: 1e-15 of the total, as the linear split's).
+    """
+    g, m = h.grid, h.model
+    nf, _ = n_bins(h)
+    H = h.time
+    s = H.shape[0]
+    red = tuple(range(1, H.ndim))
+    over = sum(c[..., 0].reshape(s, -1).sum(-1) for c in (h.late, h.early) if c is not None)
+    total = H.sum(red) + over
+    scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
+    a = jnp.abs(scale) * jnp.abs(H).sum(red)
+    t1, err = 1.0, 0.0
+    if m.delay is not None:
+        off0, ntap, _, cols, wts = m.delay.taps(g.dt, g.split)
+        t1 = float(np.max(np.bincount(cols, np.abs(wts))))
+        err = fft_rounding(bucket(g.nt + ntap + abs(off0)), H.dtype)
+    err += fft_rounding(bucket(2 * g.nt + nf), H.dtype)
+    return err * t1 * a

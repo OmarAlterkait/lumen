@@ -7,6 +7,18 @@ now, and what to do.
 
 ### Results that change
 
+- **A table time spread is split linearly, on nodes at a sixteenth of its bin; `sample` reads SBND's X-ARAPUCAs.**
+  Each time-spread form now states the split whose error bound holds for it (`Grid.split`): Gaussian and EMG keep
+  the four-node cubic Lagrange split at sigma / 4 (unchanged: PMT and water Cherenkov groups give the same bits); a
+  `table` spread (uniform within bins) takes the two-node linear split, whose shares are never negative, in the time
+  histogram and in its group's delay taps alike, on nodes at a sixteenth of its narrowest bin (`TableTTS.min_width`;
+  it was one node per bin). The cubic split overshot a table's steps into negative node mass: SBND's X-ARAPUCA
+  expected densities went up to 3.6e-3 of their light negative, and `lumen.readout.sample` refused both groups.
+  Their hit likelihood moves: at one node per bin it was 15 to 550 off its value on a grid 64 times finer (events of
+  6,000 to 20,000 hits), now within 0.8; their time histograms are 16 times longer (0.081 GB for SBND's flash). Only
+  SBND's X-ARAPUCA sets ship a table spread; a value set of your own with one changes the same way.
+  (docs/dev/decisions.md, 33.)
+
 - **A run's memory has one plan.** Photons per launch, record slots, readout blocks and a readout stage's blocks of
   rows now come from one read of the free bytes per run (`lumen._memory`). A CPU run's launch may take all of the
   host's free bytes (it took half): CPU runs near their limit run in fewer, larger launches. A GPU run is planned at
@@ -86,6 +98,13 @@ now, and what to do.
 - **A report's quantity with a `|` stays one table cell.** `lumen.compare.report` wrote a quantity's name into its
   Markdown table as is; "sensors agree source N (largest |z|)" split the row into extra columns. Cells now escape
   `|`.
+- **`sample` refuses a density negative beyond its floating-point rounding, not beyond a fixed 1e-6 of it.** The
+  check compares the l2 norm of a sensor's negative bins with a bound on the rounding of the readout's convolutions,
+  formed from their own lengths, precision and node masses (`lumen.readout.detection.density_rounding`; Higham's FFT
+  bound). In float64 the leftover negatives of every shipped group are 1e-15 of the total, in float32 about 1e-6:
+  rounding, which the fixed share sat on (bright SBND light tripped it with the linear split too); on SBND's flashes
+  the negatives are at most 0.0014 of the bound. A split's genuine overshoot is still refused.
+
 - **The diffusion jump's clearance table holds pass A's pieces a part at a time.** A detector's first run with the
   jump built every (box, block of nodes) piece of the bound's pass A on the host before evaluating any: DUNE FD1's
   1x2x6 workspace (its wires) peaked at 36.8 GB of host memory in its first `simulate` (0.2.3 the same), and a 19 GB

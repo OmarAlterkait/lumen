@@ -475,3 +475,35 @@ not see vmap members (it plans per member from JAX's default device's free bytes
 `tests/unit/test_memory.py`, `tests/unit/test_api.py`, `tests/physics/test_memory_gpu.py`.
 **Revisit.** If JAX states its pool's largest free piece (plan from it instead of the half), or a GPU run planned at
 the half is measured to fail or to run far below it.
+
+## 33. The time split is the time spread's
+
+**Decision (0.2.4).** Each time-spread form states the split whose error bound holds for it (`split`, a class
+attribute; `lumen.readout.grid.SPLITS`), and the grid carries it (`Grid.split`) to the time histogram's cells
+(`_time_weights`) and to a delay table's taps (`delay_taps`). A smooth spread (Gaussian, EMG) keeps the four-node
+cubic Lagrange split at sigma / 4. A table spread (uniform within bins) takes the two-node linear split, at a sixteenth
+of its narrowest bin (`TableTTS.min_width`). `sample` refuses a density negative beyond the readout's own
+floating-point rounding (`detection.density_rounding`), not beyond a fixed share.
+**Why.** The cubic split (bb44795, ported from lumen-b1; a linear option at sigma / 10 was dropped in 0.2.0) keeps a
+deposit's moments to the third, so for a smooth spread its error is fourth order: the fewest nodes for an accuracy.
+Its outer weights are negative, which a smooth spread folds away; a table's steps are not smooth at any spacing, so
+the cubic overshoots them into negative node mass that the fold passes through: SBND's X-ARAPUCAs went 3e-3 of
+their light negative and `sample` refused both groups. One non-negative split for every spread was measured and
+rejected: at sigma / 4 it biases PMT and water Cherenkov timing fits by 0.3 to 1.4 statistical sigma (linear or cubic
+B-spline) and needs at least four times the nodes to match the cubic. Table nodes at one per bin left the X-ARAPUCA
+hit likelihood 15 to 550 off its value at a 64th of a bin; at a quarter bin 3.1 to 5.4, at a sixteenth within 0.8
+(events of 6,000 to 20,000 hits; light within 0.02 ns of one instant, 7,000 hits: still 5.0). The hit likelihood reads the intensity at each hit's time; light arriving within a
+fraction of a bin makes it step at each table edge, which any node grid moves by up to a node spacing, so the error
+falls as dt (a toy: 0.0037, 0.0024, 0.0007, 0.0002 per hit at 1, 1/4, 1/16, 1/64 bin). A bin-integrated density
+would be exact under the linear split with nodes on the table's edges, but a sensor's `t_offset` is a fitted value,
+so no static grid stays aligned, and the hit likelihood is not binned. At a sixteenth SBND's X-ARAPUCA time
+histograms are 0.081 GB; with the hit likelihood, its gradient and notebook 04's Fisher step the run peaks at
+4.55 GB on a 2080 Ti. In float64 the leftover
+negatives of every group are 1e-15 of the total (float32: about 1e-6), so they are rounding: the check compares them
+with the rounding bound of the convolutions (Higham's FFT bound), which a split's genuine overshoot exceeds.
+**Where.** `readout/grid.py` (`SPLITS`, `Grid.split`, `_time_weights`, `node_spacing`), `sensors/components.py`
+(each form's `split`, `TableTTS.min_width`, `delay_taps`), `sensors/value_sets.py` (`grid`), `readout/detection.py`
+(`density_rounding`, `fft_rounding`), `readout/events.py` (`sample`).
+**Revisit.** If a derivative moves photon times through the split (none does in 0.2: the arrival-time derivatives are
+pending), check the linear split's time derivative (exact for the discretised model, 0.8 % off the continuous one at
+sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).
