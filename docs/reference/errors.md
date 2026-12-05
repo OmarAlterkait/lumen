@@ -784,6 +784,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `photon_chunks: samples >= 0 and chunk > 0, got <samples>, <chunk>` | `ValueError` | `lumen.readout.grid` |
 | `times up to <top> ns are float32 steps of <step> ns, coarser than the time nodes' <min> ns / <TIME_ULPS>: shorten the gate, or give the source's times and the gate relative to the event (subtract its start)` | `GateError` | `lumen.readout.grid` |
 | `hits_nll: the hits are of <shape> sensors, the expected hits of <S> (Hits.from_list(..., n_sensors) of this group)` | `ValueError` | `lumen.readout.hits` |
+| `sensor group <group>: value set <set_name> has readout 'pe' (photoelectrons only): it has no hits; use lumen.readout.pe, or a value set with readout 'hits' or 'waveform'` | `ValueError` | `lumen.readout.hits` |
 | `sum_by: the keys <keys> span too many values for one int64 key` | `ValueError` | `lumen.readout.truth` |
 | `sensor group <group>: value set <set_name> has no waveform readout (readout <readout>); use a value set with a pulse and readout 'waveform'` | `ValueError` | `lumen.readout.waveform` |
 | `waveform_nll: data of shape <shape>, the expected waveform is <shape>` | `ValueError` | `lumen.readout.waveform` |

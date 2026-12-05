@@ -139,6 +139,10 @@ now, and what to do.
   quantities are now "sensors agree source N (largest |z|)" and "arrival times agree source N (KS distance)", each
   row's extra holds `limit`, the value at which it would fail (its p-value at the level), and the report's and
   `report.table`'s value column prints it, "3.45 (limit 4.05)". Records from before keep their old names.
+- **lumen-tpc: SBND's reference run `"gdml"` is `"g4ref"`**: `lumen_tpc.runs.config("sbnd", "g4ref")`, the settings
+  lumen's Geant4 references ran SBND's GDML with (its scintillation, 720 /MeV and fast share 0.27, and Cherenkov
+  light). The values are unchanged; `config("sbnd", "gdml")` now raises naming the runs. SBND's own full simulation
+  has Cherenkov light off: emit only the scintillation to compare with it (lumen-tpc docs/detectors.md).
 - Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
   images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
   noise and that the model's `samples` shrink it.
@@ -177,6 +181,9 @@ unchanged. Each name below had no caller outside lumen's tests (the families' te
   photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
   (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
   as far as the table does.
+- **`expected_hits` of a value set with readout `pe` is refused by name** (`ValueError`: the set has photoelectrons
+  only, no hits), as `pe_density` and `expected_waveform` were. It raised a bare `KeyError` on ICARUS's PMTs. Use
+  `lumen.readout.pe`, or a value set with readout `hits` or `waveform`.
 
 ### Docs
 
@@ -193,6 +200,18 @@ unchanged. Each name below had no caller outside lumen's tests (the families' te
   `--detector-file` (the `lumen.convert` line that makes it) and a reference not built (its check's FAIL line, with
   the build command; the next entry still runs) print one line, not a traceback. `geometry-file` uses the lumen-sim
   image's g4ref without `--g4ref`, as `geometry` does.
+- **lumen-tpc says what SBND's and ICARUS's values are.** docs/detectors.md lists where SBND's detector file is not
+  SBND's own simulation: the cathode foil's `Surface_vm2000` has the GDML's stainless-steel reflectivity (sbndcode's
+  vm2000 0.93 gives 27 % more light on the visible X-ARAPUCAs and uncoated PMTs), every particle takes the muon's
+  fast share (the one yield is within 3 % of SBND's LArSoft for muons and electrons), the X-ARAPUCA efficiencies
+  carry sbndcode's 0.79 CPA-TPB area factor over a geometry that places the TPB, the PMT pulse is sbndcode's "ideal"
+  model, not its default "data". docs/icarus.md says what ICARUS has (photoelectrons, no channel numbers, an
+  empirical efficiency) and how to calibrate RAYLEIGH, ABSLENGTH and the steel reflector together (correlated -0.97
+  over five flashes, not degenerate: the errors fall with photons and positions).
+- **lumen-tpc: ICARUS has no aluminium reflector parameter.** The recipe skins a reflector material's volumes only
+  where a photon can reach them (mother or a daughter with RINDEX); ICARUS's aluminium (thermal shield, CRT modules)
+  lies outside the cryostats in Air, so `surfaces/reflector:ALUMINUM_Al/*`, whose derivative was exactly 0, is gone.
+  Every output is bitwise unchanged.
 
 ### Tools
 
