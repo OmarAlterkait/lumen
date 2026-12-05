@@ -236,7 +236,7 @@ The readout after tracking: photoelectrons, waveforms, hits, simulated events an
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.readout.ExpectedHits` | `(pe, mu, p_hit, recorded, nodes, late, early, values, hist)` | Per sensor: ``pe``, ``mu`` (every photoelectron of the light, whatever its time, plus the dark ones over the gate) and ``p_hit`` (the probability of at least one recorded hit); ``recorded`` (J,), the probability a window of j = 1..J photoelectrons is recorded; and what the likelihood needs (node masses, overflow cells, the values, the histograms). |
-| `lumen.readout.Grid` | `(axes, delay_axes, t0, dt, nt, weighted, normalise)` | The static grid of one group's histograms (see the module docstring); times in ns. |
+| `lumen.readout.Grid` | `(axes, delay_axes, t0, dt, nt, weighted, normalise, split)` | The static grid of one group's histograms (see the module docstring); times in ns. |
 | `lumen.readout.Grid.bands` | `(edges, **kw) -> 'Grid'` | Return a grid of wavelength bands between ``edges`` (nm; the outer ones may be infinite). |
 | `lumen.readout.Grid.shape` | `property` | Return the charge histogram's cell shape (one length per axis). |
 | `lumen.readout.Grid.n_cells` | `property` | Return the charge cells per sensor. |

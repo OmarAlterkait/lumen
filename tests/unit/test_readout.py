@@ -334,21 +334,113 @@ def test_density_sums_to_the_pe_at_the_declared_minimum_spread():
     np.testing.assert_allclose(float(rd.pe_density(h, p).rate.sum()), float(rd.pe(h, p)[0]), rtol=1e-4)
 
 
-def test_a_delay_table_bin_is_integrated_exactly_against_the_cubic_weights():
-    """No sub-points: each uniform bin's taps sum to 1 and carry its mean and variance exactly (the cubic split
-    reproduces moments up to the third), at any node spacing against the bins."""
+@pytest.mark.parametrize("split", ["cubic", "linear"])
+def test_a_delay_table_bin_is_integrated_exactly_against_the_split_weights(split):
+    """No sub-points: each uniform bin's taps sum to 1 and carry its mean exactly, at any node spacing against the
+    bins; the cubic split also its variance (it reproduces moments up to the third), the linear split's taps are never
+    negative (it reproduces the mean, and adds g (1 - g) dt^2 to the variance)."""
     from lumen.sensors.components import DelayTable
 
     tab = DelayTable((0.0, 1.0, 2.5, 4.0, 7.3))
     for dt in (0.3, 0.25, 1.0, 1.7):
-        off0, ntap, rows, cols, wts = tab.taps(dt)
+        off0, ntap, rows, cols, wts = tab.taps(dt, split)
         m = np.zeros((ntap, len(tab.edges) - 1))
         np.add.at(m, (rows, cols), wts)
         t = (off0 + np.arange(m.shape[0])) * dt
         e = np.asarray(tab.edges)
         np.testing.assert_allclose(m.sum(0), 1.0, atol=1e-12)
         np.testing.assert_allclose(t @ m, 0.5 * (e[1:] + e[:-1]), atol=1e-12)
-        np.testing.assert_allclose((t * t) @ m, (0.5 * (e[1:] + e[:-1])) ** 2 + np.diff(e) ** 2 / 12, atol=1e-11)
+        if split == "cubic":
+            np.testing.assert_allclose((t * t) @ m, (0.5 * (e[1:] + e[:-1])) ** 2 + np.diff(e) ** 2 / 12, atol=1e-11)
+        else:
+            assert wts.min() >= 0.0
+
+
+TABLE = dict(form="table", edges_ns=[-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+             pdf=[0.064, 0.30, 0.25, 0.15, 0.10, 0.06, 0.04, 0.036])  # fmt: skip
+
+
+def test_each_time_spread_states_its_split_and_spacing():
+    """A smooth spread (Gaussian, EMG) keeps the cubic split at sigma / 4; a table (uniform within bins) gets the
+    linear split at a sixteenth of its narrowest bin, its delay taps split alike."""
+    for tts in (toys.toy_set()["tts"], dict(form="emg", sigma_ns=0.8, tau_ns=2.0, shift_ns=0.0)):
+        m = toys.model(tts=tts, readout="hits")
+        g = m.grid((0.0, 120.0))
+        assert (g.split, g.dt) == ("cubic", m.ranges["tts/sigma"][0] / 4)
+    delay = dict(form="table", edges_ns=[0.0, 1.0, 2.0, 4.0], pdf=[0.5, 0.3, 0.2])
+    m = toys.model(tts=TABLE, delay=delay, readout="hits")
+    g = m.grid((0.0, 120.0))
+    assert (g.split, g.dt) == ("linear", 1.0 / 16)
+    assert m.delay.taps(g.dt, g.split)[4].min() >= 0.0
+
+
+def test_a_smooth_spread_s_time_cells_are_the_cubic_lagrange_weights_bitwise():
+    """The cubic split is unchanged for a smooth spread: the time cells of times at every phase are the four-node
+    Lagrange weights, formed as before, bit for bit."""
+    g = toys.model().grid((0.0, 120.0))
+    t = jnp.asarray(np.random.default_rng(0).uniform(10.0, 100.0, 4096), jnp.float32)
+    w = tg._time_weights(g, t)
+    x = jnp.clip((t - g.t0) / g.dt, -4.0, g.nt + 4.0)
+    j = jnp.floor(x)
+    f = x - j
+    want = [-f * (f - 1.0) * (f - 2.0) / 6.0, (f + 1.0) * (f - 1.0) * (f - 2.0) / 2.0,
+            -(f + 1.0) * f * (f - 2.0) / 2.0, (f + 1.0) * f * (f - 1.0) / 6.0]  # fmt: skip
+    assert len(w) == 4
+    for o, ((n, wi), wa) in enumerate(zip(w, want, strict=True)):
+        assert np.array_equal(np.asarray(n), np.asarray(j).astype(np.int32) + o - 1)
+        assert np.array_equal(np.asarray(wi), np.asarray(wa))
+
+
+def _table_light(m, n=20000, n_sensors=4, seed=0):
+    """Light at one instant (a flash near the sensors): the case where a split that overshoots a step goes negative."""
+    return tg.from_photons(m, (0.0, 120.0), n_sensors, toys.photons(n, n_sensors, t0=40.0, spread=0.02, seed=seed),
+                           group="pmt")  # fmt: skip
+
+
+def test_a_table_spread_s_expected_density_is_never_negative_and_it_samples():
+    """A table spread's light at one instant: the node masses are never negative, the density only by its rounding,
+    and ``sample`` draws an event (the cubic split overshot each step into negative node mass, and sample refused)."""
+    m = toys.model(tts=TABLE, delay=dict(form="table", edges_ns=[0.0, 1.0, 2.0, 4.0], pdf=[0.5, 0.3, 0.2]))
+    h = _table_light(m)
+    p = toys.params(m, n_sensors=4)
+    ev = rd.sample(h, p, seed=1)
+    assert ev.pe.sum() > 0 and len(ev.hits.t) > 0
+    assert float(jnp.min(h.time)) >= 0.0
+
+
+def test_sample_refuses_a_density_negative_beyond_its_rounding():
+    """A negative node mass far beyond the convolutions' rounding (``density_rounding``) is a defect, refused."""
+    m = toys.model()
+    h = toys.hist(m, n=400, n_sensors=3)
+    bad = dataclasses.replace(h, time=h.time.at[1, h.grid.nt // 2].add(-0.5 * float(jnp.max(h.time[1]))))
+    with pytest.raises(ValueError, match="negative beyond its floating-point rounding"):
+        rd.sample(bad, toys.params(m), seed=1)
+    rd.sample(h, toys.params(m), seed=1)  # the same light unchanged samples
+
+
+def test_a_table_group_s_hit_likelihood_converges_at_its_node_spacing(monkeypatch):
+    """The hit likelihood of a table group's event of light at one instant at its node spacing (a sixteenth of a bin)
+    is within 1 of its value on nodes four times finer. The likelihood reads the intensity at each hit's time, and a
+    node grid moves each step of the intensity by up to a node spacing, so the error falls as the spacing (at one node
+    per bin it was off by 132)."""
+    m = toys.model(tts=TABLE, readout="hits")
+    n_s = 8
+    ph = toys.photons(6000, n_s, t0=40.0, spread=0.02, seed=4)
+    rng = np.random.default_rng(5)  # the event: photoelectrons drawn from the spread itself, no grid
+    e, pdf = np.asarray(TABLE["edges_ns"]), np.asarray(TABLE["pdf"])
+    i = rng.choice(len(pdf), size=len(ph["time"]), p=pdf / pdf.sum())
+    t = ph["time"] + e[i] + rng.random(len(i)) * np.diff(e)[i] + 5.0  # + the toy's t_offset
+    p = toys.params(m, n_sensors=n_s)
+    h = tg.from_photons(m, (0.0, 120.0), n_s, ph, group="pmt")
+    data = rd.electronics(m, values(h, p), ph["sensor"], t, rng, n_s, (0.0, 120.0)).hits
+
+    def nll():
+        return float(rd.hits_nll(rd.expected_hits(tg.from_photons(m, (0.0, 120.0), n_s, ph, group="pmt"), p), data))
+
+    at = nll()
+    monkeypatch.setattr(tg, "NODES_PER_SIGMA", 4 * tg.NODES_PER_SIGMA)
+    fine = nll()
+    assert abs(at - fine) <= 1.0, (at, fine)
 
 
 @pytest.mark.parametrize("gate", [(100.0, 100.0), (500.0, 0.0), (0.0, float("inf"))])

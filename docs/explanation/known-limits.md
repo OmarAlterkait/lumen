@@ -262,7 +262,7 @@ over a layer thinner than 8 bands; where light matters in such a layer the detec
 
 **What.** `hits_nll` integrates the expected light times its recorded share r over each stretch without a hit (a
 sensor with no hit, the gap before a first hit, the gaps between hits), Lambda_r. The share is taken per node mass, in
-effect a midpoint rule in u, so Lambda_r carries a quadrature error that the time grid's cubic-split bound
+effect a midpoint rule in u, so Lambda_r carries a quadrature error that the time grid's split bound
 (`lumen.readout.grid.node_spacing`) does not cover.
 
 **Measured** (the readout test's toy: 20 sensors, Gaussian TTS 0.8 ns, a record window of 200 ns, events drawn from a

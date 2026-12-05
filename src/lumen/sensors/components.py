@@ -43,7 +43,6 @@ from jax.scipy.special import log_ndtr, ndtr
 
 from lumen._core.domains import FRACTION, POSITIVE
 from lumen._core.safe import clip01
-from lumen.readout.grid import NODES_PER_SIGMA
 from lumen.units import TWO_PI
 
 
@@ -111,6 +110,9 @@ class GaussianTTS(Form):
     """A Gaussian transit-time spread of width ``sigma`` (ns)."""
 
     form: ClassVar[str] = "gaussian"
+    # the time split whose error bound holds for this spread (``lumen.readout.grid.SPLITS``): smooth over several
+    # nodes, so the cubic's (``lumen.readout.grid.node_spacing``); EMG inherits it
+    split: ClassVar[str] = "cubic"
 
     RANGES: ClassVar[dict] = {"sigma": POSITIVE}
 
@@ -181,6 +183,10 @@ class TableTTS(Form):
     edges: tuple
     form: ClassVar[str] = "table"
     STATIC: ClassVar[tuple] = ("edges_ns",)
+    # a step density (uniform within bins): the cubic split would overshoot each step into negative node mass, which
+    # the fold passes through; the linear split's shares are never negative (``lumen.readout.grid.SPLITS``), its nodes
+    # at a sixteenth of a bin (``min_width``)
+    split: ClassVar[str] = "linear"
 
     RANGES: ClassVar[dict] = {"pdf": POSITIVE}
 
@@ -211,9 +217,9 @@ class TableTTS(Form):
         return self.edges[0], self.edges[-1]
 
     def min_width(self, ranges):
-        """Return the Gaussian width whose node spacing (``lumen.readout.grid.node_spacing``) is the narrowest bin's
-        width (ns): the table is uniform within its bins, so nodes finer than a bin resolve nothing more."""
-        return float(np.min(np.diff(self.edges))) * NODES_PER_SIGMA
+        """Return a quarter of the narrowest bin's width (ns), which sets the time-node spacing: a sixteenth of the bin
+        (``lumen.readout.grid.node_spacing``), so the nodes resolve where a step falls inside a bin."""
+        return float(np.min(np.diff(self.edges))) / 4.0
 
 
 def _table_sample(rng, edges, pdf, n):
@@ -223,21 +229,26 @@ def _table_sample(rng, edges, pdf, n):
     return e[i] + rng.random(n) * (e[i + 1] - e[i])
 
 
-# the histogram's cubic (four-node Lagrange) split weights w_o(g), o = -1 .. 2, as polynomials in g (highest first),
-# and their antiderivatives: a uniform bin is integrated against them exactly
-_CUBIC = {-1: np.poly1d([-1.0, 3.0, -2.0, 0.0]) / 6.0, 0: np.poly1d([1.0, -2.0, -1.0, 2.0]) / 2.0,
-          1: np.poly1d([-1.0, 1.0, 2.0, 0.0]) / 2.0, 2: np.poly1d([1.0, 0.0, -1.0, 0.0]) / 6.0}  # fmt: skip
-_CUBIC_INT = {o: w.integ() for o, w in _CUBIC.items()}
+# the histogram's split weights w_o(g) of node j + o, g the phase between nodes j and j + 1, as polynomials in g
+# (highest first), per split (``lumen.readout.grid.SPLITS``, as ``_time_weights`` forms them), and their
+# antiderivatives: a uniform bin is integrated against them exactly
+_SPLIT_WEIGHTS = {
+    "cubic": {-1: np.poly1d([-1.0, 3.0, -2.0, 0.0]) / 6.0, 0: np.poly1d([1.0, -2.0, -1.0, 2.0]) / 2.0,
+              1: np.poly1d([-1.0, 1.0, 2.0, 0.0]) / 2.0, 2: np.poly1d([1.0, 0.0, -1.0, 0.0]) / 6.0},
+    "linear": {0: np.poly1d([-1.0, 1.0]), 1: np.poly1d([1.0, 0.0])},
+}  # fmt: skip
+_SPLIT_INTEGRALS = {k: {o: w.integ() for o, w in ws.items()} for k, ws in _SPLIT_WEIGHTS.items()}
 
 
 @functools.lru_cache(maxsize=64)
-def delay_taps(edges: tuple, dt: float) -> tuple:
+def delay_taps(edges: tuple, dt: float, split: str) -> tuple:
     """Return the static taps of a delay table on nodes of spacing dt (ns): (first tap offset, number of taps, rows,
     columns, weights) with taps[k] = sum over (rows == k) of weights * pdf[columns] (numpy, sparse).
 
     The weight of bin b on tap k is the mass a delay uniform on bin b puts on node off0 + k: (1 / width) times the
-    integral over the bin of the histogram's cubic split weight of that node; a zero-width bin is a point mass (the
-    split weights at its point). Built once per (edges, dt), with the grid (``SensorValuesModel.grid``).
+    integral over the bin of the histogram's split weight of that node (``split``: the grid's, ``Grid.split``, so the
+    delay is split as the deposits are; never negative under the linear split); a zero-width bin is a point mass (the
+    split weights at its point). Built once per (edges, dt, split), with the grid (``SensorValuesModel.grid``).
     """
     e = np.asarray(edges, np.float64) / dt
     lo, hi = int(np.floor(e.min())) - 1, int(np.floor(e.max())) + 2
@@ -246,14 +257,14 @@ def delay_taps(edges: tuple, dt: float) -> tuple:
         xa, xb = e[b], e[b + 1]
         if xb == xa:  # a point mass at xa
             j = int(np.floor(xa))
-            for o, wi in _CUBIC.items():
+            for o, wi in _SPLIT_WEIGHTS[split].items():
                 acc[(j + o - lo, b)] = acc.get((j + o - lo, b), 0.0) + wi(xa - j)
             continue
         for j in range(int(np.floor(xa)), int(np.ceil(xb))):
             g0, g1 = max(xa, j) - j, min(xb, j + 1) - j
             if g1 <= g0:
                 continue
-            for o, wi in _CUBIC_INT.items():
+            for o, wi in _SPLIT_INTEGRALS[split].items():
                 acc[(j + o - lo, b)] = acc.get((j + o - lo, b), 0.0) + (wi(g1) - wi(g0)) / (xb - xa)
     keys = sorted(acc)
     rows = np.array([k[0] for k in keys], np.int32)
@@ -262,12 +273,12 @@ def delay_taps(edges: tuple, dt: float) -> tuple:
 
 
 @functools.lru_cache(maxsize=64)
-def _device_taps(edges: tuple, dt: float) -> tuple:
+def _device_taps(edges: tuple, dt: float, split: str) -> tuple:
     """Return (first tap offset, M) with taps = M @ pdf, M the dense (taps, bins) matrix of ``delay_taps`` on the
     device in float32 (moved once; a constant under a trace)."""
     import jax
 
-    off0, ntap, rows, cols, wts = delay_taps(edges, dt)
+    off0, ntap, rows, cols, wts = delay_taps(edges, dt, split)
     m = np.zeros((ntap, len(edges) - 1))
     m[rows, cols] = wts
     with jax.ensure_compile_time_eval():
@@ -281,9 +292,9 @@ class DelayTable:
     ``lumen.readout.grid.Axis``: e.g. wavelength bands or the re-emission count), ``pdf`` of shape (*axes, bins).
 
     Applied to the time histogram's node masses, each delay cell's slice through its own table: each bin's density
-    is integrated exactly against the histogram's own cubic split weights (no sub-sampling of the bin), so the delay
-    is as exact as the node grid. Its taps matrix is static (``delay_taps``, built once with the grid and moved to the
-    device once); at run time one matrix product and one FFT per cell.
+    is integrated exactly against the histogram's own split weights (``Grid.split``; no sub-sampling of the bin), so
+    the delay is as exact as the node grid. Its taps matrix is static (``delay_taps``, built once with the grid and
+    moved to the device once); at run time one matrix product and one FFT per cell.
     """
 
     edges: tuple
@@ -296,17 +307,17 @@ class DelayTable:
         """Return the field units and shapes."""
         return {"pdf": ("", (*(a.size for a in self.axes), len(self.edges) - 1))}
 
-    def taps(self, dt):
-        """Return the static taps on nodes of spacing dt (``delay_taps``)."""
-        return delay_taps(tuple(float(x) for x in self.edges), float(dt))
+    def taps(self, dt, split):
+        """Return the static taps on nodes of spacing dt split by ``split`` (``delay_taps``)."""
+        return delay_taps(tuple(float(x) for x in self.edges), float(dt), split)
 
     def _weights(self, p):
         return p["pdf"] / jnp.sum(p["pdf"], -1, keepdims=True)
 
-    def apply(self, p, nodes, dt):
-        """Return the node masses (S, nt) after the delay of nodes (S, *axes, nt), summed over the delay's cells; mass
-        moved past the last node is dropped."""
-        off0, m = _device_taps(tuple(float(x) for x in self.edges), float(dt))
+    def apply(self, p, nodes, dt, split):
+        """Return the node masses (S, nt) after the delay of nodes (S, *axes, nt) on nodes of spacing dt split by
+        ``split`` (the grid's), summed over the delay's cells; mass moved past the last node is dropped."""
+        off0, m = _device_taps(tuple(float(x) for x in self.edges), float(dt), split)
         w = self._weights(p)  # (*axes, bins)
         taps = m @ w if w.ndim == 1 else jnp.moveaxis(m @ jnp.moveaxis(w, -1, -2), -1, -2)  # (*axes, taps)
         nt = nodes.shape[-1]

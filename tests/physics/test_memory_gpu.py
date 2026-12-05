@@ -28,9 +28,10 @@ GATE = (0.0, 1e5)  # ns: 5.6 MB of the toy's cells per event (its two sensors), 
 N = 4096  # photons, one per row
 
 
+@pytest.mark.parametrize("spread", ["gaussian", "table"])
 @pytest.mark.parametrize("stage", list(test_memory.STAGES))
-def test_a_readout_stage_s_plan_holds_its_gpu_value_and_derivatives(stage, monkeypatch):
-    test_memory.test_a_readout_stage_s_plan_holds_its_value_and_derivatives(stage, monkeypatch)
+def test_a_readout_stage_s_plan_holds_its_gpu_value_and_derivatives(stage, spread, monkeypatch):
+    test_memory.test_a_readout_stage_s_plan_holds_its_value_and_derivatives(stage, spread, monkeypatch)
 
 
 def _drive(det_path, out):

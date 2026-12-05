@@ -218,8 +218,8 @@ class SensorValuesModel:
         t_last = gate[1] - off[0] - lo  # a photoelectron's time is arrival + t_offset + delay + spread
         nt = int(math.ceil((t_last - t_first) / dt)) + 1
         if self.delay is not None:
-            self.delay.taps(dt)  # the delay's static taps, built once with the grid (cached on (edges, dt))
-        return Grid(**axes, t0=float(t_first), dt=dt, nt=nt, weighted=True, normalise=norm)
+            self.delay.taps(dt, self.tts.split)  # the delay's static taps, built once with the grid (cached)
+        return Grid(**axes, t0=float(t_first), dt=dt, nt=nt, weighted=True, normalise=norm, split=self.tts.split)
 
     def acceptance(self, values):
         """Return the acceptance per charge cell (flat, ``Grid.n_cells``): the product of the acceptance tables, each

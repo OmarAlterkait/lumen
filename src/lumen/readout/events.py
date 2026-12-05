@@ -19,15 +19,13 @@ from dataclasses import dataclass
 import jax
 import numpy as np
 
-from lumen.readout.detection import density, histograms, values
+from lumen.readout.detection import density, density_rounding, histograms, values
 from lumen.readout.grid import check_sensors
 from lumen.readout.hits import Hits
 from lumen.sources._base import bucket
 
 _DENSITY = jax.jit(lambda h, v: density(h, v, dark=True))
-# a sensor's negative expected density, as a share of its total, that is the rounding of the cubic split's signed
-# weights (cleared to 0 before the Poisson draw); more is refused
-NEGATIVE_SHARE = 1e-6
+_ROUNDING = jax.jit(density_rounding)
 
 
 @dataclass(frozen=True)
@@ -134,13 +132,17 @@ def sample(light, params, *, seed: int) -> SampledEvent:
     v = values(h, params)
     rng = np.random.default_rng(seed)
     rho = np.asarray(_DENSITY(h, v), np.float64)
-    neg, tot = -np.minimum(rho, 0.0).sum(-1), np.abs(rho).sum(-1)
-    bad = np.flatnonzero(neg > NEGATIVE_SHARE * tot)
+    # the exact density is >= 0: a negative bin is rounding, within the computation's own bound, or a defect
+    neg = np.sqrt(np.sum(np.minimum(rho, 0.0) ** 2, -1))
+    bound = np.asarray(_ROUNDING(h, v), np.float64)
+    bad = np.flatnonzero(neg > bound)
     if bad.size:
+        i = bad[np.argmax(neg[bad] / np.maximum(bound[bad], 1e-300))]
         raise ValueError(f"sample: the expected density of sensor(s) {bad[:8].tolist()} of group {h.group!r} is "
-                         f"negative beyond {NEGATIVE_SHARE:g} of its total (at most {neg[bad].max():.3g}): not a "
-                         "rounding of the time histogram's signed split")  # fmt: skip
-    rho = np.maximum(rho, 0.0)  # the split's signed weights leave negatives of rounding size
+                         f"negative beyond its floating-point rounding (sensor {int(i)}: negative bins of l2 norm "
+                         f"{neg[i]:.3g}, rounding at most {bound[i]:.3g}): not a rounding of the readout's "
+                         "convolutions")  # fmt: skip
+    rho = np.maximum(rho, 0.0)  # rounding below zero (``density_rounding``) cleared before the draw
     counts = rng.poisson(rho)
     s, b = np.nonzero(counts)
     reps = counts[s, b]

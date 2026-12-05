@@ -594,7 +594,10 @@ after tracking:  detection  η_s(λ, θ) = ε_s · QE(λ) · CE(θ)             
   frame: the hit position on the PMT about its axis, on which the CE table is defined. It is signed; WCSim's |z|
   agrees bitwise on SK and WCTE, whose cathode crossings all have z > 0. Why not WCSim's point: decision 10.
 - **Two histograms per group**: charge (sensor × λ knots × θ knots, exact in QE and CE) and time (sensor × one λ band
-  × time nodes, scaled per sensor to the charge histogram). The time histogram is weighted by the QE × CE of the
+  × time nodes, scaled per sensor to the charge histogram). Each photon's time is split over the nearest nodes by the
+  split the time spread states (`Grid.split`): cubic Lagrange over four for a smooth spread (Gaussian, EMG; nodes at
+  sigma / 4), linear over two for a table (nodes at a sixteenth of a bin), whose steps a cubic would overshoot into negative
+  node mass; a delay table's taps use the same split. The time histogram is weighted by the QE × CE of the
   values the run is given (an operand of the loop, read at each deposit's charge cells: `Grid.weighted`), so its shape
   is that of the detected light at those values and differentiable in them. A QE band table is held at its end bands beyond its edges, as every table is held at its end
   values; a cutoff is an explicit 0 in the data. Grids are static, derived from the components' declared supports and

@@ -19,8 +19,15 @@ from lumen.readout import detection
 S = 50  # sensors: the toy's 75 photons each, a few dozen hits
 
 
-def _setup():
-    m = toys.model(delay=dict(form="table", edges_ns=[0.0, 1.0, 2.0, 4.0], pdf=[0.5, 0.3, 0.2]))
+TABLE = dict(form="table", edges_ns=[-2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0],
+             pdf=[0.064, 0.30, 0.25, 0.15, 0.10, 0.06, 0.04, 0.036])  # fmt: skip
+
+
+def _setup(spread="gaussian"):
+    tts = (
+        TABLE if spread == "table" else toys.toy_set()["tts"]
+    )  # a table: the linear split, nodes at a sixteenth of a bin
+    m = toys.model(tts=tts, delay=dict(form="table", edges_ns=[0.0, 1.0, 2.0, 4.0], pdf=[0.5, 0.3, 0.2]))
     h = toys.hist(m, n=75 * S, n_sensors=S, t0=30.0, spread=2.0)
     p = {k: jnp.asarray(v, jnp.float32) for k, v in toys.params(m, n_sensors=S).items()}
     ev = rd.sample(h, {k: np.asarray(v) for k, v in p.items()}, seed=3)
@@ -59,12 +66,13 @@ def _least_free(g, p, monkeypatch):
     return max(calls)
 
 
+@pytest.mark.parametrize("spread", ["gaussian", "table"])
 @pytest.mark.parametrize("stage", list(STAGES))
-def test_a_readout_stage_s_plan_holds_its_value_and_derivatives(stage, monkeypatch):
-    h, p, data = _setup()
+def test_a_readout_stage_s_plan_holds_its_value_and_derivatives(stage, spread, monkeypatch):
+    h, p, data = _setup(spread)
     g = STAGES[stage](h, data)
     share = _memory.share(_least_free(g, p, monkeypatch), 0.0, _memory.split("auto"))
-    key = "sensors/pmt/tts/sigma"
+    key = "sensors/pmt/tts/sigma" if spread == "gaussian" else "sensors/pmt/t_offset"
     tangent = {k: jnp.ones_like(v) if k == key else jnp.zeros_like(v) for k, v in p.items()}
     modes = {"value": g, "jvp": lambda q: jax.jvp(g, (q,), (tangent,)), "grad": jax.grad(lambda q: jnp.sum(g(q)))}
     for mode, f in modes.items():

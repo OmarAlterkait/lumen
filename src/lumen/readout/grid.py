@@ -9,8 +9,10 @@ Two histograms per sensor group (what every readout function reads):
                          band edges (none outside the outer edges). The sensor model declares the axes its stages read
                          (its acceptance tables, the axes a response of your own reads); only those are binned.
   time    (S, *delay_axes, nt)  the same deposits on the time nodes t0 + j dt, per cell of the delay's axes (one cell
-                         without), split over the four nearest nodes with
-                         cubic Lagrange weights (moments to the third kept, continuous in t); ``late`` / ``early``
+                         without), split over the nearest nodes by the time spread's own split (``Grid.split``,
+                         ``SPLITS``): a smooth spread's over four nodes with cubic Lagrange weights (moments to the
+                         third kept, continuous in t), a stepped (table) spread's over two with linear weights (never
+                         negative); ``late`` / ``early``
                          (S, *delay_axes, 2) keep (q, q t) of what falls beyond the last / before the first node, so a
                          sensor's total is exact (no light is dropped). Each deposit
                          is weighted by the detection of its charge cells
@@ -42,7 +44,12 @@ from lumen._core.safe import literal
 from lumen.sources._base import bucket
 
 CELL_BYTES = 4  # float32 histogram cells
-NODES_PER_SIGMA = 4  # time nodes per narrowest time spread: the cubic split's spacing sigma / 4 (``node_spacing``)
+NODES_PER_SIGMA = 4  # time nodes per narrowest time spread: the spacing width / 4 (``node_spacing``)
+# the time splits (``Grid.split``; a time spread states the one its error bound holds for, ``TimeSpread.split``):
+# "cubic", four nodes with Lagrange weights, for a spread smooth over several nodes (its error the spread's fourth
+# derivative); "linear", two nodes, weights 1 - g and g, never negative, for a spread with steps (a table), where a
+# higher order overshoots each step into negative node mass
+SPLITS = ("cubic", "linear")
 
 
 def moment_error(q2, s, n):
@@ -117,6 +124,7 @@ class Grid:
     nt: int = 0
     weighted: bool = False  # the time histogram weighted by the run's acceptance per charge cell
     normalise: bool = False  # each deposit divided by its surface's A_n (Deposit.inv_an): a QE at normal incidence
+    split: str = "cubic"  # the time split (``SPLITS``): the group's time spread's (``SensorValuesModel.grid``)
 
     def __post_init__(self):
         """Check the grid."""
@@ -127,6 +135,8 @@ class Grid:
                 raise ValueError(f"Grid: distinct axis names, got {[a.name for a in axes]}")
         if self.nt < 0 or (self.nt and not self.dt > 0):
             raise ValueError("Grid: nt >= 0 and dt > 0")
+        if self.split not in SPLITS:
+            raise ValueError(f"Grid: split one of {SPLITS}, got {self.split!r}")
 
     @classmethod
     def bands(cls, edges, **kw) -> Grid:
@@ -208,18 +218,21 @@ def _time_weights(grid, t):
     j = jnp.floor(jax.lax.stop_gradient(x))
     g = x - j  # in [0, 1): differentiable in t
     j = j.astype(jnp.int32)
+    if grid.split == "linear":
+        return [(j, 1.0 - g), (j + 1, g)]
     return [(j - 1, -g * (g - 1.0) * (g - 2.0) / 6.0), (j, (g + 1.0) * (g - 1.0) * (g - 2.0) / 2.0),
             (j + 1, -(g + 1.0) * g * (g - 2.0) / 2.0), (j + 2, (g + 1.0) * g * (g - 1.0) / 6.0)]  # fmt: skip
 
 
 def time_cells(dep, grid: Grid):
-    """Return (idx (4 B,), weight (4 B,), oidx (2 B,), oweight (2 B,)) of a deposit in the time histogram, B the
-    deposit's delay cells (1 without delay axes, up to 2^axes).
+    """Return (idx (K B,), weight (K B,), oidx (2 B,), oweight (2 B,)) of a deposit in the time histogram, K the
+    split's nodes (4 cubic, 2 linear: ``Grid.split``), B the deposit's delay cells (1 without delay axes, up to
+    2^axes).
 
     idx indexes (S, *delay_axes, nt); oidx the overflow cells (S, *delay_axes, 2) as ``cell * 2 + side`` (0 late,
     1 early). A cubic split's outer weights are signed: a deposit within two nodes of the grid's ends puts a signed
-    share in an overflow cell (the total stays exact). Tracking adds ``q w`` to the overflow's charge and ``q w t`` to
-    its time weight.
+    share in an overflow cell (the total stays exact); a linear split's shares are never negative. Tracking adds
+    ``q w`` to the overflow's charge and ``q w t`` to its time weight.
     """
     tc = _time_weights(grid, dep.time)
     late = sum(jnp.where(n >= grid.nt, f, 0.0) for n, f in tc)
@@ -257,16 +270,26 @@ def check_times(grids, times) -> None:
 
 
 def node_spacing(sigma_min: float) -> float:
-    """Return the largest node spacing (ns) whose discretisation is invisible for a time spread of sigma_min (ns).
+    """Return the largest node spacing (ns) whose discretisation is invisible for a time spread of width sigma_min (ns):
+    width / ``NODES_PER_SIGMA`` (4), the width the spread states (``min_width``) for its own split.
 
-    sigma / ``NODES_PER_SIGMA`` (4) with the cubic split. The cubic split keeps a deposit's moments to the third, so
-    its error is the fourth: a deposit at phase g between nodes gets a fourth moment off by
+    A smooth spread (the cubic split): its width is its narrowest sigma. The cubic split keeps a deposit's moments to
+    the third, so its error is the fourth: a deposit at phase g between nodes gets a fourth moment off by
     -(g + 1) g (g - 1) (g - 2) dt^4 (at most 9/16 dt^4), and a Gaussian spread's density is off by that / 24 times
     its fourth derivative. Per photoelectron that is a chi^2, at any time binning, of at most
     (9/16)^2 (dt / sigma)^8 / 24: 2.0e-7 at sigma / 4 (2.0e-6 at sigma / 3, 5e-5 at sigma / 2), so below 0.01 per
     event up to 5e4 photoelectrons of light at single instants. On SK, WCTE, SBND and Hyper-K light it measured
     2e-9 to 1.1e-7 at sigma / 4, and the hit likelihood of events of 600 to 3,400 photoelectrons moved by at most
     0.006 (up to 0.17 at sigma / 2).
+
+    A stepped spread (a table, uniform within bins; the linear split): its width is a quarter of its narrowest bin,
+    so nodes at a sixteenth of a bin. The linear split keeps a deposit's mass and mean and adds g (1 - g) dt^2 to its
+    variance. The hit likelihood reads the intensity at each hit's time, and light arriving within a fraction of a bin
+    makes that intensity step at each table edge; a node grid moves each step by up to a node spacing, so the error
+    falls as dt, not dt^2 (no node grid is exact here: it would need every arrival on a node). On SBND's X-ARAPUCA
+    light (1 ns bins; events of 1,400 to 20,000 hits) the hit likelihood is within 0.8 of its value at a 64th of a bin
+    at a sixteenth (3.1 to 5.4 off at a quarter, 15 to 550 at one node per bin); light within 0.02 ns of one
+    instant (7,000 hits on the VUV table) is still 5.0 off at a sixteenth.
     """
     if not sigma_min > 0:
         raise ValueError("node_spacing: the narrowest time spread must be > 0 ns; declare its range in the value set")

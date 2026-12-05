@@ -770,7 +770,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `readout: the light of sensor group <group> holds <shape> events (simulate(..., events=E)): give one event's, light.event(e)` | `ValueError` | `lumen.readout.detection` |
 | `sensor group <group>: no time histogram (readout 'pe'); simulate with a timed readout` | `ValueError` | `lumen.readout.detection` |
 | `the readout of one sensor needs <row_bytes> GB, over the <budget> GB free for it: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes)` | `MemoryError` | `lumen.readout.detection` |
-| `sample: the expected density of sensor(s) <tolist> of group <group> is negative beyond <NEGATIVE_SHARE> of its total (at most <max>): not a rounding of the time histogram's signed split` | `ValueError` | `lumen.readout.events` |
+| `sample: the expected density of sensor(s) <tolist> of group <group> is negative beyond its floating-point rounding (sensor <i>: negative bins of l2 norm <neg>, rounding at most <bound>): not a rounding of the readout's convolutions` | `ValueError` | `lumen.readout.events` |
 | `one sensor's readout is more cells than int32 indices reach (<kinds>): shorten the readout gates or give fewer events per run` | `MemoryError` | `lumen.readout.fill` |
 | `readout: a weighted time histogram reads its QE x CE from the run's weights (one per group, lumen.run.run): got <weights> for <rs> groups` | `ValueError` | `lumen.readout.fill` |
 | `readout: the groups' layouts differ in events or in the detector's sensors` | `ValueError` | `lumen.readout.fill` |
@@ -780,6 +780,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `Axis <name>: exactly one of knots or edges, at least two ascending values` | `ValueError` | `lumen.readout.grid` |
 | `Grid: distinct axis names, got <name>` | `ValueError` | `lumen.readout.grid` |
 | `Grid: nt >= 0 and dt > 0` | `ValueError` | `lumen.readout.grid` |
+| `Grid: split one of <SPLITS>, got <split>` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: <nan> histogram cells are not finite (a non-finite weight or field)` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: the photons lack <missing>, which the readout's features read` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: the photons' <bad> must be finite` | `ValueError` | `lumen.readout.grid` |
