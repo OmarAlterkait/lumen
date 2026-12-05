@@ -60,6 +60,13 @@ now, and what to do.
 
 ### Fixed
 
+- **The diffusion jump's clearance table holds pass A's pieces a part at a time.** A detector's first run with the
+  jump built every (box, block of nodes) piece of the bound's pass A on the host before evaluating any: DUNE FD1's
+  1x2x6 workspace (its wires) peaked at 36.8 GB of host memory in its first `simulate` (0.2.3 the same), and a 19 GB
+  job was killed. They are now evaluated about `PIECES` (2^22) at a time: 3.6 GB in a 19 GB job on an RTX 2080 Ti.
+  The table is bitwise the same (a node's value is the minimum of its terms).
+- **`tools.fit` runs its last vector's model once.** The fit ran the two seeds' Jacobian at its final vector a second
+  time for the result: with three keys, 6 of a notebook 04 toy's 36 runs. Nothing changes but the time.
 - **jax.vmap members are counted.** The readout's cells, a launch's held records and the readout's blocks were planned
   for one member: Super-K with two vmap members was killed at a 6 GB limit. They are now counted per member.
 - **A readout stage's derivative fits its plan.** A gradient of `hits_nll` or `expected_hits` held up to 1.69x the
