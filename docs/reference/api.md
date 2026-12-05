@@ -103,7 +103,7 @@ The reference manifest: which reference products each check compares against, an
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.compare.references.ReferenceStoreError` | `(LookupError)` | A check or product the manifests do not list, a missing store, or a file whose sha256 differs. |
-| `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A user-supplied product its user has not made: the check that reads it is skipped. |
+| `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A reference its user makes, not made yet (a recipe not built, a user-supplied product missing): the check that reads it is skipped. |
 | `lumen.compare.references.build_commands` | `(recipes, package: 'str', chunks: 'str') -> 'str'` | Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without ``--chunks`` completes them): the image, both repositories at their releases, the build. |
 | `lumen.compare.references.inside_store` | `(path, extra=()) -> 'bool'` | Return whether ``path`` lies inside a reference store (where a check never writes): ``store()``, or the store of lumen's manifest or of an ``extra`` one. |
 | `lumen.compare.references.manifests` | `(extra=()) -> 'list'` | Return every manifest: lumen's, then the ``extra`` paths given. |
@@ -374,7 +374,7 @@ Tools for derivatives and fits: the gradient check, named keys as a vector, the 
 
 | Name | Signature | What it does |
 |---|---|---|
-| `lumen.tools.CoverageResult` | `(x, fits, sigma, pulls, covered)` | Toy fits at a known vector: the fits (T, P), their standard errors (T, P), the pulls, the 1 sigma coverage. |
+| `lumen.tools.CoverageResult` | `(x, fits, sigma, converged, pulls, covered)` | Toy fits at a known vector: every toy's fit (T, P) and standard errors (T, P), which toys count (``converged`` (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,). |
 | `lumen.tools.FitResult` | `(x, params, cov, sigma, history, path, nll, converged, reason, rank, dropped, at_bound)` | A fit: the vector, its Params, the covariance, the standard errors by key, each step's record, its path. |
 | `lumen.tools.GradientReport` | `(theta0, h, seeds, ad, ad_sem, fd, fd_sem, z, resolved, stat, p, level, passes)` | The comparison of one derivative (see the module docstring); arrays per observable, the total last. |
 | `lumen.tools.GradientReport.z_total` | `property` | Return the paired z of the total. |
@@ -393,7 +393,7 @@ Tools for derivatives and fits: the gradient check, named keys as a vector, the 
 | `lumen.tools.Space.values` | `(self, x) -> 'dict'` | Return {key: its value at the vector ``x``} (a factor key: the factor; a table: its values), host numpy. |
 | `lumen.tools.Space.sigma` | `(self, cov, x=None) -> 'dict'` | Return {key: standard errors in the key's units} of a covariance of the vector at ``x`` (default the space's own; first order). |
 | `lumen.tools.check_gradient` | `(f, theta0, *, seeds: 'int' = 8, h: 'float \| None' = None, stencil: 'str' = 'richardson', tangent=None) -> 'GradientReport'` | Return the GradientReport of d f(theta, seed) / d theta at ``theta0`` (see the module docstring). |
-| `lumen.tools.coverage` | `(model, space, x, *, toys: 'int' = 20, seed: 'int' = 0, **fit_kw) -> 'CoverageResult'` | Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'. |
+| `lumen.tools.coverage` | `(model, space, x, *, toys: 'int' = 20, seed: 'int' = 0, **fit_kw) -> 'CoverageResult'` | Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at ``x``, each started at the space's own vector (see the module docstring). The truth's runs are at other seeds than the fits'. |
 | `lumen.tools.descend` | `(model, space, data, x0=None, *, steps: 'int' = 50, lr: 'float' = 0.02, seeds=(0, 1)) -> 'FitResult'` | Fit the space's keys to counts ``data`` by ``steps`` first-order steps (Adam; see the module docstring). |
 | `lumen.tools.fisher` | `(model, space, x, *, per_sensor=(), seeds=(0, 1))` | Return the Poisson Fisher information of the vector at ``x`` (the ``per_sensor`` keys eliminated), from the runs at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise. |
 | `lumen.tools.fit` | `(model, space, data, x0=None, *, steps: 'int' = 20, max_step: 'float' = 0.1, tol: 'float' = 1e-06, seeds=(0, 1), fixed=()) -> 'FitResult'` | Fit the space's keys to counts ``data`` from two runs at independent ``seeds`` (see the module docstring). |

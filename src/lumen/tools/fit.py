@@ -42,9 +42,11 @@ is NaN, the other keys' ``sigma`` hold it at its value (the stretched direction 
 (in the vector's transformed units) is kept as it is, and the ``reason`` says so. Such a fit's maximum is at or
 near the end, where the transform stretches without limit; a profile (``lumen.tools.profile``) gives its interval.
 ``nll`` is Poisson's negative log-likelihood of the two runs' mean, less its Monte Carlo bias. ``coverage`` fits
-``toys`` Poisson draws of the model at ``x`` (the mean of ``TRUTH_SEEDS`` other seeds), each from ``x`` at its own two
-seeds, and returns the pulls (fit - x) / sigma and the share of toys whose 1 sigma interval holds ``x`` (0.683 for a
-Gaussian estimator).
+``toys`` Poisson draws of the model at ``x`` (the mean of ``TRUTH_SEEDS`` other seeds), each from the space's own
+vector (``Space.vector``, as a fit of data starts) at its own two seeds. A toy counts only when its fit converged with
+every error finite (``CoverageResult.converged``): a fit stopped early sits near its start, and an undetermined
+direction's error is infinite, either of which would count as covered. Of the toys that count it returns the pulls
+(fit - x) / sigma and the share whose 1 sigma interval holds ``x`` (0.683 for a Gaussian estimator).
 
 A cell with no light in either run and n > 0 has no Poisson likelihood. The score, the information and the
 covariance already leave such a cell out (its 1 / mu is 0); ``nll`` leaves it out of its sum too, and
@@ -368,11 +370,13 @@ def descend(model, space, data, x0=None, *, steps: int = 50, lr: float = 0.02, s
 
 @dataclass(frozen=True)
 class CoverageResult:
-    """Toy fits at a known vector: the fits (T, P), their standard errors (T, P), the pulls, the 1 sigma coverage."""
+    """Toy fits at a known vector: every toy's fit (T, P) and standard errors (T, P), which toys count (``converged``
+    (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,)."""
 
     x: np.ndarray
     fits: np.ndarray
     sigma: np.ndarray
+    converged: np.ndarray
     pulls: np.ndarray
     covered: np.ndarray
 
@@ -391,15 +395,18 @@ def toy_counts(model, space, x, *, seed: int):
 
 def coverage(model, space, x, *, toys: int = 20, seed: int = 0, **fit_kw) -> CoverageResult:
     """Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at
-    ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'."""
+    ``x``, each started at the space's own vector (see the module docstring). The truth's runs are at other seeds than
+    the fits'."""
     x = np.asarray(x, np.float64)
     first = 2 * int(toys) + int(seed)  # the toys fit at seeds 0 .. 2 toys - 1: the truth's are past them
-    fits, sig = [], []
+    fits, sig, ok = [], [], []
     for k in range(int(toys)):
         n = toy_counts(model, space, x, seed=first + k * TRUTH_SEEDS)  # its own data, from its own other seeds
-        r = fit(model, space, n, x, seeds=(2 * k, 2 * k + 1), **fit_kw)
+        r = fit(model, space, n, seeds=(2 * k, 2 * k + 1), **fit_kw)
         fits.append(r.x)
         sig.append(np.sqrt(np.diag(r.cov)))
+        ok.append(r.converged)
     fits, sig = np.stack(fits), np.stack(sig)
-    pulls = (fits - x) / sig
-    return CoverageResult(x, fits, sig, pulls, np.mean(np.abs(pulls) <= 1.0, 0))
+    ok = np.asarray(ok) & np.all(np.isfinite(sig), 1)
+    pulls = (fits[ok] - x) / sig[ok]
+    return CoverageResult(x, fits, sig, ok, pulls, np.mean(np.abs(pulls) <= 1.0, 0))

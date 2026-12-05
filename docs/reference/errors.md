@@ -500,7 +500,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `gradients <name>: the shards hold <fam> of <nf> families` | `ValueError` | `lumen.compare.gradients` |
 | `gate: git <join>: <strip>` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: installing <commit> failed: <stdout><stderr>` | `RuntimeError` | `lumen.compare.mc` |
-| `gate: lumen at <repo> is not a git checkout; the gate compares a checkout with a base ref` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: lumen runs from <parent>, not from a git clone: the gate compares a clone's working tree with a base ref; run it from a clone of lumen (pip install -e, or PYTHONPATH at its src)` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: the photons of <name> (working tree): <msg>` | `RuntimeError` | `lumen.compare.mc` |
 | `the reference's keys are not this detector's: <missing>` | `KeyError` | `lumen.compare.mc` |
 | `<names> reaches out of an ancestor through an assembly: not written out` | `OwnershipExportError` | `lumen.compare.ownership` |
@@ -522,7 +522,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json` | `RecipeError` | `lumen.compare.recipes` |
 | `no recipe <name>; the manifests list <table>` | `RecipeError` | `lumen.compare.recipes` |
 | `recipe <name>: geometry <geometry> (original or export)` | `RecipeError` | `lumen.compare.recipes` |
-| `reference <name> is not built in <store>: python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `RecipeError` | `lumen.compare.recipes` |
+| `reference <name> is not built in <store>: python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `ReferenceUnavailableError` | `lumen.compare.recipes` |
 | `reference <name>: <done> built by different tool chains (<name>): run where LUMEN_SIM_TOOLCHAIN names the one to use, or remove the others` | `RecipeError` | `lumen.compare.recipes` |
 | `two manifests name a recipe <name>: rename one` | `RecipeError` | `lumen.compare.recipes` |
 | `<out> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | `lumen.compare.records` |

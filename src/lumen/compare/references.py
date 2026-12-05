@@ -13,8 +13,9 @@ store: the entry's ``url`` (a tar archive of the product's files, any URL urllib
 archive's ``sha256``; with ``LUMEN_ASSETS`` set (a mirror's base URL), the archive of the same file name under it.
 Every file is checked against its sha256 before a check reads it. A product marked ``"user_supplied"`` (its value
 says how to make it) has no release asset and no sha256: its user makes it into ``<store>/<id>/`` (the files the entry
-names), and a check whose product is missing raises ``ReferenceUnavailableError`` (``validate`` reports it as
-skipped). A check never writes its records into a store: ``inside_store`` tells the record writer where not to write.
+names). A reference its user makes that is not there yet (a recipe not built, a user-supplied product not made)
+raises ``ReferenceUnavailableError``, naming how to make it, and ``validate`` reports its check as skipped. A check
+never writes its records into a store: ``inside_store`` tells the record writer where not to write.
 """
 
 from __future__ import annotations
@@ -39,7 +40,8 @@ class ReferenceStoreError(LookupError):
 
 
 class ReferenceUnavailableError(ReferenceStoreError):
-    """A user-supplied product its user has not made: the check that reads it is skipped."""
+    """A reference its user makes, not made yet (a recipe not built, a user-supplied product missing): the check
+    that reads it is skipped."""
 
 
 def _read(path) -> dict:

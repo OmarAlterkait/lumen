@@ -134,10 +134,10 @@ def validate(a) -> int:
                 raise SystemExit(
                     f"{a.check} {name}: {e}; convert it once, {fix}, and give --detector-file {det}.lumen"
                 ) from None
-            except references.ReferenceUnavailableError as e:  # a user-supplied reference not made here: not a failure
+            except references.ReferenceUnavailableError as e:  # a reference its user makes, not made: not a failure
                 sys.stdout.write(f"{a.check} {name}: skipped: {e}\n")
                 continue
-            except references.ReferenceStoreError as e:  # not built yet: the message names the build command
+            except references.ReferenceStoreError as e:  # an unknown name, a product missing or changed: a failure
                 sys.stdout.write(f"{a.check} {name}: FAIL: {e}\n")
                 ok = False
                 continue
@@ -185,7 +185,11 @@ def _gate(argv) -> int:
                    "cache root); a few GB, kept per commit")  # fmt: skip
     g.add_argument("--data", help="the package's data directory (default: LUMEN_DATA)")
     a = g.parse_args(argv)
-    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
+    try:
+        return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
+    except RuntimeError as e:  # the gate's own refusals ("gate: ..."): the message, not a traceback
+        sys.stderr.write(f"{e}\n")
+        return 1
 
 
 def main(argv=None) -> int:

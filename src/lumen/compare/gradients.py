@@ -20,7 +20,9 @@ look-elsewhere of the check:
   along the ladder is in its asymptotic range and is tested at the fixed step (|AD - FD extrapolated| within ``EXACT``
   |AD|, the sides' float32 rounding ``HALF_ULP`` |F| / h and the extrapolation's own size); a cell that does not
   (pre-asymptotic, or a realisation not smooth at these steps: a moving support edge, square-root terms) is not, and
-  its measured order is reported. A row with no cell tested is gated on the other two. With the reference held every
+  its measured order is reported. A row with no cell tested is gated on the other two. A family that moves a
+  support edge (``families``' smooth False: its FD tends to AD like h^1/2) is tested instead against the ladder
+  extrapolated at that order from its two smallest steps (``mean_test``, paired by seed). With the reference held every
   draw and every roulette decision stays put, so this is the derivative of the estimate itself.
 - **value**: F(th0 + H_VALUE; reference th0) against F(th0 + H_VALUE) run at its own values, paired on the same K
   seeds: E[F(th; reference th0)] = E[F(th)] exactly at a finite step (no Taylor term), the identity that makes the
@@ -85,6 +87,7 @@ F32_EPS = float(np.finfo(np.float32).eps)  # a derivative below F32_EPS |F| per 
 LENGTH_MAX = 1e6  # m: a medium length whose values all exceed this transports no light of that kind here
 LENGTHS = ("LENGTH", "RAYLEIGH", "MIEHG")  # the medium keys that are lengths (ABSLENGTH, WLSABSLENGTH, ...)
 F32 = jnp.float32
+SQRT2 = float(np.sqrt(2.0))  # a support edge's FD error ratio between steps h and 2h (it converges like h^1/2)
 
 
 def families(det, params) -> list:
@@ -274,12 +277,11 @@ def family(runs, fam, tests=1) -> dict:
 
     ``tests``: the statistical tests of the whole check (the look-elsewhere: each at ALPHA / tests).
     """
-    edge, k, n = fam[1] == "edge", runs.o["seeds"], runs.o["photons"]
+    k, n = runs.o["seeds"], runs.o["photons"]
     g, ladder, sums = _seeds(runs, fam)
     exact, value, prod, passed, note = _tests(g, ladder, sums, fam, k, tests)
     ad_t = g["ad"][:k, 0, -1]
-    hm = (H_EDGE if edge else H) / 8  # the ladder's smallest step
-    fd_tot = ((ladder[hm] - g["f0"]) / hm if edge else (ladder[hm] - ladder[-hm]) / (2 * hm))[:, 0, -1].mean()
+    fd_tot = _limit(g, ladder, fam)[:, 0, -1].mean()
     psums = {n: np.asarray(v).tolist() for n, v in sums.items()}
     seeds = {n: v.tolist() for n, v in g.items()} | {"photon_sums": psums,
              "ladder": {repr(h): v.tolist() for h, v in ladder.items()}}  # fmt: skip
@@ -315,6 +317,23 @@ def _seeds(runs, fam) -> tuple:
     return g, ladder, sums
 
 
+def _fd(ladder, f0, h, edge):
+    """Return the ladder's finite difference at step h: one-sided inward at an edge, else central."""
+    return (ladder[h] - f0) / h if edge else (ladder[h] - ladder[-h]) / (2 * h)
+
+
+def _limit(g, ladder, fam):
+    """Return per seed and output the finite difference a row reports: at the ladder's smallest step; for a family that
+    moves a support edge, extrapolated to h = 0 from the two smallest steps at the order its square-root terms
+    converge at, 1/2 (the module docstring)."""
+    edge, smooth = fam[1] == "edge", fam[3]
+    hm = (H_EDGE if edge else H) / 8  # the ladder's smallest step
+    fd = _fd(ladder, g["f0"], hm, edge)
+    if smooth:
+        return fd
+    return (SQRT2 * fd - _fd(ladder, g["f0"], 2 * hm, edge)) / (SQRT2 - 1.0)
+
+
 def _tests(g, ladder, sums, fam, k, tests) -> tuple:
     """Return a family's (exactness, value test, production test, verdict, note) from its runs (``_seeds``)."""
     edge, smooth = fam[1] == "edge", fam[3]
@@ -329,24 +348,22 @@ def _tests(g, ladder, sums, fam, k, tests) -> tuple:
     res = F32_EPS * np.abs(g["f0"][:, :, -1])  # moves the totals by less than their float32 resolution, per unit th
     none = all(np.all(np.abs(g[n][:k, :, -1]) <= res) for n in ("ad", "tiny"))
     # a family that moves a lobe's support edge (its role "support") has a realisation with square-root terms
-    # sqrt(delta_i + c th) at every scale: one photon with delta_i below the ladder's last step gives an FD growing as
-    # h^-1/2 next to its exact, finite AD, hidden in a cell by the other photons' smooth differences (measured on
-    # SBND's polish), so no fixed ladder can test it: its exactness is reported, the other two tests gate it
-    gates_exact = exact["applies"] and smooth
-    exact_ok = exact["ratio"] <= 1.0 if gates_exact else None  # deterministic: needs no power
+    # sqrt(delta_i + c th) at every scale: its FD tends to AD only like h^1/2, so no cell is exact at a fixed step
+    # (SBND's polish: AD 5.9e-4, FD 1.3e-3 at the ladder's last step, 6.6e-4 extrapolated at order 1/2). Its AD is
+    # tested against that extrapolation, paired over the seeds, in place of the fixed-step test
+    tested = [("value", value), ("production", prod)]
+    if smooth:
+        exact_ok = exact["ratio"] <= 1.0 if exact["applies"] else None  # deterministic: needs no power
+        fails = [f"not exact ({exact['ratio']:.3g} on {exact['tested']:.0%} of cells)"] if exact_ok is False else []
+        notes = [] if exact["applies"] else [f"exactness reported ({exact['ratio']:.2f} on {exact['tested']:.0%} of "
+                                             f"cells): FD order {exact['order']:.2f}"]  # fmt: skip
+    else:
+        limit = stats.mean_test(g["ad"][:k], _limit(g, ladder, fam), paired=True, counts=count("ad", "ad"), tests=tests)
+        exact_ok, fails, notes = limit["passed"], [], ["moves a support edge: AD against the FD at order 1/2's limit"]
+        tested.append(("FD limit", limit))
     stat = lambda n, t: f"{n} off (z {t['stat']:.2f}, p {t['p']:.2g} < {t['level']:.2g})"  # noqa: E731
-    fails = ([f"not exact ({exact['ratio']:.3g} on {exact['tested']:.0%} of cells)"] if exact_ok is False else []) + [
-        stat(n, t) for n, t in (("value", value), ("production", prod)) if t["passed"] is False
-    ]
-    notes = (
-        []
-        if gates_exact
-        else [
-            f"exactness reported ({exact['ratio']:.2f} on {exact['tested']:.0%} of cells): "
-            + (f"FD order {exact['order']:.2f}" if smooth else "moves a support edge")
-        ]
-    )
-    notes += [f"{n} test without power" for n, t in (("value", value), ("production", prod)) if t["passed"] is None]
+    fails += [stat(n, t) for n, t in tested if t["passed"] is False]
+    notes += [f"{n} test without power" for n, t in tested if t["passed"] is None]
     passed = stats.verdict([exact_ok, value["passed"], prod["passed"]])  # a failure is never dropped
     if none and passed is not False:
         note, passed = "below float32 resolution (no effect on this light)", None

@@ -21,7 +21,10 @@ on the same seeds (`lumen.compare.gradients`):
   −55285), and a realisation that is not smooth at any fixed step (GLISUR's polish moves the facet cone's edge: terms
   sqrt(δ_i ± Δr) with δ_i arbitrarily small, FD converging like h^1/2). An AD that misses a term differs from a
   difference that converges at the stencil's order, so it is caught. A row with no cell tested is gated on the other
-  two tests. The time-weighted arrivals are summed from the deposits (each charge times its time), not formed as the
+  two tests. A family that moves a lobe's support edge (its role "support") is not tested cell by cell: its AD is
+  tested against the ladder extrapolated to h = 0 at order 1/2 from its two smallest steps, paired over the seeds
+  (`stats.mean_test`). On SBND's Steel_5 polish (64 seeds) the difference at the ladder's last step reads 1.29e-3
+  against AD 5.86e-4 ± 2.5e-4, and the extrapolation 6.56e-4 (z −0.43; Steel_3: z −0.75). The time-weighted arrivals are summed from the deposits (each charge times its time), not formed as the
   arrivals times their mean time: that product is 0 with derivative 0 on a sensor with no light at the values, so it
   misses light an edge row opens (WCTE's absorber at R = 0).
 - **value**: F(θ0 + h; reference θ0) against F(θ0 + h) run at its own values, paired on the same K seeds: the

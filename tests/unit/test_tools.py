@@ -255,6 +255,21 @@ def test_the_profile_is_lowest_at_the_fit_and_toys_cover_the_truth(p0):
     assert np.all((cov.covered > 0.45) & (cov.covered < 0.9))
 
 
+def test_coverage_fits_each_toy_from_the_space_and_counts_only_converged_fits(p0):
+    """Each toy's fit starts at the space's own vector, as a fit of data does, and only a fit that converged with
+    finite errors gives a pull: lumen 0.2.3 started every fit at the truth and counted a fit that never moved, or one
+    with an undetermined direction (sigma inf, pull 0), as covered."""
+    s = tools.Space(p0, [SA], factors=[R])
+    truth = s.vector() + np.r_[0.03, -0.1]
+    m50 = lambda p, seed=0: 50.0 * model(p)  # noqa: E731
+    still = tools.coverage(m50, s, truth, toys=3, seed=1, steps=0)
+    assert np.array_equal(still.fits, np.tile(s.vector(), (3, 1)))
+    assert not still.converged.any() and still.pulls.shape == (0, 2)
+    flat = tools.Space(p0, [SA, RI])  # the model reads no RINDEX: an undetermined direction, infinite error
+    cov = tools.coverage(m50, flat, flat.vector(), toys=2, steps=20)
+    assert not np.all(np.isfinite(cov.sigma)) and not cov.converged.any() and cov.pulls.shape[0] == 0
+
+
 def test_the_plots_draw(p0, tmp_path):
     mpl = pytest.importorskip("matplotlib")
     mpl.use("Agg")

@@ -67,7 +67,7 @@ compare/gradients.py | <module> | 0.0001 | 1 | choice | stated in place: AD - FD
 compare/gradients.py | <module> | 1e-06 | 1 | choice | stated in place: the roulette of the production test's comparison run and of the value test
 compare/gradients.py | <module> | 1000000.0 | 1 | choice | stated in place: m: a medium length whose values all exceed this transports no light of that kind here
 compare/gradients.py | _Runs.__init__ | 51 | 1 | choice | no stated reason in place
-compare/gradients.py | family | 8 | 1 | choice | stated in place: the ladder's smallest step
+compare/gradients.py | _limit | 8 | 1 | choice | stated in place: the ladder's smallest step
 compare/gradients.py | _brief | 3 | 1 | structural | presentation (decimals of a report's scores)
 compare/gradients.py | _reverse | 7 | 1 | choice | no stated reason in place
 compare/mc.py | <module> | 20 | 1 | choice | stated in place: sensor groups of ``agree`` (consecutive sensors in arrival order), as the gradient check's

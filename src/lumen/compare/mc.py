@@ -149,7 +149,9 @@ def base_commit(base: str | None):
     """Return (lumen's git checkout, the base ref's name, its commit): ``base``, else the latest release tag."""
     repo = Path(lumen.__file__).resolve().parents[2]
     if not (repo / ".git").exists():
-        raise RuntimeError(f"gate: lumen at {repo} is not a git checkout; the gate compares a checkout with a base ref")
+        raise RuntimeError(f"gate: lumen runs from {Path(lumen.__file__).parent}, not from a git clone: the gate "
+                           "compares a clone's working tree with a base ref; run it from a clone of lumen (pip install "
+                           "-e, or PYTHONPATH at its src)")  # fmt: skip
     name = base or _git(repo, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
     return repo, name, _git(repo, "rev-parse", "--verify", f"{name}^{{commit}}")
 
