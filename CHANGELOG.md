@@ -145,10 +145,15 @@ now, and what to do.
 - **lumen-tpc says what SBND's and ICARUS's values are.** docs/detectors.md lists where SBND's detector file is not
   SBND's own simulation: the cathode foil's `Surface_vm2000` has the GDML's stainless-steel reflectivity (sbndcode's
   vm2000 0.93 gives 27 % more light on the visible X-ARAPUCAs and uncoated PMTs), every particle takes the muon's
-  scintillation yield, the X-ARAPUCA efficiencies carry sbndcode's 0.79 CPA-TPB area factor over a geometry that
-  places the TPB, the PMT pulse is sbndcode's "ideal" model, not its default "data". docs/icarus.md says what ICARUS
-  has (photoelectrons, no channel numbers, an empirical efficiency, an inert aluminium reflector) and which
-  parameters one flash can fit (RAYLEIGH with ABSLENGTH or the steel reflector, not both: correlation -0.996).
+  fast share (the one yield is within 3 % of SBND's LArSoft for muons and electrons), the X-ARAPUCA efficiencies
+  carry sbndcode's 0.79 CPA-TPB area factor over a geometry that places the TPB, the PMT pulse is sbndcode's "ideal"
+  model, not its default "data". docs/icarus.md says what ICARUS has (photoelectrons, no channel numbers, an
+  empirical efficiency) and how to calibrate RAYLEIGH, ABSLENGTH and the steel reflector together (correlated -0.97
+  over five flashes, not degenerate: the errors fall with photons and positions).
+- **lumen-tpc: ICARUS has no aluminium reflector parameter.** The recipe skins a reflector material's volumes only
+  where a photon can reach them (mother or a daughter with RINDEX); ICARUS's aluminium (thermal shield, CRT modules)
+  lies outside the cryostats in Air, so `surfaces/reflector:ALUMINUM_Al/*`, whose derivative was exactly 0, is gone.
+  Every output is bitwise unchanged.
 
 ### Tools
 
