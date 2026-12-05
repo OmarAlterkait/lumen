@@ -496,6 +496,66 @@ def test_the_mc_gate_outside_a_clone_says_to_run_it_from_one(monkeypatch, tmp_pa
     assert err.startswith("gate: lumen runs from") and err.count("\n") == 1
 
 
+def test_the_mc_gate_runs_each_side_from_its_own_trees_and_refuses_another(monkeypatch, tmp_path):
+    """The base side is lumen and the package both at the base release, the working side both clones as they are:
+    a package release on a new lumen API is compared with the last release as it was (0.2.4's families could not be
+    gated, their working trees run under lumen 0.2.3). A side whose module comes from another tree is refused."""
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import lumen
+    from lumen.compare import mc
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)  # fmt: skip
+
+    repo = tmp_path / "toypkg"
+    (repo / "src" / "toypkg").mkdir(parents=True)
+    init = repo / "src" / "toypkg" / "__init__.py"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    for v in ("1", "2"):  # the release, then the working tree
+        init.write_text(f"__version__ = {v!r}\n")
+        git("add", "src/toypkg/__init__.py")
+        git("commit", "-q", "-m", v)
+        if v == "1":
+            git("tag", "v1")
+    monkeypatch.syspath_prepend(str(repo / "src"))
+    monkeypatch.delitem(sys.modules, "toypkg", raising=False)
+    lumen_root = Path(lumen.__file__).resolve().parents[1]  # lumen's import root: both sides' lumen here
+    venv = tmp_path / "base"
+    venv.mkdir()
+    (venv / "venv").symlink_to(lumen_root)
+    checkout = mc.checkout
+    monkeypatch.setattr(mc, "checkout", lambda m: (lumen_root.parent, Path(lumen_root.name)) if m is lumen
+                        else checkout(m))  # fmt: skip
+    monkeypatch.setattr(mc, "_dirty", lambda repo: "0")
+    monkeypatch.setattr(mc, "base_commit", lambda base: (lumen_root.parent, "v1", "0" * 40))
+    monkeypatch.setattr(mc, "base_env", lambda *a, **k: (Path(sys.executable), venv))
+    what, sides = mc.sides("toypkg", envs=tmp_path / "envs", log=lambda s: None)
+    assert [s[0] for s in sides] == ["base", "work"] and "base v1" in what
+    side = tmp_path / "gate_side.py"
+    shutil.copyfile(Path(mc.__file__).with_name("gate_side.py"), side)
+    probe = (
+        "import sys, json, gate_side; gate_side.imports(json.loads(sys.argv[1])); import toypkg; "
+        "print(toypkg.__version__)"
+    )
+
+    def run(py, spec, env):
+        cmd = [*py, "-c", f"import sys; sys.path.insert(0, {str(tmp_path)!r}); {probe}", json.dumps(spec)]
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+
+    got = {tag: run(py, spec, env) for tag, py, spec, env in sides}
+    assert {t: r.stdout.strip() for t, r in got.items()} == {"base": "1", "work": "2"}, {
+        t: r.stderr for t, r in got.items()
+    }
+    _, py, spec, env = sides[1]
+    shadowed = run(py, dict(spec, expect=dict(spec["expect"], toypkg=str(tmp_path / "elsewhere"))), env)
+    assert shadowed.returncode and "toypkg is imported from" in shadowed.stderr and "refused" in shadowed.stderr
+
+
 def test_the_mc_gate_compares_bit_for_bit():
     """lumen.compare.mc: identical records pass; one cell's last bit, or another key, fails and is counted."""
     from lumen.compare import mc

@@ -1,7 +1,11 @@
 """One side of the MC gate: run by path, in the base ref's environment and in the working tree's, never imported there.
 
-    python gate_side.py photons PACKAGE NAME OUT.npz N SEED            # the working tree only: the gate's photons
-    python gate_side.py record PACKAGE DETECTOR PHOTONS.npz OUT.npz KEYS_JSON K N DET_OUT [DATA]
+    python -I gate_side.py SIDE photons PACKAGE NAME OUT.npz N SEED            # the working tree only: the photons
+    python -I gate_side.py SIDE record PACKAGE DETECTOR PHOTONS.npz OUT.npz KEYS_JSON K N DET_OUT [DATA]
+
+SIDE (JSON) is the side's import path, put first on ``sys.path``, and ``expect``: {module: the directory it must be
+imported from} (lumen's and the package's trees, ``lumen.compare.mc.sides``). A module imported from anywhere else
+(another installation shadowing the side's tree) is refused before anything runs: a side runs its own trees or nothing.
 
 ``photons`` writes fixed emission rows of the package's gradients entry NAME (its ``sources``, about its ``volume``'s
 box centre when named, at its ``wavelength``): N isotropic, unpolarised photons at t = 0, each row's point drawn
@@ -24,8 +28,24 @@ import time
 import numpy as np
 
 
-def environment() -> dict:
-    """Return what the record depends on beyond its inputs: lumen, tallymap (versions and paths), jax, the device."""
+def imports(side: dict) -> None:
+    """Put the side's import path first and refuse a module of ``expect`` imported from outside its directory."""
+    import importlib
+    from pathlib import Path
+
+    sys.path[:0] = side["path"]
+    for name, where in side["expect"].items():
+        f = Path(importlib.import_module(name).__file__).resolve()
+        if not f.is_relative_to(Path(where).resolve()):
+            raise SystemExit(f"gate_side: {name} is imported from {f.parent}, not from this side's {where}: refused "
+                             "(another installation shadows the side's tree)")  # fmt: skip
+
+
+def environment(package=None) -> dict:
+    """Return what the record depends on beyond its inputs: lumen, the package, tallymap (versions and paths), jax, the
+    device."""
+    import importlib
+
     import jax
 
     import lumen
@@ -37,7 +57,9 @@ def environment() -> dict:
     except ImportError:
         tm = ("none", "")
     dev = jax.devices()[0]
-    return dict(lumen=lumen.__version__, lumen_file=lumen.__file__, tallymap=tm[0], tallymap_file=tm[1],
+    pkg = importlib.import_module(package) if package else None
+    named = {package: getattr(pkg, "__version__", "?"), f"{package}_file": pkg.__file__} if pkg else {}
+    return dict(lumen=lumen.__version__, lumen_file=lumen.__file__, **named, tallymap=tm[0], tallymap_file=tm[1],
                 jax=jax.__version__, device=getattr(dev, "device_kind", dev.platform), python=sys.version.split()[0],
                 date=time.strftime("%Y-%m-%d %H:%M"))  # fmt: skip
 
@@ -102,13 +124,15 @@ def record(package, detector, photon_file, out, keys, k, n, det_out, data=None) 
 
             tan[j].append(np.asarray(jax.jvp(f, (jnp.float32(0.0),), (jnp.float32(1.0),))[1]))
     np.savez(out, keys=np.array(keys), primal=np.array(prim), tangent=np.array(tan).reshape(len(keys), k, -1), n=n,
-             seed0=0, names=np.array(det.parts.optics.sensor_pvs), environment=json.dumps(environment()))  # fmt: skip
+             seed0=0, names=np.array(det.parts.optics.sensor_pvs),
+             environment=json.dumps(environment(package)))  # fmt: skip
     sys.stdout.write(f"{detector}: {k} seeds x {n} photons, {len(keys)} keys in {time.time() - t0:.0f} s -> {out}\n")
 
 
 def main(argv) -> int:
     """Run one side (see the module docstring)."""
-    mode, *a = argv
+    side, mode, *a = argv
+    imports(json.loads(side))
     if mode == "photons":
         photons(a[0], a[1], a[2], *(int(x) for x in a[3:5]))
     elif mode == "record":

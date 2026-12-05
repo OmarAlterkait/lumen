@@ -1,4 +1,4 @@
-"""The Monte Carlo gate: the working tree against a base ref, bit for bit, on the same GPU, photons and seeds.
+"""The Monte Carlo gate: the working trees against a base release, bit for bit, on the same GPU, photons and seeds.
 
 A change that should not move results moves none of them.
 
@@ -9,17 +9,21 @@ A change that should not move results moves none of them.
     python -m lumen.compare mc agree REF.npz OUT.npz            # exit 0 when the arrays agree statistically
 
 ``gate`` runs every ``mc`` entry of a detector package's manifest (its ``REFERENCES``; the entries ``NAME``, else all)
-twice, in one process tree on one device: under the base ref of lumen (``--base``, default the latest release tag of
-the git checkout lumen runs from) and under the working tree. The base is installed from that commit with its own
+twice, in one process tree on one device: the base, lumen and the package both at the base ref (``--base``, one
+release of both, default lumen's latest release tag), and the working trees of both clones. Each side runs entirely
+from its own trees, in a process of its own (``sides``): the base's lumen is installed from its commit with its own
 pinned dependencies (its own tallymap and jax) into an isolated environment under ``--envs`` (default
 ``LUMEN_GATE_ENVS``, else lumen's cache root; kept per commit and reused; a few GB: point it at scratch space), with
-its own caches. The package is the one installed here, on both sides. The photons are written once, by the working
-tree (``gate_side.py photons``: the entry's gradients sources, 65,536 isotropic rows): both sides trace the same rows
-on the same seeds. Each side converts the package's detector with its own lumen and writes its record
-(``gate_side.py record``: per seed the arrivals and, for each of the entry's ``keys``, the forward derivative of the
-arrivals along p -> p (1 - th) at th = 0) into OUT/base and OUT/work; then ``compare``: exit 0 when every record is
-bitwise identical. A change meant to alter outputs fails the gate by design; it is validated by the Geant4 charge
-check and the gradient check instead (``python -m lumen.compare charge|gradients``, docs/dev/validation.md).
+its own caches, and the package's clone is checked out at the same ref beside it; the working side imports lumen's and
+the package's clones. A side whose lumen or package is imported from anywhere else is refused (``gate_side.py``), so
+a pass never comes from the wrong tree, and a release that moves the package onto a new lumen API is compared with
+the last release as it was. The photons are written once, by the working trees (``gate_side.py photons``: the entry's
+gradients sources, 65,536 isotropic rows): both sides trace the same rows on the same seeds. Each side converts the
+package's detector with its own lumen and recipes and writes its record (``gate_side.py record``: per seed the
+arrivals and, for each of the entry's ``keys``, the forward derivative of the arrivals along p -> p (1 - th) at
+th = 0) into OUT/base and OUT/work; then ``compare``: exit 0 when every record is bitwise identical. A change meant to
+alter outputs fails the gate by design; it is validated by the Geant4 charge check and the gradient check instead
+(``python -m lumen.compare charge|gradients``, docs/dev/validation.md).
 
 The record holds ``keys``, ``primal`` (K, S), ``tangent`` (keys, K, S), ``names`` (the sensors in arrival order),
 ``n``, ``seed0`` and ``environment`` (JSON). ``mc run`` writes the same record from a detector file and a photon file
@@ -145,15 +149,39 @@ def _git(repo, *a) -> str:
     return r.stdout.strip()
 
 
+def checkout(module) -> tuple[Path, Path]:
+    """Return (the git checkout a module runs from, its import root inside it); refuse a module that is not a tracked
+    file of a clone (installed from a wheel): the gate compares clones' working trees with a base ref."""
+    import subprocess
+
+    f = Path(module.__file__).resolve()
+    root = f.parents[1]
+    r = subprocess.run(["git", "-C", str(f.parent), "rev-parse", "--show-toplevel"], capture_output=True, text=True,
+                       check=False)  # fmt: skip
+    top = Path(r.stdout.strip()).resolve() if r.returncode == 0 else None
+    if top is None or subprocess.run(["git", "-C", str(top), "ls-files", "--error-unmatch", str(f.relative_to(top))],
+                                     capture_output=True, check=False).returncode:  # fmt: skip
+        name = module.__name__
+        raise RuntimeError(f"gate: {name} runs from {f.parent}, not from a git clone: the gate compares a clone's "
+                           f"working tree with a base ref; run it from a clone of {name} (pip install -e, or "
+                           "PYTHONPATH at its src)")  # fmt: skip
+    return top, root.relative_to(top)
+
+
+def commit_of(repo, name: str, what: str) -> str:
+    """Return the commit of ref ``name`` in ``repo`` (``what``'s clone), or refuse naming the ref."""
+    try:
+        return _git(repo, "rev-parse", "--verify", f"{name}^{{commit}}")
+    except RuntimeError:
+        raise RuntimeError(f"gate: {what}'s clone {repo} has no ref {name!r}: the base is one release of lumen and "
+                           "the package together (git fetch --tags in both clones)") from None  # fmt: skip
+
+
 def base_commit(base: str | None):
     """Return (lumen's git checkout, the base ref's name, its commit): ``base``, else the latest release tag."""
-    repo = Path(lumen.__file__).resolve().parents[2]
-    if not (repo / ".git").exists():
-        raise RuntimeError(f"gate: lumen runs from {Path(lumen.__file__).parent}, not from a git clone: the gate "
-                           "compares a clone's working tree with a base ref; run it from a clone of lumen (pip install "
-                           "-e, or PYTHONPATH at its src)")  # fmt: skip
+    repo, _ = checkout(lumen)
     name = base or _git(repo, "describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
-    return repo, name, _git(repo, "rev-parse", "--verify", f"{name}^{{commit}}")
+    return repo, name, commit_of(repo, name, "lumen")
 
 
 def _gpu_extra() -> bool:
@@ -195,6 +223,23 @@ def base_env(repo, commit: str, envs, log=print):
     return py, d
 
 
+def base_tree(repo, commit: str, envs, name: str) -> Path:
+    """Return a checkout of package ``name``'s clone at ``commit`` (``envs``/<name>-<commit 12>/src, made once)."""
+    import shutil
+    import subprocess
+
+    d = Path(envs) / f"{name}-{commit[:12]}"
+    if (d / "READY").exists():
+        return d / "src"
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    subprocess.run(["git", "clone", "-q", "--no-checkout", str(repo), str(d / "src")], check=True)
+    subprocess.run(["git", "-C", str(d / "src"), "checkout", "-q", "--detach", commit], check=True)
+    (d / "READY").write_text(f"{commit}\n")
+    return d / "src"
+
+
 CACHES = ("LUMEN_CACHE", "TALLYMAP_CACHE", "TALLYMAP_CUDA_CACHE", "JAX_COMPILATION_CACHE_DIR", "CUDA_CACHE_PATH",
           "XDG_CACHE_HOME", "PIP_CACHE_DIR")  # fmt: skip
 
@@ -227,43 +272,65 @@ def _records(package, e, ph, out, sides, data, log, failed) -> dict:  # noqa: PL
     return recs
 
 
+def _dirty(repo) -> str:
+    return _git(repo, "rev-parse", "HEAD")[:12] + ("+dirty" if _git(repo, "status", "--porcelain", "-uno") else "")
+
+
+def sides(package: str, base=None, envs=None, log=print) -> tuple[str, list]:
+    """Return (the base's description, [(side, command, environment)]) of the gate's two sides: "base", lumen and the
+    package both at the base ref (lumen installed with its pinned dependencies, the package's checkout at the same
+    ref), and "work", both clones' working trees under this python. Each side runs ``python -I gate_side.py SIDE``:
+    SIDE names its import path and where lumen and the package must come from, and the side refuses to run when
+    either is imported from anywhere else (``gate_side.py``)."""
+    import importlib
+
+    from lumen import _env
+
+    pkg = importlib.import_module(package)
+    repo, base_name, commit = base_commit(base)
+    lumen_root = checkout(lumen)[1]
+    pkg_repo, pkg_root = checkout(pkg)
+    pkg_commit = commit_of(pkg_repo, base_name, package)
+    envs = Path(envs) if envs else _env.gate_envs()
+    base_py, base_dir = base_env(repo, commit, envs, log)
+    tree = base_tree(pkg_repo, pkg_commit, envs, package) / pkg_root
+    top = package.split(".")[0]
+    there = dict(path=[str(tree)], expect={"lumen": str(base_dir / "venv"), top: str(tree / top)})
+    here = dict(path=[str(repo / lumen_root), str(pkg_repo / pkg_root)],
+                expect={"lumen": str(repo / lumen_root / "lumen"), top: str(pkg_repo / pkg_root / top)})  # fmt: skip
+    what = (f"base {base_name} (lumen {commit[:12]}, {package} {pkg_commit[:12]}) against the working trees (lumen "
+            f"{_dirty(repo)}, {package} {_dirty(pkg_repo)})")  # fmt: skip
+    return what, [("base", [str(base_py), "-I"], there, _isolated(cache=base_dir / "cache")),
+                  ("work", [sys.executable, "-I"], here, _env.child_environment())]  # fmt: skip
+
+
 def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, data=None, log=print) -> int:  # noqa: PLR0913
     """Run the gate of a detector package's ``mc`` entries (see the module docstring); return the exit status."""
     import importlib
     import shutil
 
-    from lumen import _env
     from lumen.compare import references
 
-    pkg = importlib.import_module(package)
-    extra = [str(pkg.REFERENCES)]
+    extra = [str(importlib.import_module(package).REFERENCES)]
     entries = [references.spec("mc", e, extra) for e in (names or references.names("mc", extra))]
-    repo, base_name, commit = base_commit(base)
-    work = _git(repo, "rev-parse", "HEAD") + ("+dirty" if _git(repo, "status", "--porcelain", "-uno") else "")
-    envs = Path(envs) if envs else _env.gate_envs()
     out = Path(out).resolve()
     for side in ("base", "work"):
         (out / side).mkdir(parents=True, exist_ok=True)
-    log(f"gate: {package}, base {base_name} ({commit[:12]}) against the working tree ({work[:12]}{work[40:]}), "
-        f"{len(entries)} entries, {SEEDS} seeds x {PHOTONS} photons each; outputs in {out}")  # fmt: skip
-    base_py, base_dir = base_env(repo, commit, envs, log)
-    side = out / "gate_side.py"  # run by path from a directory of its own: nothing beside it to import
-    shutil.copyfile(Path(__file__).with_name("gate_side.py"), side)
-    pkg_path = Path(pkg.__file__).resolve().parents[1]  # the package's import root, given to the base as is
-    here = [sys.executable, str(side)]
-    there = [str(base_py), str(side)]
-    base_envv = _isolated([pkg_path], cache=base_dir / "cache")
+    what, runs = sides(package, base, envs, log)
+    log(f"gate: {package}, {what}, {len(entries)} entries, {SEEDS} seeds x {PHOTONS} photons each; outputs in {out}")
+    script = out / "gate_side.py"  # run by path, isolated (-I): its directory and PYTHONPATH are not imported from
+    shutil.copyfile(Path(__file__).with_name("gate_side.py"), script)
+    cmds = [(tag, [*py, str(script), json.dumps(spec)], env) for tag, py, spec, env in runs]
 
     same_all, failed = True, []
     for e in entries:
         name = e["name"]
         ph = out / f"{name}_photons.npz"
-        rc, msg = _run([*here, "photons", package, e.get("sources", name), str(ph), str(PHOTONS), "0"],
-                       _env.child_environment())  # fmt: skip
+        rc, msg = _run([*cmds[1][1], "photons", package, e.get("sources", name), str(ph), str(PHOTONS), "0"],
+                       cmds[1][2])  # fmt: skip
         if rc:
             raise RuntimeError(f"gate: the photons of {name} (working tree): {msg}")
-        sides = (("base", there, base_envv), ("work", here, _env.child_environment()))
-        recs = _records(package, e, ph, out, sides, data, log, failed)
+        recs = _records(package, e, ph, out, cmds, data, log, failed)
         if len(recs) < 2:
             same_all = False
             continue
@@ -273,14 +340,11 @@ def gate(package: str, names=(), *, base=None, out="validation/mc", envs=None, d
                                                                                                     recs["work"]),
                        *lines]))  # fmt: skip
     if failed:
-        log(
-            f"gate: FAILED to run {', '.join(failed)}: the base cannot run the package's detector as it is now "
-            f"(an API or format the base does not have), or the run broke; see above. Choose another --base."
-        )
+        log(f"gate: FAILED to run {', '.join(failed)}: see above")
     elif not same_all:
         log(f"gate: FAILED: {BY_DESIGN}")
     else:
-        log(f"gate: passed: {len(entries)} entries bitwise identical to {base_name} ({commit[:12]})")
+        log(f"gate: passed: {len(entries)} entries bitwise identical to {what.split(' against')[0]}")
     return 0 if same_all and not failed else 1
 
 
