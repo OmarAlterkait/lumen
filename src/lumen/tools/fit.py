@@ -270,7 +270,9 @@ def fit(model, space, data, x0=None, *, steps: int = 20, max_step: float = 0.1, 
             break
         x, pair, d, dec = x + d, new, step, at
         path.append(x)
-    return _result(_pair(model, space, x, seeds), space, x, history, path, n, free, tol, reason)
+    if len(free) < len(x):  # the held keys' columns, for the whole vector's covariance; else the pair at x is it
+        pair = _pair(model, space, x, seeds)
+    return _result(pair, space, x, history, path, n, free, tol, reason)
 
 
 def _result(pair, space, x, history, path, n, free, tol, reason) -> FitResult:  # noqa: PLR0913
@@ -371,7 +373,12 @@ def descend(model, space, data, x0=None, *, steps: int = 50, lr: float = 0.02, s
 @dataclass(frozen=True)
 class CoverageResult:
     """Toy fits at a known vector: every toy's fit (T, P) and standard errors (T, P), which toys count (``converged``
-    (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,)."""
+    (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,).
+
+    ``x``, ``fits`` and ``sigma`` are in the vector's coordinates (``Space``: a factor's log or logit, not the factor;
+    ``Space.sigma`` turns a covariance into each key's units, as ``FitResult.sigma`` is); the pulls are the same in
+    either, to first order.
+    """
 
     x: np.ndarray
     fits: np.ndarray
