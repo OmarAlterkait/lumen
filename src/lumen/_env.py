@@ -29,6 +29,8 @@ What it reads, and the function that reads it:
 
 lumen sets nothing in JAX's configuration: JAX's persistent compilation cache is JAX's own setting
 (``JAX_COMPILATION_CACHE_DIR``, ``JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS``, read by JAX; docs/howto/install.md).
+The one exception is asked for: a detector package's test process (``lumen.testing.pytest_configure``) defaults
+``XLA_PYTHON_CLIENT_PREALLOCATE`` to false (``no_preallocation``), as it shares the GPU with its notebooks' kernels.
 """
 
 from __future__ import annotations
@@ -234,6 +236,12 @@ def tallymap_cache() -> Path:
     path = Path(value) if value else cache_dir() / "tallymap"
     os.environ[TALLYMAP_CACHE] = str(path)
     return path
+
+
+def no_preallocation() -> None:
+    """Have JAX take this process's device memory as it needs it (``XLA_PYTHON_CLIENT_PREALLOCATE=false``, unless
+    set), before its first operation: for a process sharing the GPU with others (``lumen.testing.pytest_configure``)."""
+    os.environ.setdefault("XLA_PYTHON_CLIENT_PREALLOCATE", "false")
 
 
 def gate_envs() -> Path:
