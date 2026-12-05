@@ -4,6 +4,8 @@ model over a toy detector's parameters (no photon loop), and one fit through sim
 The closed-form model: expected counts mu_i = A_i R^a_i exp(-L_i / ABS_k(i)) (1 + c_i sigma_alpha), from the toy's
 REFLECTIVITY table (R, two knots), ABSLENGTH table and sigma_alpha, plus per-sensor efficiencies (the nuisances)."""
 
+import importlib
+
 import jax.numpy as jnp
 import numpy as np
 import pytest
@@ -152,6 +154,28 @@ def test_the_fit_recovers_the_values_its_data_were_made_at(p0):
     F = tools.fisher(model, s, res.x)
     np.testing.assert_allclose(res.cov, np.linalg.inv(F), rtol=1e-3)
     assert set(res.sigma) == {R, SA} and np.shape(res.sigma[R]) == (2,) and res.sigma[SA] > 0
+
+
+def test_a_fit_runs_its_model_once_per_vector_and_seed(p0, monkeypatch):
+    """A fit never runs the same Jacobian twice: it ran the last vector's two seeds again for its result (6 of the 36
+    model runs of a notebook 04 toy on SBND, each a 2^20-sample simulate); with a key held, the held key's columns are
+    run once more at the end, for the whole vector's covariance."""
+    fm = importlib.import_module("lumen.tools.fit")  # the module (lumen.tools.fit is the function)
+    s = tools.Space(p0, [R, SA])
+    data = np.asarray(model(s.params(s.vector() + np.r_[-0.15, 0.1, 0.04])), np.float64)
+    runs, jac = [], fm._jacobian
+
+    def counted(model, space, x, seed=0, entries=None):
+        every = range(len(x)) if entries is None else entries  # None: every entry
+        runs.append((np.asarray(x, np.float64).tobytes(), seed, tuple(int(i) for i in every)))
+        return jac(model, space, x, seed, entries)
+
+    monkeypatch.setattr(fm, "_jacobian", counted)
+    for fixed in ((), (SA,)):
+        runs.clear()
+        res = tools.fit(model, s, data, steps=50, fixed=fixed)
+        assert res.converged and len(runs) == len(set(runs)), (fixed, len(runs), len(set(runs)))
+        assert len({r[0] for r in runs}) >= len(res.path)  # every vector of the path was run
 
 
 def test_eliminating_a_nuisance_is_the_schur_complement(p0):
