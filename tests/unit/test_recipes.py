@@ -167,3 +167,15 @@ def test_an_edited_events_table_writes_the_inputs_again_and_makes_a_new_key(mani
     (d.parents[3] / "pkgs" / "toyrefs" / "events.json").write_text(json.dumps({"rows": table[:2]}))
     d = recipes.prepare("toy-events", extra)
     assert recipes.chunks_of(d) == 2 and recipes.key("toy-events", extra) != k
+
+
+@pytest.mark.parametrize("name", sorted({r["convert"]: n for n, r in sorted(recipes.recipes().items(), reverse=True)
+                                          if "convert" in r}.values()))  # fmt: skip
+def test_every_manifest_convert_writes_its_recipe_s_export(name, tmp_path):
+    """A recipe's ``convert`` (a "module:function" string; here each one the manifest names, on its first recipe) is
+    called as ``recipes`` calls it, (gdml, recipe): a signature that drifts from that breaks the reference's build,
+    which no other test runs (0.2.4's toy_detector took a third argument: no overlap reference could be built)."""
+    recipes._geometry(name, recipes.recipe(name), tmp_path)
+    assert (tmp_path / "geometry.gdml").stat().st_size and json.loads((tmp_path / "export.json").read_text())[
+        "lossless"
+    ]
