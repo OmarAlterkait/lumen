@@ -338,5 +338,5 @@ _env.py | host_note | 1000000000.0 | 1 | derivable | bytes per GB in an error me
 _env.py | _resident | 1024.0 | 1 | derivable | bytes per KiB (/proc/self/status's kB unit)
 _env.py | host_note | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB unit)
 _memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
-_memory.py | Plan.start | 1000000000.0 | 3 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+_memory.py | Plan.start | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 _memory.py | Plan.note | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
