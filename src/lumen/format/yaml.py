@@ -250,7 +250,7 @@ class _Reader:
             m = np.array([self.plains(r, f"{where}.matrix", 3) for r in self.listed(v["matrix"], where, 3)])
             if not (np.allclose(m @ m.T, np.eye(3), atol=POSE_ATOL) and np.linalg.det(m) > 0):
                 raise YAMLError(f"{where}: a rotation matrix is orthonormal with determinant +1 (a reflection is a "
-                                "placement's scale), got {m.tolist()}")  # fmt: skip
+                                f"placement's scale), got {m.tolist()}")  # fmt: skip
             return angles(m.T if placement else m)
         return self.nums(v, "angle", where, 3)
 

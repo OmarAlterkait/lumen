@@ -124,11 +124,15 @@ class Plan:
         launch is (``share``)."""
         f, parts = free(backend), split(backend)
         if end > share(f, kept, parts):
+            more = ("free the device memory other arrays hold (an earlier run's outputs), give JAX more of the device "
+                    "(XLA_PYTHON_CLIENT_MEM_FRACTION, docs/howto/install.md)" if _pool(backend) is not None
+                    else "free host memory, or run with more")  # fmt: skip
             raise MemoryError(f"the readout's cells need {kept / 1e9:.2f} GB (float32) and the histograms built from "
-                              f"them at the run's end {end / 1e9:.2f} GB, over the {f / 1e9:.2f} GB free "
-                              f"({free_note(backend)}; one launch takes 1/{parts} of the bytes beside the cells): "
-                              "shorten the readout gates, widen the time spreads' declared lower ranges (coarser "
-                              "nodes) or give a smaller chunk")  # fmt: skip
+                              f"them at the run's end {end / 1e9:.2f} GB, over the {share(f, kept, parts) / 1e9:.2f} "
+                              f"GB that one launch may take (1/{parts} of the {max(f - kept, 0.0) / 1e9:.2f} GB free "
+                              f"beside the cells; {free_note(backend)}): {more}, shorten the readout gates or widen "
+                              "the time spreads' declared lower ranges (coarser nodes). The samples and the chunk do "
+                              "not change these bytes")  # fmt: skip
         return cls(f, kept, least, slot_bytes, records, backend, parts, end)
 
     def photons(self, size: int, row_bytes: float) -> int:

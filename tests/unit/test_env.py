@@ -94,12 +94,17 @@ def test_every_kernel_lumen_compiles_is_cached_under_its_cache_root_never_in_hom
     assert any((tmp_path / "cache" / "tallymap" / "host").glob("k_*.so"))
 
 
-def test_jax_s_cuda_plugin_traceback_without_a_gpu_is_dropped_and_nothing_else():
+def test_jax_s_cuda_plugin_traceback_without_a_gpu_is_dropped_and_nothing_else(monkeypatch):
     """With ``lumen[cuda]`` on a machine without a GPU, jax 0.6.2 logs a traceback (its CUDA plugin's ``cuInit``
-    fails) at its first backend use; ``import lumen`` drops that record and keeps every other one of the logger's."""
+    fails) at its first backend use; ``import lumen`` drops that record and keeps every other one of the logger's.
+    Where a GPU is expected the record is kept: it is the one explanation of the failure (``JAX_PLATFORMS=cuda``:
+    jax then fails at its first operation with a bare AssertionError)."""
     import logging
 
     import lumen  # noqa: F401 -- installs the filter
+    from lumen import _env
+
+    monkeypatch.setattr(_env, "gpu_expected", lambda: None)
 
     def record(msg, exc):
         try:
@@ -113,6 +118,8 @@ def test_jax_s_cuda_plugin_traceback_without_a_gpu_is_dropped_and_nothing_else()
     calling = "Jax plugin configuration error: Exception when calling %s.initialize()"
     no_gpu = RuntimeError("Unable to initialize backend 'cuda': INTERNAL: cuInit(0) failed: Unknown CUDA error 303")
     assert not log.filter(record(calling, no_gpu))
+    monkeypatch.setattr(_env, "gpu_expected", lambda: "JAX_PLATFORMS=cuda")
+    assert log.filter(record(calling, no_gpu))
     assert log.filter(record(calling, RuntimeError("plugin version 0.6.0 does not match jaxlib 0.6.2")))
     gone = "Jax plugin configuration error: Plugin module %s does not exist"
     missing = logging.LogRecord("jax._src.xla_bridge", logging.WARNING, "xla_bridge.py", 434, gone, ("x",), None)

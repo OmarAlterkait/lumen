@@ -15,14 +15,17 @@ from lumen.sources import Photons, concat, source
 
 
 class _NoGpuPluginNoise(logging.Filter):
-    """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails): with ``lumen[cuda]`` on a machine
-    without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. A run that expects a GPU still raises
-    ``lumen.run.DeviceError``; every other jax message, a plugin that is missing or cannot load among them, is kept."""
+    """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails) where none is expected: with
+    ``lumen[cuda]`` on a machine without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. Where the
+    environment expects a GPU (``lumen._env.gpu_expected``) it is the failure's one explanation and is kept; every other
+    jax message, a plugin that is missing or cannot load among them, is kept too."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        from lumen import _env
+
         exc = record.exc_info[1] if record.exc_info else None
         return not (record.getMessage().startswith("Jax plugin configuration error: Exception when calling")
-                    and "cuInit" in str(exc))  # fmt: skip
+                    and "cuInit" in str(exc) and not _env.gpu_expected())  # fmt: skip
 
 
 logging.getLogger("jax._src.xla_bridge").addFilter(_NoGpuPluginNoise())  # before any jax backend starts

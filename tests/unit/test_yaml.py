@@ -138,8 +138,8 @@ def _toy_copy(tmp_path, edit=None, extra=None):
         (
             ("geometry.yaml", "[[1, 0, 0], [0, 0, -1], [0, 1, 0]]", "[[1, 0, 0], [0, 0, -1], [0, 1, 1]]"),
             None,
-            "orthonormal with determinant",
-        ),
+            r"orthonormal with determinant \+1 \(a reflection is a placement's scale\), got \[\[1\.0, 0\.0, 0\.0\]",
+        ),  # the matrix itself, not a literal '{m.tolist()}'
         (
             ("materials.yaml", "        energy: [1.5, 2.5, 3.0, 3.5, 5.0]\n", ""),
             None,
@@ -165,7 +165,7 @@ def _toy_copy(tmp_path, edit=None, extra=None):
             None,
             "component 'Oxygn' is neither an element nor a material",
         ),
-        (("surfaces.yaml", "pv2: PMT_top}", "pv2: PMT_tpo}"), None, "physvol 'PMT_tpo' names 0 physical volumes"),
+        (("surfaces.yaml", "pv2: PMT_top}", "pv2: PMT_tpo}"), None, "no physical volume is named 'PMT_tpo'"),
         (("surfaces.yaml", "    finish: ground\n", ""), None, "surfaces.Liner: missing finish"),
         (("sensors.yaml", "rule: border_into", "rule: border"), None, "rule 'border' is not one of"),
         (("geometry.yaml", "# world: left out", "world: Nowhere #"), None, "the world 'Nowhere' is not a volume"),

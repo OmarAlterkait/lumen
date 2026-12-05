@@ -27,7 +27,9 @@ python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
 
 The last line prints `0.2.4` and, on a GPU machine, a `CudaDevice`. Only `CpuDevice` means JAX did not find the CUDA
 driver; lumen then runs on the CPU, except in a job that expects a GPU (a Slurm GPU allocation, or
-`JAX_PLATFORMS=cuda`), where it raises `DeviceError` instead ([errors](../reference/errors.md)).
+`JAX_PLATFORMS=cuda,cpu`), where it raises `DeviceError` instead ([errors](../reference/errors.md)). With
+`JAX_PLATFORMS=cuda` alone JAX has no backend to fall back to and fails at its first operation, with an
+`AssertionError` after its plugin's `cuInit` error, which lumen then keeps in the log.
 
 To work on lumen itself, see [`docs/dev/README.md`](../dev/README.md) (an editable install with the families).
 
@@ -37,7 +39,7 @@ To work on lumen itself, see [`docs/dev/README.md`](../dev/README.md) (an editab
 |---|---|
 | `OSError: [Errno 28] No space left on device` during `pip install` | pip builds in `TMPDIR`, which needs about 6 GB free: `export TMPDIR=/a/disk/with/space` |
 | your HOME quota fills | pip's cache, `~/.cache/pip`, holds about 3 GB after the `[cuda]` install: set `PIP_CACHE_DIR` or add `--no-cache-dir` |
-| `Jax plugin configuration error ... cuInit` traceback on a machine without a GPU | `[cuda]` is installed there. Harmless; lumen drops it once imported (import lumen before your first `jax.devices()`); `JAX_LOGGING_LEVEL=CRITICAL` silences it with every other JAX message. Or install without `[cuda]` |
+| `Jax plugin configuration error ... cuInit` traceback on a machine without a GPU | `[cuda]` is installed there. Harmless where no GPU is expected; lumen drops it once imported (import lumen before your first `jax.devices()`); `JAX_LOGGING_LEVEL=CRITICAL` silences it with every other JAX message. Or install without `[cuda]` |
 | `UnsupportedError` from tallymap on the CPU | no C++ compiler with OpenMP: install g++ (or set `CXX`) |
 | a traced run fails under `JAX_PLATFORMS=cuda` | keep the CPU too: `JAX_PLATFORMS=cuda,cpu` (lumen's overflow check is a host callback, which JAX 0.6.2 places on a CPU device) |
 
@@ -73,8 +75,8 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 
 ## Compile time and photon counts
 
-The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 79 s with an empty cache
-and 40 s with a full one, on an A100-40GB. Converting a detector with tens of thousands of sensors takes minutes, once.
+The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 83 s with an empty cache
+and 46 s with a full one, on an A100-40GB. Converting a detector with tens of thousands of sensors takes minutes, once.
 How many photons you need: [choosing the photon count](../tutorial/first-hour.md#2-simulate-and-what-the-numbers-mean),
 and check `Light.arrivals_error`.
 
@@ -82,7 +84,8 @@ and check `Light.arrivals_error`.
 
 - **GPU.** JAX takes a fixed share of the GPU's memory at its first use (`XLA_PYTHON_CLIENT_MEM_FRACTION`, 0.75 by
   default). lumen checks a run's memory before the launch, splits a run that does not fit into smaller launches, and
-  raises `MemoryError` when even one does not fit: raise the fraction (for example to 0.8) or use fewer samples.
+  raises `MemoryError` when even one does not fit, naming what does not: free what other arrays hold on the device
+  (an earlier run's outputs count against it), raise the fraction (for example to 0.9), or do what the message lists.
   Derivatives take the most: each tangent keeps its own copy of the photon state.
 - **CPU.** lumen plans for the machine's available memory, or a batch job's or container's limit (read from the cgroup,
   else from Slurm's `SLURM_MEM_PER_*` variables). Inside `apptainer exec --cleanenv` under Slurm it sees neither:

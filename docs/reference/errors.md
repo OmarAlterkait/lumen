@@ -231,7 +231,7 @@ A value set whose status is `unverified`, or which carries a `warning`, loads wi
 | Message | Error | Meaning and fix |
 |---|---|---|
 | `simulate: the source is a <type>, not a lumen.sources.Source: give photons you have as FromArrays, a source of your own as a @lumen.source function` | `TypeError` | `simulate` takes a source only |
-| `the readout's cells need <x> GB (float32; with the photons in flight <r> GB), over the device's <y> GB: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
+| `the readout's cells need <x> GB (float32) and the histograms built from them at the run's end <e> GB, over the <s> GB that one launch may take (...): free the device memory other arrays hold ..., give JAX more of the device (XLA_PYTHON_CLIENT_MEM_FRACTION ...), shorten the readout gates or widen the time spreads' declared lower ranges (coarser nodes). The samples and the chunk do not change these bytes` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
 | `the photon loop expects the GPU (<why>) but JAX runs on <backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | a GPU job whose JAX did not start CUDA. Check `jax.devices()` |
 | `tallymap: the kernel backend cannot run on the CPU here: <why> Fix: install g++ (or point $CXX at GCC or Clang with OpenMP; Linux only); or pass backend='xla' (plain JAX, much slower)` | `tallymap.UnsupportedError` | from tallymap, running on the CPU (`backend="auto"` without a GPU, or `"cpu"`): no C++ compiler with OpenMP. Install g++ (or set `CXX`), or pass `backend="xla"` |
 | `simulate: a launch of <n> photons appends <records> deposit records, over the <slots> that fit the device beside the readout's cells: give a smaller chunk` | `MemoryError` | a given `chunk` whose launch's records do not fit beside the readout (the default chunk runs such a launch again, smaller). Give a smaller chunk, or leave it out |
@@ -360,7 +360,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen._memory` |
 | `not one unit fits` | `MemoryError` | `lumen._memory` |
 | `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen._memory` |
-| `the readout's cells need <kept> GB (float32) and the histograms built from them at the run's end <end> GB, over the <f> GB free (<free_note>; one launch takes 1/<parts> of the bytes beside the cells): shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen._memory` |
+| `the readout's cells need <kept> GB (float32) and the histograms built from them at the run's end <end> GB, over the <share> GB that one launch may take (1/<parts> of the <max> GB free beside the cells; <free_note>): <more>, shorten the readout gates or widen the time spreads' declared lower ranges (coarser nodes). The samples and the chunk do not change these bytes` | `MemoryError` | `lumen._memory` |
 | `<name>: its detector file asks for precision 'float64' (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <name> the layers it needs float64 for would not be tracked: load it in float64 (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
 | `<out> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.api` |
 | `Light.event: event <e> of <events>` | `IndexError` | `lumen.api` |
@@ -490,6 +490,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `event: no light of <lights> lumen can emit (outside: <outside>)` | `ValueError` | `lumen.compare.event` |
 | `(a message built at run time)` | `SystemExit` | `lumen.compare.gate_side` |
 | `gate: <detector> has no parameters <missing> under lumen <__version__>` | `KeyError` | `lumen.compare.gate_side` |
+| `gate_side: <name> is imported from <parent>, not from this side's <where>: refused (another installation shadows the side's tree)` | `SystemExit` | `lumen.compare.gate_side` |
 | `gate_side: unknown mode <mode>` | `SystemExit` | `lumen.compare.gate_side` |
 | `<csv>: <rows> answers for <points> points (probed on other points?)` | `RuntimeError` | `lumen.compare.geometry` |
 | `<gdml> is not the GDML <path> was converted from (<want>)` | `ValueError` | `lumen.compare.geometry` |
@@ -498,9 +499,10 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `gradients <name>: <shards> shard files, not one per shard of one sharding` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: a family appears in two shards` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: the shards hold <fam> of <nf> families` | `ValueError` | `lumen.compare.gradients` |
+| `gate: <name> runs from <parent>, not from a git clone: the gate compares a clone's working tree with a base ref; run it from a clone of <name> (pip install -e, or PYTHONPATH at its src)` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: <what>'s clone <repo> has no ref <name>: the base is one release of lumen and the package together (git fetch --tags in both clones)` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: git <join>: <strip>` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: installing <commit> failed: <stdout><stderr>` | `RuntimeError` | `lumen.compare.mc` |
-| `gate: lumen runs from <parent>, not from a git clone: the gate compares a clone's working tree with a base ref; run it from a clone of lumen (pip install -e, or PYTHONPATH at its src)` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: the photons of <name> (working tree): <msg>` | `RuntimeError` | `lumen.compare.mc` |
 | `the reference's keys are not this detector's: <missing>` | `KeyError` | `lumen.compare.mc` |
 | `<names> reaches out of an ancestor through an assembly: not written out` | `OwnershipExportError` | `lumen.compare.ownership` |
@@ -557,7 +559,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: a value is not finite` | `error` | `lumen.format.check` |
 | `<what>: energies must be strictly ascending with >= 2 knots (got <e>)` | `error` | `lumen.format.check` |
 | `border <name> refers to <surface>, which is not a surface` | `error` | `lumen.format.check` |
-| `border surface <name>: physvol <r> names <get> physical volumes; Geant4 binds a border to the first one only, so the border is ambiguous` | `error` | `lumen.format.check` |
+| `border surface <name>: no physical volume is named <r>` | `error` | `lumen.format.check` |
+| `border surface <name>: physvol <r> names <count> physical volumes; Geant4 binds a border to the first one only, so the border is ambiguous` | `error` | `lumen.format.check` |
 | `border surface <name>: the pair <pv1> -> <pv2> has a border already (Geant4 keeps the first)` | `error` | `lumen.format.check` |
 | `element <name>: isotope <ref> is not an isotope` | `error` | `lumen.format.check` |
 | `logical volume <lv> has two skin surfaces (<lvs>, <name>): Geant4 keeps the first registered; refusing the ambiguity` | `error` | `lumen.format.check` |
@@ -637,7 +640,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<where>: a mapping of fields (<join>), got <d>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a name (text), got <v>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a plain number (no unit), got <v>` | `YAMLError` | `lumen.format.yaml` |
-| `<where>: a rotation matrix is orthonormal with determinant +1 (a reflection is a placement's scale), got {m.tolist()}` | `YAMLError` | `lumen.format.yaml` |
+| `<where>: a rotation matrix is orthonormal with determinant +1 (a reflection is a placement's scale), got <tolist>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a whole number, got <v>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: array file <v> not found beside the YAML` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: missing <join>` | `YAMLError` | `lumen.format.yaml` |
@@ -904,7 +907,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |
 | `<value>: <src> is not a unit of <what> (one of <join>)` | `ValueError` | `lumen.units` |
-| `lumen.viewer needs manifold3d: install lumen's view extra (pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git")` | `ImportError` | `lumen.viewer.mesh` |
+| `lumen.viewer needs manifold3d, lumen's view extra: pip install "manifold3d>=3.0,<4" into this environment (it leaves the installed lumen as it is)` | `ImportError` | `lumen.viewer.mesh` |
 | `no display mesh for a <type> solid` | `NotImplementedError` | `lumen.viewer.mesh` |
 | `recipe <spec>: <path> is not a Python file` | `ValueError` | `lumen.viewer.scene` |
 | `recipe <spec>: give FILE.py:NAME` | `ValueError` | `lumen.viewer.scene` |
