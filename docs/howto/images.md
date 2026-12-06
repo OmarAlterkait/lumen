@@ -72,13 +72,9 @@ NVIDIA's licenses).
 
 ### Environments that are recipes only
 
-Two reference environments are not published, and no image here holds them:
-
-- ANNIE's WCSim reference ran ANNIEsoft's WCSim in ANNIE's own public image (`docker.io/anniesoft/wcsim`, pinned by
-  the digest in its manifest entry); the reference is a fixed product.
-- lumen-tpc's LArSoft cross-check runs in your own LArSoft install (for example from CVMFS); nothing of it ships.
-
-[references.md](references.md) says how each is made.
+One reference environment is not published, and no image here holds it: lumen-tpc's LArSoft cross-check runs in your
+own LArSoft install (for example from CVMFS); nothing of it ships. [references.md](references.md) says how it is
+made.
 
 ## Build them
 

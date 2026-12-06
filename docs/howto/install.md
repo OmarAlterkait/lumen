@@ -67,8 +67,7 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 |---|---|---|
 | `LUMEN_CACHE` | lumen's cache root | `lumen-<user>` in the system's temporary directory (never under HOME) |
 | `LUMEN_DETECTORS` | where calibrations are saved and found (a search path) | none |
-| `LUMEN_DATA` | the reference data of the checks and the families' notebooks: Geant4 events fetched from the release assets (each checked by its sha256) and the references you build ([references](references.md)) | `$LUMEN_CACHE/data` |
-| `LUMEN_ASSETS` | a mirror of the release assets (a base URL, `file://` too), fetched from instead of GitHub | none (GitHub) |
+| `LUMEN_DATA` | the references the checks and the families' notebooks compare against: the ones you build in lumen-sim from the recipes, and any user-supplied one you make; nothing is downloaded ([references](references.md)) | `$LUMEN_CACHE/data` |
 | `TALLYMAP_CACHE` | tallymap's compiled kernels | `$LUMEN_CACHE/tallymap` |
 | `JAX_COMPILATION_CACHE_DIR` | JAX's own persistent compilation cache: set it, with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`, to reuse compiled programs in new processes | none |
 | `CUDA_CACHE_PATH` | the NVIDIA driver's cache | `~/.nv/ComputeCache` (set it if HOME is small) |

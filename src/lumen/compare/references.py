@@ -1,42 +1,34 @@
-"""The reference manifest: which reference products each check compares against, and their sha256.
+"""The reference manifest: which reference each check compares against, and where it lives.
 
     spec = references.spec("charge", "sk")          # the check's entry: its detector, reference id and settings
-    ref = references.product(spec["reference"])     # the product's directory, fetched once, every file verified
+    ref = references.product(spec["reference"])     # the reference's directory: built from its recipe, or user-made
 
 lumen's own manifest is ``lumen/compare/references.json``; any other is given by its path (``extra``: a detector
 outside lumen is validated by the same commands with its own manifest of the same form, which may name its own store,
-``"store"``). A reference is a recipe its user builds (``lumen.compare.recipes``: ``python -m lumen.compare
-reference build``) or a fixed product. A product lives in the store, ``LUMEN_DATA`` (else ``data`` under lumen's
-cache root, ``LUMEN_CACHE``)
-unless the manifest names one: ``<store>/<id>/``. A product the store lacks is fetched from its release asset into the
-store: the entry's ``url`` (a tar archive of the product's files, any URL urllib reads, ``file://`` too) and the
-archive's ``sha256``; with ``LUMEN_ASSETS`` set (a mirror's base URL), the archive of the same file name under it.
-Every file is checked against its sha256 before a check reads it. A product marked ``"user_supplied"`` (its value
-says how to make it) has no release asset and no sha256: its user makes it into ``<store>/<id>/`` (the files the entry
-names). A reference its user makes that is not there yet (a recipe not built, a user-supplied product not made)
-raises ``ReferenceUnavailableError``, naming how to make it, and ``validate`` reports its check as skipped. A check
-never writes its records into a store: ``inside_store`` tells the record writer where not to write.
+``"store"``). Nothing is downloaded: a reference is a recipe its user builds in the lumen-sim image
+(``lumen.compare.recipes``: ``python -m lumen.compare reference build``), or a product marked ``"user_supplied"`` (its
+value says how to make it), which its user makes with a tool lumen-sim does not hold into ``<store>/<id>/`` (the files
+the entry names). The store is the manifest's, else ``LUMEN_DATA`` (else ``data`` under lumen's cache root,
+``LUMEN_CACHE``). A manifest whose product is not user-supplied (one naming a ``url``, a release asset) is refused at
+load. A reference not there yet (a recipe not built, a user-supplied product not made) raises
+``ReferenceUnavailableError``, naming how to make it, and ``validate`` reports its check as skipped. A check never
+writes its records into a store: ``inside_store`` tells the record writer where not to write.
 """
 
 from __future__ import annotations
 
 import json
-import shutil
-import tarfile
-import tempfile
-import urllib.request
 from importlib import resources
 from pathlib import Path
 
 from lumen import _env
-from lumen.format.io import check_format, sha256_file
+from lumen.format.io import check_format
 
 SCHEMA = "lumen-references/1"
-_VERIFIED: dict = {}
 
 
 class ReferenceStoreError(LookupError):
-    """A check or product the manifests do not list, a missing store, or a file whose sha256 differs."""
+    """A check or reference the manifests do not list, or a manifest lumen cannot use."""
 
 
 class ReferenceUnavailableError(ReferenceStoreError):
@@ -47,6 +39,13 @@ class ReferenceUnavailableError(ReferenceStoreError):
 def _read(path) -> dict:
     m = json.loads(Path(path).read_text())
     check_format(m.get("schema"), SCHEMA, path, "write the manifest again for this lumen")
+    for pid, e in m.get("products", {}).items():
+        if "url" in e or "user_supplied" not in e:
+            raise ReferenceStoreError(
+                f'{path}: product {pid!r} names a url or is not marked "user_supplied": '
+                "references are built from recipes in the lumen-sim image (python -m "
+                "lumen.compare reference build) or made by their user, never downloaded"
+            )
     return m
 
 
@@ -161,8 +160,7 @@ def build_commands(recipes, package: str, chunks: str) -> str:
 
 
 def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
-    """Return the directory of product ``pid``, fetched from its release asset when the store lacks it (``fetch``),
-    after checking every file's sha256 against the manifest."""
+    """Return the directory of reference ``pid``: a recipe's build, or a user-supplied product's ``<store>/<id>/``."""
     from lumen.compare import recipes
 
     if pid in recipes.recipes(extra):  # a reference its user builds (python -m lumen.compare reference build)
@@ -174,56 +172,10 @@ def product(pid: str, spec_: dict | None = None, extra=()) -> Path:
     if entry is None:
         raise ReferenceStoreError(f"no reference product or recipe {pid!r} in the manifests")
     d = store(spec_) / pid
-    if entry.get("user_supplied"):  # made by its user, not fetched: its files must be there, no sha256 to check
-        missing = [name for name in entry["files"] if not (d / name).is_file()]
-        if missing:
-            raise ReferenceUnavailableError(f"{pid}: a user-supplied reference, not in {d} (missing {missing}); "
-                                       f"{entry['user_supplied']}")  # fmt: skip
-        return d
-    if (pid, str(d)) not in _VERIFIED:
-        if not d.exists() and entry.get("url"):
-            fetch(entry, d)
-        for name, digest in entry["files"].items():
-            if not (d / name).exists():
-                raise ReferenceStoreError(f"{d / name}: missing from the store")
-            if sha256_file(d / name) != digest:
-                raise ReferenceStoreError(f"{d / name}: sha256 differs from the manifest ({digest})")
-        _VERIFIED[(pid, str(d))] = entry
-    return d
-
-
-def fetch(entry: dict, d: Path) -> Path:
-    """Fetch a product's release asset (its entry's ``url``, or its file name under the ``LUMEN_ASSETS`` mirror) into
-    directory ``d``: the archive checked against the entry's ``sha256``, only the files the entry lists taken from it,
-    and ``d`` placed whole (a reader never sees part of it; of processes fetching it at once, the first to finish places
-    it)."""
-    url, mirror = entry["url"], _env.assets_url()
-    if mirror:
-        url = f"{mirror.rstrip('/')}/{url.rsplit('/', 1)[-1]}"
-    d.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=d.parent, prefix=f".{d.name}.") as tmp:
-        archive, out = Path(tmp) / "asset.tar", Path(tmp) / d.name
-        try:
-            with urllib.request.urlopen(url) as r, open(archive, "wb") as f:
-                shutil.copyfileobj(r, f, 1 << 20)
-        except OSError as e:
-            raise ReferenceStoreError(f"{url}: cannot fetch the release asset ({e})") from e
-        if sha256_file(archive) != entry["sha256"]:
-            raise ReferenceStoreError(f"{url}: sha256 differs from the manifest ({entry['sha256']})")
-        out.mkdir()
-        with tarfile.open(archive) as t:
-            names = set(t.getnames())
-            for name in entry["files"]:
-                member = t.extractfile(name) if name in names else None
-                if member is None:
-                    raise ReferenceStoreError(f"{url}: {name} missing from the release asset")
-                with open(out / Path(name).name, "wb") as g:
-                    shutil.copyfileobj(member, g, 1 << 20)
-        try:
-            out.rename(d)
-        except OSError:
-            if not d.is_dir():
-                raise
+    missing = [name for name in entry["files"] if not (d / name).is_file()]
+    if missing:
+        raise ReferenceUnavailableError(f"{pid}: a user-supplied reference, not in {d} (missing {missing}); "
+                                        f"{entry['user_supplied']}")  # fmt: skip
     return d
 
 

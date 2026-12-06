@@ -98,17 +98,17 @@ One Geant4 event through lumen: its charged steps as light sources, its hits as 
 
 ## `lumen.compare.references`
 
-The reference manifest: which reference products each check compares against, and their sha256.
+The reference manifest: which reference each check compares against, and where it lives.
 
 | Name | Signature | What it does |
 |---|---|---|
-| `lumen.compare.references.ReferenceStoreError` | `(LookupError)` | A check or product the manifests do not list, a missing store, or a file whose sha256 differs. |
+| `lumen.compare.references.ReferenceStoreError` | `(LookupError)` | A check or reference the manifests do not list, or a manifest lumen cannot use. |
 | `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A reference its user makes, not made yet (a recipe not built, a user-supplied product missing): the check that reads it is skipped. |
 | `lumen.compare.references.build_commands` | `(recipes, package: 'str', chunks: 'str') -> 'str'` | Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without ``--chunks`` completes them): the image, both repositories at their releases, the build. |
 | `lumen.compare.references.inside_store` | `(path, extra=()) -> 'bool'` | Return whether ``path`` lies inside a reference store (where a check never writes): ``store()``, or the store of lumen's manifest or of an ``extra`` one. |
 | `lumen.compare.references.manifests` | `(extra=()) -> 'list'` | Return every manifest: lumen's, then the ``extra`` paths given. |
 | `lumen.compare.references.names` | `(check: 'str', extra=()) -> 'list'` | Return the names the manifests list for a check. |
-| `lumen.compare.references.product` | `(pid: 'str', spec_: 'dict \| None' = None, extra=()) -> 'Path'` | Return the directory of product ``pid``, fetched from its release asset when the store lacks it (``fetch``), after checking every file's sha256 against the manifest. |
+| `lumen.compare.references.product` | `(pid: 'str', spec_: 'dict \| None' = None, extra=()) -> 'Path'` | Return the directory of reference ``pid``: a recipe's build, or a user-supplied product's ``<store>/<id>/``. |
 | `lumen.compare.references.spec` | `(check: 'str', name: 'str', extra=()) -> 'dict'` | Return the entry of ``check`` named ``name`` (a detector, or a reference such as "wcte_g4"). |
 | `lumen.compare.references.store` | `(spec_: 'dict \| None' = None) -> 'Path'` | Return the store a spec's products live in: its manifest's, else ``LUMEN_DATA`` (``data`` under lumen's cache root when unset). |
 

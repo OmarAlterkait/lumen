@@ -1,6 +1,7 @@
 # Build the references the checks compare against
 
-lumen's Geant4 and WCSim references are not downloaded: you build them, in the lumen-sim image
+lumen and its detector packages download no reference data. Every Geant4 and WCSim reference is generated locally:
+you build it, in the lumen-sim image
 ([images.md](images.md)), from the recipes in the reference manifests. Building them is how you check that lumen
 agrees with Geant4 on your machine; it takes CPU time (below), not a GPU. From a directory holding clones of lumen
 and the detector packages, with `$LUMEN_CACHE` bound into the container ([images.md](images.md#use-them)):
@@ -107,12 +108,8 @@ statistically, and gets another key.
 
 ## References that are not built here
 
-- ANNIE's WCSim reference (`wcsim-annie-e88314b`) ran ANNIEsoft's WCSim on Geant4 10.1.3 (the public image
-  `docker.io/anniesoft/wcsim`, digest in its manifest entry), which lumen-sim does not hold; it is a fixed product (a
-  release asset, every file's sha256 in the manifest), a reported cross-check. So is ANNIE's GDML (`gdml-repaired`),
-  whose source states no licence.
 - lumen-tpc's LArSoft cross-check (`larsoft-sbnd-v10_26_00`) is optional and user-supplied: it needs LArSoft, which
-  lumen-sim does not hold. Nothing of it ships; its manifest entry is marked `"user_supplied"` (no release asset, no
-  sha256). You make it with your own LArSoft install into `$LUMEN_DATA/larsoft-sbnd-v10_26_00/` (lumen-tpc's
+  lumen-sim does not hold. Nothing of it ships and nothing is fetched; its manifest entry is marked `"user_supplied"`
+  (no sha256). You make it with your own LArSoft install into `$LUMEN_DATA/larsoft-sbnd-v10_26_00/` (lumen-tpc's
   `refs/README.md` says how); without it `python -m lumen.compare charge` reports the entry as skipped.
 - The MC gate's records (the `mc` checks) are lumen's own outputs, not Geant4's: `docs/dev/validation.md`.
