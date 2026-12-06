@@ -44,6 +44,31 @@ export LUMEN_CACHE=/path/with/space/lumen-cache    # converted detectors and com
 
 [Installing lumen](docs/howto/install.md) covers running without a GPU, the caches and what to do when this fails.
 
+### Or in a container
+
+Instead of pip, lumen's container image holds everything lumen need to run: Python, JAX with CUDA 12, tallymap and
+Jupyter. The code is not inside it: it comes from your clone, so one image serves any commit and your edits take effect.
+The images are public on the GitHub Container Registry (no login), one per release, built by lumen's `images` workflow
+from its `tools/images/`:
+
+| Image | Holds | For | Size |
+|---|---|---|---|
+| `ghcr.io/omaralterkait/lumen:0.2.4` | Python 3.10, JAX 0.6.2 with CUDA 12, tallymap v0.9.3, Jupyter | simulating, fitting, the notebooks | 3.6 GB |
+| `ghcr.io/omaralterkait/lumen-sim:0.2.4` | the above, plus Geant4 10.7.4, ROOT 6.26 and WCSim | building Geant4 and WCSim references | 4.9 GB |
+
+```bash
+apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.4          # writes lumen_0.2.4.sif (or: docker pull ...)
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git
+export LUMEN_CACHE=/path/with/space/lumen-cache && mkdir -p $LUMEN_CACHE
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src \
+    python -c "import lumen, jax; print(lumen.__version__, jax.devices())"      # --nv: use the GPU
+```
+
+Every command on this page runs the same way, prefixed with `apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env
+PYTHONPATH=...`. Run it from the directory that holds the clone: apptainer sees only your home, the current directory
+and `/tmp`; bind (`-B`) every other directory a run reads or writes. [The images page](docs/howto/images.md) covers
+Docker, the notebooks and pinning an image by digest.
+
 ## Quick start
 
 The repository ships a toy detector, a 1 m cube of water with 8 small PMTs (`examples/data/example_tank.gdml`). Clone
