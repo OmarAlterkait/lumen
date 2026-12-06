@@ -25,17 +25,19 @@ detector with a photocathode or metal of nk below 1e-4 should not differentiate 
 
 ## A full detector on the CPU
 
-Without a GPU, lumen compiles the photon loop for the CPU with the system C++ compiler and OpenMP (tallymap 0.7). A
-full detector is usable there; it needs a C++ compiler with OpenMP (g++), and its speed depends on the number of cores.
-Measured on SBND (312 sensors), a point source and 2^18 photons, forward only, lumen with tallymap 0.7.0:
+Without a GPU, lumen compiles the photon loop for the CPU with the system C++ compiler and OpenMP (tallymap's CPU
+target). A full detector is usable there; it needs a C++ compiler with OpenMP (g++), and its speed depends on the
+number of cores. Measured on SBND (312 sensors), a 128 nm point source and 2^18 photons, forward only, lumen with
+tallymap 0.9.3 (the detector converted in the same cache beforehand):
 
-| | 48 cores of an AMD EPYC 7542 | one NVIDIA RTX 2080 Ti |
+| | 48 cores of an AMD EPYC 7713 | one NVIDIA A100-SXM4-40GB |
 |---|---|---|
-| first process, empty caches: load + first `simulate` | 37 s + 36 s (20 s of it compiling the loop) | 57 s + 50 s |
-| a later process, caches kept: first `simulate` | 11 s | 15-16 s |
-| each further `simulate` | 2.0-2.2 s | 1.8-1.9 s |
+| first process, empty compile caches: load + first `simulate` | 4 s + 54 s | 6 s + 49 s |
+| a later process, caches kept: load + first `simulate` | 4 s + 15 s | 7 s + 17 s |
+| each further `simulate` | 0.7-1.2 s | 0.26-0.32 s |
 
-The CPU's results agree with the GPU's within the Monte Carlo error, not bit for bit: on SBND and Super-Kamiokande, 16
+The CPU's results agree with the GPU's within the Monte Carlo error, not bit for bit (the physics tier's
+`test_cpu_target.py` checks it on a toy, forward and jvp, on every GPU run). Measured with tallymap 0.7.0 on SBND and Super-Kamiokande, 16
 independent seeds of 65,536 photons on each side, the totals of the arrivals and of three derivatives differ by at most
 1.1 standard errors, and 20 sensor groups give chi2/ndf at most 21.5/20. Larger photon counts, reverse-mode
 derivatives and detectors with tens of thousands of sensors were not timed on the CPU.
@@ -260,7 +262,7 @@ over a layer thinner than 8 bands; where light matters in such a layer the detec
 
 **What.** `hits_nll` integrates the expected light times its recorded share r over each stretch without a hit (a
 sensor with no hit, the gap before a first hit, the gaps between hits), Lambda_r. The share is taken per node mass, in
-effect a midpoint rule in u, so Lambda_r carries a quadrature error that the time grid's cubic-split bound
+effect a midpoint rule in u, so Lambda_r carries a quadrature error that the time grid's split bound
 (`lumen.readout.grid.node_spacing`) does not cover.
 
 **Measured** (the readout test's toy: 20 sensors, Gaussian TTS 0.8 ns, a record window of 200 ns, events drawn from a
@@ -270,23 +272,41 @@ up to about 1e-3, about 10 times the error the cubic split alone gives. Not meas
 **The limit.** Hit likelihoods, and fits on them, carry this error where a window goes unrecorded. Integrating r over
 each piece of the piecewise-linear node mass would remove it; that changes likelihood values and is not in 0.2.
 
-## The hit likelihood's charge tail
+## The hit likelihood's charge density
 
-**What.** `hits_nll`'s charge density f(q | m) is one float32 FFT per hit on the value set's charge grid, with three
-known faults in its tail, to be fixed in a later release:
+**What.** `hits_nll`'s charge density f(q | m) is v0.2's lattice model (the SPE's masses on the charge lattice of
+`charge_step_pe` cells and length L, the threshold, the noise, a linear read) evaluated at each hit's q: the window
+of one photoelectron from the SPE's masses at q, the windows of 2 or more as one float32 transform per hit,
+exponentially tilted to q and read at q mod L. `hits_charge_error` returns each hit's log f and a bound on its error
+(the lattice's other images, the transforms' round-off, the read's rounding). Four limits remain:
 
-- **The FFT's round-off floor.** Where the true density is below about 1e-8 of the window's peak, the value is
-  round-off: log f between about -17 and -24, or the 1e-30 floor (-69.1). Against a float64 direct sum: WCTE at
-  m = 0.5, q = 100 pe gives -18.3 against -174.4; Hyper-K R14374 -19.0 against -302.3. Above about -15 the shipped sets
-  agree to 0.05 nats (SK, WCTE, Hyper-K R14374, ANNIE R7081, SBND X-ARAPUCA; m = 0.1 to 30).
-- **The switch step.** At 1 + m = charge_max_pe / 2 (m = 31 on the shipped sets) the window becomes one Gaussian:
-  log f steps by up to 0.17 nats within 10 pe of the window's mean (SK; 0.04 to 0.08 on the others) and by up to
-  tens of nats in the tails, where the floor meets the Gaussian.
-- **The grid top.** A charge above the grid's top (85.7 pe on the water Cherenkov sets) is read at the top: SK at
-  m = 0.5, q = 100 pe gives -69.1 against -58.6.
+- **The bound is a worst case.** It is rigorous (Chernoff on the images, the FFT's norm bound) but far above the error
+  in the tails, where the tilted window is wide: measured against a float64 direct sum, SK (L = 179 pe) is within
+  6e-5 nats where the bound is below 0.01; the bound passes 0.01 from 40 to 60 pe at m = 0.001 to 100 and is inf
+  from 77 to 104 pe at m <= 10 (236 pe at m = 100), where the error is up to 0.09 nats at q = 300 pe. WCTE and
+  Hyper-K R14374 (the same L) are within 3.2e-4 nats to q = 300 pe for m <= 500 (WCTE 1.4e-3 at m = 1000), with the
+  bound at 0.01 from 40 to 110 pe and inf from 271 to 381 pe at m <= 10 (WCTE; Hyper-K none to 600 pe). A hit whose
+  bound is inf needs a larger `charge_max_pe`.
+- **float32 rounding inside the threshold is not in the bound.** A threshold polynomial with large cancelling
+  coefficients (the water Cherenkov sets': up to 2.5e3) is 1e-5 to 2e-4 off in float32 near its limit, and log f
+  there by up to 5e-5 nats. Without noise the window of one is the SPE's density at q: SBND X-ARAPUCA is within
+  3.5e-6 nats of the float64 density over its peak and 9.4e-5 at 4 pe (log f = -450), ANNIE R7081 within 6.7e-7.
+- **The noise is the discrete Gaussian to its float32 eps point.** Its reach in cells comes from the value set's
+  `charge_noise_pe` (sqrt(2 ln(1 / eps32)) widths, normalised there): past a window of one's support and that reach
+  (a sensor without a window, m = 0) f is 0 and log f -inf; a fitted noise well above the value set's is cut at
+  fewer widths, and a value set without noise has none (its window of one the SPE's density, not the lattice's).
+- **The derivative in a gauss_exp SPE's fraction at 0 can pass float32's range.** It is e^(le - lg) - 1 (the
+  exponential part's density over the Gaussian's): e^178 at 3 pe on SBND's SPE. lumen gives float32's largest there.
+- **An SPE form without bounded support (gauss_exp) is cut at the lattice's ends** in the windows of 2 or more, and
+  the bound does not count the cut (the window of one is its masses at q, however far). No shipped set has one with a
+  window: SBND's gauss_exp sets have none (m = 0). A table is held whole: a table past `charge_max_pe` is refused.
+- **Cross-talk is one extra SPE charge at most, and a table's is the lattice's.** With `crosstalk` p a
+  photoelectron's charge is S + S with probability p, never three or more. On the lattice a table's S * S is its cell
+  masses convolved (as a window of two photoelectrons is), not the masses of the continuous S * S on the cells; without
+  noise, at q itself, it is the continuous density. gauss_exp's S * S is in closed form in both.
 
-**The limit.** A hit far from what its window expects gets a likelihood set by round-off, the switch or the top, not
-by the spectrum. A grid sized from the data removes the top and the switch but not the floor, at 3x to 5x the cost.
+**The limit.** A hit whose bound is inf, or a gauss_exp SPE in a window, can carry an error of up to about 0.1 nats
+in log f; elsewhere the measured error is below 3e-4 nats.
 
 ## The comparisons' test at a loose level with fewer seeds than outputs
 
@@ -320,14 +340,14 @@ non-owner less its owners, a protruding daughter within its mother).
 **Who is affected.** MicroBooNE's public GDML places its three wire planes as siblings of `volTPCActive`, inside it
 but for 1 mm at each end in z: the planes own that region, so their 8,254 wires are seen from the active volume. Of
 100,000 rays uniform in `volTPCActive`, isotropic, 4,501 meet a wire first (a wire solid lies before Geant4's first
-opaque volume on 4,503 of the same rays), and the light reaching the PMTs from a uniform 128 nm source falls by 22 %.
-So lumen differs from Geant4 on MicroBooNE's own GDML by 0.784 in charge; the charge check gates against Geant4 on the
-overlap-free GDML, where it agrees, and reports Geant4 on the two files, which differ by the same 0.784
-(validation.md, References). The geometry check likewise gates on the export (every point agrees) and reports the
-original, where the planes' points are Titanium for lumen and LAr for Geant4.
-The PMT lens owns the coincident underside, the end caps own their overlaps with the TPC, and the
-TPC and the end caps, which stick 8 to 19 cm out of the cryostat, end at the cryostat's wall. Geant4 10.7.4's
-CheckOverlaps finds nothing on the overlap-free GDML, and on 100,000 rays from the TPC's box its first volume is
-lumen's on 99,994. SBND's ullage owns its overlap with the field cage. ANNIE's holders, LAPPDs and two black sheets
+opaque volume on 4,503 of the same rays), and the light reaching the PMTs from the charge check's five 128 nm sources
+falls by 21 %. So lumen differs from Geant4 on MicroBooNE's own GDML (`microboonev12.gdml`) by 0.792 in charge; the
+charge check gates against Geant4 on the overlap-free GDML, where it agrees, and reports Geant4 on the two files, which
+differ by the same 0.792 (validation.md, References). The geometry check likewise gates on the export (every point in
+the detector volume agrees) and reports the original, where the planes' points are Titanium for lumen and LAr for
+Geant4. The PMT lens owns the coincident underside, and each PMT's volume its overlap with a light-guide paddle.
+(The ray counts and Geant4 10.7.4's CheckOverlaps, which found nothing on the overlap-free GDML, with lumen's first
+volume on 99,994 of 100,000 rays from the TPC's box, were measured on `microboone.gdml`, the file lumen-tpc shipped
+before 0.2.4, whose TPC is the same.) SBND's ullage owns its overlap with the field cage. ANNIE's holders, LAPPDs and two black sheets
 own their overlaps with the tessellated frame (CheckOverlaps: nothing on the export; 99,995 of 100,000 rays through
 the frame region agree).

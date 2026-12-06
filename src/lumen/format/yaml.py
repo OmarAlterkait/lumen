@@ -250,7 +250,7 @@ class _Reader:
             m = np.array([self.plains(r, f"{where}.matrix", 3) for r in self.listed(v["matrix"], where, 3)])
             if not (np.allclose(m @ m.T, np.eye(3), atol=POSE_ATOL) and np.linalg.det(m) > 0):
                 raise YAMLError(f"{where}: a rotation matrix is orthonormal with determinant +1 (a reflection is a "
-                                "placement's scale), got {m.tolist()}")  # fmt: skip
+                                f"placement's scale), got {m.tolist()}")  # fmt: skip
             return angles(m.T if placement else m)
         return self.nums(v, "angle", where, 3)
 
@@ -372,7 +372,7 @@ class _Reader:
 
     def prop_value(self, key: str, x, where: str) -> float:
         """Return a value of property ``key`` in its unit (``schema.PROPERTY_UNITS``): a bare number is in it, a text
-        with a unit is converted ("2.5*cm", "0.2*m/ns"); a key without a unit there takes a plain number."""  # noqa: D205, D209
+        with a unit is converted ("2.5*cm", "0.2*m/ns"); a key without a unit there takes a plain number."""
         quantity = schema.PROPERTY_UNITS.get(key, (None,))[0]
         if quantity in units.QUANTITIES:
             return self.num(x, quantity, where)

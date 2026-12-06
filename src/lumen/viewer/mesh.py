@@ -72,8 +72,8 @@ def require():
     """Raise ImportError when the view extra is not installed."""
     if _mf is None:
         raise ImportError(
-            "lumen.viewer needs manifold3d: install lumen's view extra "
-            '(pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git")'
+            'lumen.viewer needs manifold3d, lumen\'s view extra: pip install "manifold3d>=3.0,<4" into this '
+            "environment (it leaves the installed lumen as it is)"
         )
 
 

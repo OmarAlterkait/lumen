@@ -54,6 +54,8 @@ from pathlib import Path
 import numpy as np
 
 from lumen import _env
+from lumen.compare import references
+from lumen.inputs import sha256
 from lumen.units import MM_PER_M
 
 EVENT = 1000  # photons per Geant4 event (g4ref --batch, WCSim's /gps/number)
@@ -63,16 +65,8 @@ CHUNK = re.compile(r"^chunk(\d+)_(?:hits\.npy|event\.npz)$")  # a chunk's last f
 
 
 class RecipeError(LookupError):
-    """A recipe the manifests do not list, a reference not built, or a build outside lumen-sim's tool chain."""
-
-
-def sha256(path) -> str:
-    """Return a file's sha256 (hex)."""
-    h = hashlib.sha256()
-    with open(path, "rb") as f:
-        for block in iter(lambda: f.read(1 << 24), b""):
-            h.update(block)
-    return h.hexdigest()
+    """A recipe the manifests do not list, or a build outside lumen-sim's tool chain (a reference not built yet is a
+    ``references.ReferenceUnavailableError``)."""
 
 
 def _canon(obj) -> str:
@@ -81,7 +75,7 @@ def _canon(obj) -> str:
 
 def recipes(extra=()) -> dict:
     """Return {name: recipe} of every manifest (``lumen.compare.references.manifests``), each with its defaults applied
-    and ``_dir`` (the manifest's directory: its sources) and ``_package`` (the package whose detectors it names)."""  # noqa: D205, D209
+    and ``_dir`` (the manifest's directory: its sources) and ``_package`` (the package whose detectors it names)."""
     from lumen.compare import references
 
     out = {}
@@ -107,7 +101,7 @@ def recipe(name: str, extra=()) -> dict:
 
 def toolchain(uses=None) -> dict:
     """Return the tool chain lumen-sim records (``LUMEN_SIM_TOOLCHAIN``), or its parts ``uses`` names; refuse a build
-    without one."""  # noqa: D205, D209
+    without one."""
     path = _env.sim_toolchain()
     if path is None or not Path(path).is_file():
         raise RecipeError("a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/"
@@ -165,7 +159,7 @@ class G4ref:
     @classmethod
     def run_event(cls, r, inputs, row, out) -> None:
         """Run one row of recipe ``r``'s events table (``row``) as one particle-gun event into g4ref's files
-        ``<out>_*`` (``out``: a path prefix), its output in ``<out>.log``."""  # noqa: D205, D209
+        ``<out>_*`` (``out``: a path prefix), its output in ``<out>.log``."""
         cmd = [str(cls.binary()), "--gdml", str(inputs["geometry.gdml"]), "--sens-regex", r["sensors"],
                "--gun", row["particle"], "--gun-mev", repr(float(row["mev"])), "--gun-pos", _mm(row["vertex_m"]),
                "--gun-dir", ",".join(repr(float(v)) for v in row["direction"]), "--events", "1",
@@ -180,7 +174,7 @@ def _mm(xyz_m) -> str:
 
 def tool(r):
     """Return a recipe's tool: lumen's g4ref, or the one its package lists in ``REFERENCE_TOOLS``. A tool declares the
-    parts of lumen-sim's tool chain its runs depend on (``uses``), which alone go into its references' keys."""  # noqa: D205, D209
+    parts of lumen-sim's tool chain its runs depend on (``uses``), which alone go into its references' keys."""
     if r["tool"] == "g4ref":
         return G4ref
     tools = getattr(importlib.import_module(r["_package"]), "REFERENCE_TOOLS", {})
@@ -204,7 +198,7 @@ def store(r) -> Path:
 
 def _stamp(r) -> str:
     """Return what a recipe's prepared inputs were written from: the recipe, lumen's version and the sha256 of the
-    files beside the manifest it names (an edited source config or events table writes the inputs again)."""  # noqa: D205, D209
+    files beside the manifest it names (an edited source config or events table writes the inputs again)."""
     import lumen
 
     files = {k: sha256(Path(r["_dir"]) / r[k]) for k in ("sources", "events", "gdml") if k in r}
@@ -245,7 +239,7 @@ def _geometry(name: str, r: dict, t: Path) -> None:
 
 def prepare(name: str, extra=()) -> Path:
     """Write a recipe's inputs (the GDML it runs, its source config, the tool's own) into its inputs directory, once
-    for this lumen; return the directory (``<store>/references/.inputs/<name>``)."""  # noqa: D205, D209
+    for this lumen; return the directory (``<store>/references/.inputs/<name>``)."""
     r = recipe(name, extra)
     d = store(r) / ".inputs" / name
     if (d / "stamp.json").exists() and (d / "stamp.json").read_text() == _stamp(r):
@@ -316,7 +310,7 @@ def location(name: str, extra=()) -> Path:
 
 def _found(name: str, extra=()) -> list:
     """Return the references of a recipe in the store made from its present recipe, inputs and tool, whatever tool
-    chain built them (a check outside lumen-sim finds them so), complete ones first, then by chunks done."""  # noqa: D205, D209
+    chain built them (a check outside lumen-sim finds them so), complete ones first, then by chunks done."""
     r = recipe(name, extra)
     match = _digest(_body(name, extra, prepare(name, extra)))
     out = []
@@ -345,8 +339,9 @@ def built(name: str, extra=()) -> Path:
     if not found:
         r = recipe(name, extra)
         pkg = f" --package {r['_package']}" if r["_package"] != "lumen" else ""
-        raise RecipeError(f"reference {name} is not built in {store(r)}: python -m lumen.compare reference build "
-                          f"{name}{pkg} (in the lumen-sim image; docs/howto/references.md)")  # fmt: skip
+        raise references.ReferenceUnavailableError(f"reference {name} is not built in {store(r)}: python -m "
+                                                   f"lumen.compare reference build {name}{pkg} (in the lumen-sim "
+                                                   "image; docs/howto/references.md)")  # fmt: skip
     return found[0]
 
 
@@ -367,7 +362,7 @@ def _host() -> dict:
 
 def _run_event(r, files, k, tmp) -> list:
     """Run row ``k`` of an events recipe's table with its tool's ``run_event`` and extract the event; return the files
-    the reduction reads (the event, ``chunk<k>_event.npz``, and the tool's log, ``chunk<k>.log``, if it writes one)."""  # noqa: D205, D209
+    the reduction reads (the event, ``chunk<k>_event.npz``, and the tool's log, ``chunk<k>.log``, if it writes one)."""
     from lumen.compare import event
 
     t = tool(r)
@@ -384,7 +379,7 @@ def _run_event(r, files, k, tmp) -> list:
 
 def _run_one(name, extra, inputs, k, n, work) -> int:
     """Run chunk ``k`` in a scratch directory on the local disk (``TMPDIR``: a tool's own files, WCSim's ROOT files,
-    never reach the store), then place what the reduction reads in ``work``, the hits (an event) last."""  # noqa: D205, D209
+    never reach the store), then place what the reduction reads in ``work``, the hits (an event) last."""
     import tempfile
 
     r = recipe(name, extra)
@@ -425,7 +420,7 @@ def _say(s: str) -> None:
 
 def _compact(tmp: Path, k: int) -> None:
     """Keep what the reduction reads of a chunk: the hits' columns src, sensor, t, E (and wls), the sensor table, the
-    summary."""  # noqa: D205, D209
+    summary."""
     h = np.load(tmp / f"chunk{k}_hits.npy")
     cols = [c for c in ("src", "sensor", "t", "E", "wls") if c in h.dtype.names]
     out = np.zeros(len(h), [(c, h.dtype[c]) for c in cols])
@@ -438,7 +433,7 @@ def _compact(tmp: Path, k: int) -> None:
 
 def build(name: str, extra=(), chunks: range | None = None, jobs: int = 1, log=_say) -> Path:
     """Run a recipe's missing chunks (``chunks``: those of a range only) on ``jobs`` processes, then reduce what is
-    there into its reference; return the reference's directory."""  # noqa: D205, D209
+    there into its reference; return the reference's directory."""
     inputs = prepare(name, extra)
     k_ = key(name, extra, inputs)
     out = store(recipe(name, extra)) / f"{name}-{k_}"
@@ -482,7 +477,7 @@ def _launched(summary: Path, out: dict) -> None:
 def reduce(name, extra, inputs: Path, work: Path, out: Path) -> Path:
     """Reduce a recipe's chunks into its reference: every chunk's hits on one sensor table (the chunks' tables joined
     by placement path), the photons launched per source, the source config, the GDML run; MANIFEST.json. An events
-    recipe's: its events (``_reduce_events``)."""  # noqa: D205, D209
+    recipe's: its events (``_reduce_events``)."""
     files = sorted((p for p in work.iterdir() if CHUNK.match(p.name)), key=lambda p: int(CHUNK.match(p.name).group(1)))
     if not files:
         raise RecipeError(f"{name}: no chunk run yet ({work})")
@@ -523,7 +518,7 @@ def reduce(name, extra, inputs: Path, work: Path, out: Path) -> Path:
 
 def _reduce_events(files, inputs: Path, tmp: Path) -> dict:
     """Place each event run (``chunk<k>_event.npz``) in ``tmp`` as ``<row name>.npz`` (a hard link where the store
-    allows), with the table and the GDML run; return the hits in all."""  # noqa: D205, D209
+    allows), with the table and the GDML run; return the hits in all."""
     rows, hits = table(inputs), 0
     for f in files:
         dst = tmp / f"{rows[int(CHUNK.match(f.name).group(1))]['name']}.npz"
@@ -540,7 +535,7 @@ def _reduce_events(files, inputs: Path, tmp: Path) -> dict:
 
 def _reduce_hits(files, inputs: Path, tmp: Path) -> dict:
     """Join photon chunks' hits on one sensor table into ``tmp`` (``hits.npz``, ``sensors.csv``, ``launched.json``,
-    the source config and the GDML run); return the hits and sensors in all."""  # noqa: D205, D209
+    the source config and the GDML run); return the hits and sensors in all."""
     placed, rows, launched, cols, parsed = {}, [], {}, None, {}
     for f in files:
         base = str(f)[: -len("_hits.npy")]
@@ -591,7 +586,7 @@ def status(name: str, extra=()) -> str:
     try:
         m = json.loads((built(name, extra) / "MANIFEST.json").read_text())
         return "built" if m["complete"] else f"{m['chunks']['done']}/{m['chunks']['total']} chunks"
-    except RecipeError:
+    except LookupError:  # not built, or built by two tool chains
         pass
     if _env.sim_toolchain() is None:
         return "missing"

@@ -181,7 +181,7 @@ def test_value_only_changes_leave_partition_and_tables_identical():
     a = compile_(t, **kw)
     lib = library(n_water=1.40, R=0.7, R2=0.2, eff=0.5, eff_pmt=0.3)
     b = compile_(t, lib=lib, **kw)
-    for f in ("class_names", "signatures", "class_of", "class_pvs", "media_names", "rows", "sensor_index", "report"):
+    for f in ("class_names", "class_of", "class_pvs", "media_names", "rows", "sensor_index", "report"):
         assert getattr(a, f) == getattr(b, f), f
     assert a.media == b.media
     for f in ("row_of", "medium_of"):
@@ -571,7 +571,6 @@ def _shuffled(d, rnd):
 def _same(a, b):
     for f in (
         "class_names",
-        "signatures",
         "class_of",
         "class_pvs",
         "media_names",

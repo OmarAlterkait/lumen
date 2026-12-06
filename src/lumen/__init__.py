@@ -5,23 +5,27 @@ from importlib.metadata import PackageNotFoundError, distribution
 
 from lumen import gdml, media, readout, sources
 from lumen.api import Detector, DetectorEntry, Light, convert, load, simulate
+from lumen.format.calibrations import Table
 from lumen.format.sensorsets import SensorGroup
 from lumen.models import medium_model
 from lumen.params import Param, Params
 from lumen.readout import response
-from lumen.recipe import Recipe
+from lumen.recipe import MadeRecipe, Recipe
 from lumen.sources import Photons, concat, source
 
 
 class _NoGpuPluginNoise(logging.Filter):
-    """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails): with ``lumen[cuda]`` on a machine
-    without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. A run that expects a GPU still raises
-    ``lumen.run.DeviceError``; every other jax message, a plugin that is missing or cannot load among them, is kept."""  # noqa: D205, D209
+    """Drop jax's traceback when its CUDA plugin finds no GPU (``cuInit`` fails) where none is expected: with
+    ``lumen[cuda]`` on a machine without one, jax 0.6.2 logs it at its first backend use and runs on the CPU. Where the
+    environment expects a GPU (``lumen._env.gpu_expected``) it is the failure's one explanation and is kept; every other
+    jax message, a plugin that is missing or cannot load among them, is kept too."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        from lumen import _env
+
         exc = record.exc_info[1] if record.exc_info else None
         return not (record.getMessage().startswith("Jax plugin configuration error: Exception when calling")
-                    and "cuInit" in str(exc))  # fmt: skip
+                    and "cuInit" in str(exc) and not _env.gpu_expected())  # fmt: skip
 
 
 logging.getLogger("jax._src.xla_bridge").addFilter(_NoGpuPluginNoise())  # before any jax backend starts
@@ -53,7 +57,7 @@ def __dir__():
 def _version() -> str:
     """Return the version of the lumen imported: the installed metadata's when it was installed from this source tree,
     else the tree's own (hatch-vcs's form from ``git describe``, or a git archive's ``.git_archival.txt``; "0.0.0",
-    the fallback, without either)."""  # noqa: D205, D209
+    the fallback, without either)."""
     import json
     import subprocess
     from pathlib import Path
@@ -95,11 +99,13 @@ __all__ = [
     "Detector",
     "DetectorEntry",
     "Light",
+    "MadeRecipe",
     "Param",
     "Params",
     "Photons",
     "Recipe",
     "SensorGroup",
+    "Table",
     "__version__",
     "concat",
     "convert",

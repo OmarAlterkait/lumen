@@ -19,7 +19,9 @@ one run stops at wrong values with errors that are too small. A product of the t
 - the score is (Ta^T (n - mu_b) + Tb^T (n - mu_a)) / 2 with T = J / mu (a cell whose own mu is 0 adds nothing);
 - the information is its derivative, (Ta^T Jb + Tb^T Ja) / 2;
 - the covariance is the sandwich I^-1 V I^-1, V the score's variance: the data's Poisson noise and the Monte Carlo noise
-  of the two runs (from their difference). It holds lumen's own error.
+  of the two runs (from their difference). It holds lumen's own error: where the model's runs follow fewer photons
+  than the data hold, that part dominates (``res.sigma`` falls slower than 1 / sqrt(data)), and more ``samples`` in
+  the model shrink it toward the data's own error, the Cramér-Rao bound (``fisher``).
 
 The information's eigenvalues have a Monte Carlo error, estimated from the two runs. A direction whose eigenvalue is
 not ``DETERMINED`` of its errors above 0 (or above the float32 Jacobian's resolution) is undetermined: the fit does not
@@ -27,13 +29,24 @@ move along it, ``rank`` is below the vector's size, every entry it reaches has i
 the fit is not converged. More samples or another source determine it, or ``fixed=`` removes it.
 
 The fit takes Newton steps along the determined directions, each step's largest entry capped at ``max_step`` and halved
-while the Newton decrement rises, and has converged when the decrement U^T I^-1 U / 2 is below ``tol``. ``descend``
-takes first-order steps instead: Adam (Kingma and Ba, arXiv:1412.6980) along the score, ``lr`` its step in the
-vector's units; it has no stopping rule, so it takes its ``steps`` and is judged by the same decrement at the end.
+while the Newton decrement rises or the step leaves a key's declared range (the ``Space``'s transforms keep a vector
+inside; a value they round onto an end the range excludes is such a step), and has converged when the decrement
+U^T I^-1 U / 2 is below ``tol``. ``descend`` takes first-order steps instead: Adam (Kingma and Ba, arXiv:1412.6980)
+along the score, ``lr`` its step in the vector's units, halved likewise while it leaves a range; it has no stopping
+rule, so it takes its ``steps`` and is judged by the same decrement at the end. A vector to start from outside a range
+is refused (ValueError).
+
+**At a range's end.** A key whose fitted value is at an end of its range (``Space.range``: a factor's own), or whose
+1 sigma interval in its own units reaches one, has no symmetric error: ``FitResult.at_bound`` names it, its ``sigma``
+is NaN, the other keys' ``sigma`` hold it at its value (the stretched direction would otherwise reach them), ``cov``
+(in the vector's transformed units) is kept as it is, and the ``reason`` says so. Such a fit's maximum is at or
+near the end, where the transform stretches without limit; a profile (``lumen.tools.profile``) gives its interval.
 ``nll`` is Poisson's negative log-likelihood of the two runs' mean, less its Monte Carlo bias. ``coverage`` fits
-``toys`` Poisson draws of the model at ``x`` (the mean of ``TRUTH_SEEDS`` other seeds), each from ``x`` at its own two
-seeds, and returns the pulls (fit - x) / sigma and the share of toys whose 1 sigma interval holds ``x`` (0.683 for a
-Gaussian estimator).
+``toys`` Poisson draws of the model at ``x`` (the mean of ``TRUTH_SEEDS`` other seeds), each from the space's own
+vector (``Space.vector``, as a fit of data starts) at its own two seeds. A toy counts only when its fit converged with
+every error finite (``CoverageResult.converged``): a fit stopped early sits near its start, and an undetermined
+direction's error is infinite, either of which would count as covered. Of the toys that count it returns the pulls
+(fit - x) / sigma and the share whose 1 sigma interval holds ``x`` (0.683 for a Gaussian estimator).
 
 A cell with no light in either run and n > 0 has no Poisson likelihood. The score, the information and the
 covariance already leave such a cell out (its 1 / mu is 0); ``nll`` leaves it out of its sum too, and
@@ -72,17 +85,17 @@ def _f(model, space, seed):
 def jacobian(model, space, x, seed: int = 0):
     """Return (J (outputs, P), mu (outputs,)) of the model at the vector ``x`` and one ``seed``: one forward derivative
     per entry of the vector. A vector outside a key's declared range, or counts or derivatives that are not finite,
-    are refused (ValueError)."""  # noqa: D205, D209
+    are refused (ValueError)."""
     return _jacobian(model, space, x, seed)
 
 
 def _jacobian(model, space, x, seed: int = 0, entries=None):
     """Return ``jacobian`` with only the entries of ``entries`` differentiated (default all); the others' columns are
-    0, so a J of a subset is not an information matrix' J: the fit's own use only."""  # noqa: D205, D209
+    0, so a J of a subset is not an information matrix' J: the fit's own use only."""
     out = space.outside(x)
     if out:  # traced, such a value runs (counted in the run's health.invalid) and the fit would go on from it
-        raise ValueError(f"fit: the vector is outside the declared range of {out}: vary them in a transform that "
-                         "keeps them inside (lumen.tools.Space), or start further inside")  # fmt: skip
+        raise ValueError(f"fit: the vector is outside the declared range of {out}: start from a vector of the space "
+                         "(Space.vector, Space.entry: its transforms keep every vector inside)")  # fmt: skip
     f, x64, x = _f(model, space, seed), np.asarray(x, np.float64), jnp.asarray(x, jnp.float32)
     cols, mu = [], None
     todo = set(range(x.shape[0]) if entries is None else entries)
@@ -143,7 +156,7 @@ class _Pair:
 
     def nll(self, n):
         """Return Poisson's negative log-likelihood of the mean of the two runs, less its Monte Carlo bias, over the
-        cells the model can produce (the ``_dark`` cells left out)."""  # noqa: D205, D209
+        cells the model can produce (the ``_dark`` cells left out)."""
         m, var = self.mean, (0.5 * (self.ma - self.mb)) ** 2
         bias = 0.5 * np.sum(np.where(m > 0, n * var / np.where(m > 0, m, 1.0) ** 2, 0.0))
         keep = ~_dark(m, n)
@@ -175,20 +188,16 @@ def _schur(info, drop):
 
 
 def _indices(space, keys, what="fisher: per_sensor"):
-    out, i = [], 0
-    for k, n in zip(space.keys, space.sizes, strict=True):
-        if k in keys:
-            out += range(i, i + n)
-        i += n
     unknown = set(keys) - set(space.keys)
     if unknown:
         raise ValueError(f"{what} keys {sorted(unknown)} are not keys of the space")
-    return np.asarray(out, np.int64)
+    slices = [space.slice(k) for k in space.keys if k in keys]
+    return np.asarray([i for s in slices for i in range(s.start, s.stop)], np.int64)
 
 
 def fisher(model, space, x, *, per_sensor=(), seeds=SEEDS):
     """Return the Poisson Fisher information of the vector at ``x`` (the ``per_sensor`` keys eliminated), from the runs
-    at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise."""  # noqa: D205, D209
+    at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise."""
     F = _pair(model, space, x, seeds).information()
     return _schur(F, _indices(space, per_sensor))[0]
 
@@ -201,7 +210,8 @@ class FitResult:
     direction reaches: ``rank`` below the vector's size); the history holds per step the negative log-likelihood and the
     Newton decrement (``fit``) or the largest entry of the step (``descend``) where it starts; ``path`` the vector at
     the start and after each step; ``converged`` and ``reason`` the verdict and why it stopped; ``dropped`` the cells
-    left out of ``nll`` because the model makes no light there and the data have counts (the module docstring).
+    left out of ``nll`` because the model makes no light there and the data have counts (the module docstring);
+    ``at_bound`` the keys at or within 1 sigma of an end of their range, whose ``sigma`` is NaN (the module docstring).
     """
 
     x: np.ndarray
@@ -215,6 +225,7 @@ class FitResult:
     reason: str
     rank: int
     dropped: int
+    at_bound: tuple = ()
 
 
 def _newton(pair, n, free):
@@ -247,18 +258,21 @@ def fit(model, space, data, x0=None, *, steps: int = 20, max_step: float = 0.1, 
         d = d * min(1.0, max_step / max(np.max(np.abs(d)), 1e-300))
         history.append(dict(nll=pair.nll(n), decrement=dec))
         for _ in range(HALVINGS):
-            new = _pair(model, space, x + d, seeds, free)
-            step, at = _newton(new, n, free)
-            if at <= dec:
-                break
+            if not space.outside(x + d):  # a step outside a declared range fails as a rising decrement does
+                new = _pair(model, space, x + d, seeds, free)
+                step, at = _newton(new, n, free)
+                if at <= dec:
+                    break
             d = 0.5 * d
         else:
             history.pop()
-            reason = f"no step lowered the decrement in {HALVINGS} halvings"
+            reason = f"no step inside the ranges lowered the decrement in {HALVINGS} halvings"
             break
         x, pair, d, dec = x + d, new, step, at
         path.append(x)
-    return _result(_pair(model, space, x, seeds), space, x, history, path, n, free, tol, reason)
+    if len(free) < len(x):  # the held keys' columns, for the whole vector's covariance; else the pair at x is it
+        pair = _pair(model, space, x, seeds)
+    return _result(pair, space, x, history, path, n, free, tol, reason)
 
 
 def _result(pair, space, x, history, path, n, free, tol, reason) -> FitResult:  # noqa: PLR0913
@@ -269,8 +283,45 @@ def _result(pair, space, x, history, path, n, free, tol, reason) -> FitResult:  
     why = f"{reason}; predicted decrease {dec:.3g} {'within' if dec <= tol else 'above'} its bound {tol:.3g}"
     if lost:
         why += f"; {lost} of {len(free)} directions undetermined at this Monte Carlo noise"
-    return FitResult(x, space.params(x), cov, space.sigma(cov, x), history, np.stack(path), pair.nll(n), converged, why,
-                     rank, int(_dark(pair.mean, n).sum()))  # fmt: skip
+    sigma = space.sigma(cov, x)
+    ends, at = _ends(space, x, sigma, pair, n)
+    if ends:  # no symmetric error there; the others' with those entries held at their ends
+        keep = np.setdiff1d(np.arange(len(x)), at)
+        held = np.zeros_like(cov)
+        held[np.ix_(keep, keep)] = _covariance(_Pair(pair.Ja[:, keep], pair.ma, pair.Jb[:, keep], pair.mb), n)[0]
+        sigma = space.sigma(held, x)
+        for k in ends:
+            sigma[k] = float("nan") if np.ndim(sigma[k]) == 0 else np.full(np.shape(sigma[k]), np.nan)
+        why += "; at an end of the range of " + ", ".join(f"{k} ({e})" for k, e in ends.items()) + \
+            ": no symmetric error (sigma NaN; the other keys' errors hold it there), profile it"  # fmt: skip
+    return FitResult(x, space.params(x), cov, sigma, history, np.stack(path), pair.nll(n), converged, why,
+                     rank, int(_dark(pair.mean, n).sum()), tuple(ends))  # fmt: skip
+
+
+def _ends(space, x, sigma, pair, n):
+    """Return ({key: "lower" | "upper"}, the vector's entries of those keys): the keys at or within their 1 sigma of an
+    end of their ``Space.range`` (an entry of a vector key puts the whole key there).
+
+    An entry the transform has stretched past what the information resolves (undetermined: infinite ``sigma``) is
+    judged by its error with the others held, sqrt(V_ii) / I_ii in the vector times dv/dx: no larger than its marginal
+    error, and finite in the key's units as dv/dx goes to 0 at an end (the information falls as its square)."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        held = np.sqrt(np.diag(pair.score(n)[1])) / np.diag(pair.information())
+    ends, at = {}, []
+    for k in space.keys:
+        lo, hi = space.range(k)
+        j = space.slice(k)
+        v = np.asarray(space.values(x)[k], np.float64).ravel()
+        s = np.asarray(sigma[k], np.float64).ravel()
+        h = np.abs(np.asarray(space._slope(k, x[j]), np.float64)) * held[j]
+        s = np.where(np.isfinite(s), s, h)  # NaN or infinite: no error to judge by, so not at an end on that count
+        known = np.isfinite(s)
+        low = np.any((v <= lo) | (known & (v - s <= lo)))
+        high = np.any((v >= hi) | (known & (v + s >= hi)))
+        if low or high:
+            ends[k] = "lower and upper" if low and high else "lower" if low else "upper"
+            at += range(j.start, j.stop)
+    return ends, np.asarray(at, np.int64)
 
 
 def _covariance(pair, n):
@@ -303,20 +354,36 @@ def descend(model, space, data, x0=None, *, steps: int = 50, lr: float = 0.02, s
         g = -pair.score(n)[0]
         m, v = b1 * m + (1 - b1) * g, b2 * v + (1 - b2) * g * g
         d = -lr * (m / (1 - b1**k)) / (np.sqrt(v / (1 - b2**k)) + 1e-12)
+        for _ in range(HALVINGS):  # a step outside a declared range is halved, as in ``fit``
+            if not space.outside(x + d):
+                break
+            d = 0.5 * d
+        else:
+            reason = f"{k - 1} steps taken; no step inside the ranges in {HALVINGS} halvings"
+            break
         history.append(dict(nll=pair.nll(n), step=float(np.max(np.abs(d)))))
         x = x + d
         path.append(x)
+    else:
+        reason = f"{steps} steps taken"
     pair = _pair(model, space, x, seeds)
-    return _result(pair, space, x, history, path, n, np.arange(len(x)), TOL, f"{steps} steps taken")
+    return _result(pair, space, x, history, path, n, np.arange(len(x)), TOL, reason)
 
 
 @dataclass(frozen=True)
 class CoverageResult:
-    """Toy fits at a known vector: the fits (T, P), their standard errors (T, P), the pulls, the 1 sigma coverage."""
+    """Toy fits at a known vector: every toy's fit (T, P) and standard errors (T, P), which toys count (``converged``
+    (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,).
+
+    ``x``, ``fits`` and ``sigma`` are in the vector's coordinates (``Space``: a factor's log or logit, not the factor;
+    ``Space.sigma`` turns a covariance into each key's units, as ``FitResult.sigma`` is); the pulls are the same in
+    either, to first order.
+    """
 
     x: np.ndarray
     fits: np.ndarray
     sigma: np.ndarray
+    converged: np.ndarray
     pulls: np.ndarray
     covered: np.ndarray
 
@@ -335,15 +402,18 @@ def toy_counts(model, space, x, *, seed: int):
 
 def coverage(model, space, x, *, toys: int = 20, seed: int = 0, **fit_kw) -> CoverageResult:
     """Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at
-    ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'."""  # noqa: D205, D209
+    ``x``, each started at the space's own vector (see the module docstring). The truth's runs are at other seeds than
+    the fits'."""
     x = np.asarray(x, np.float64)
     first = 2 * int(toys) + int(seed)  # the toys fit at seeds 0 .. 2 toys - 1: the truth's are past them
-    fits, sig = [], []
+    fits, sig, ok = [], [], []
     for k in range(int(toys)):
         n = toy_counts(model, space, x, seed=first + k * TRUTH_SEEDS)  # its own data, from its own other seeds
-        r = fit(model, space, n, x, seeds=(2 * k, 2 * k + 1), **fit_kw)
+        r = fit(model, space, n, seeds=(2 * k, 2 * k + 1), **fit_kw)
         fits.append(r.x)
         sig.append(np.sqrt(np.diag(r.cov)))
+        ok.append(r.converged)
     fits, sig = np.stack(fits), np.stack(sig)
-    pulls = (fits - x) / sig
-    return CoverageResult(x, fits, sig, pulls, np.mean(np.abs(pulls) <= 1.0, 0))
+    ok = np.asarray(ok) & np.all(np.isfinite(sig), 1)
+    pulls = (fits[ok] - x) / sig[ok]
+    return CoverageResult(x, fits, sig, ok, pulls, np.mean(np.abs(pulls) <= 1.0, 0))

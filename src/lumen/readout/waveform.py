@@ -71,7 +71,7 @@ jax.tree_util.register_dataclass(
 def pe_density(light, params, *, dark: bool = True) -> PEDensity:
     """Return the expected photoelectron time profile: photoelectrons per bin of the time nodes' spacing over the gate,
     after the whole time response (each delay cell's delay, the time spread, the transit offset), with the dark counts
-    (``dark=False``: the light's alone; its bins sum to ``pe`` within the gate)."""  # noqa: D205, D209
+    (``dark=False``: the light's alone; its bins sum to ``pe`` within the gate)."""
     h = histograms(light)
     v = values(h, params)
     return PEDensity(density(h, v, dark), float(h.gate[0]), float(h.grid.dt))

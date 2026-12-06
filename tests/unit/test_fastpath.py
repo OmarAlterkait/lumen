@@ -312,16 +312,34 @@ def test_the_clearance_bound_skips_only_terms_above_the_bound_so_far(monkeypatch
 
     def count(name, f):
         def g(*a):
-            out = f(*a)
-            evals[name] = int(np.prod(out[2], -1).sum())
-            return out
+            evals[name] = 0
+            for c in f(*a):
+                evals[name] += int(np.prod(c[2], -1).sum())
+                yield c
 
         return g
 
     monkeypatch.setattr(clearance, "BLOCK", 4)  # blocks small enough for the toy's grid to have many
     monkeypatch.setattr(clearance, "_near", count("pruned", near))
     pruned = clearance.bound(nav, G["lo"], G["h"], G["n"], float(np.max(G["clear"])) + 1.0)
-    monkeypatch.setattr(clearance, "_near", count("all", lambda U, it, i0, dim, *_: (it, i0, dim)))
+    monkeypatch.setattr(clearance, "_near", count("all", lambda U, it, i0, dim, *_: iter([(it, i0, dim)])))
     every = clearance.bound(nav, G["lo"], G["h"], G["n"], float(np.max(G["clear"])) + 1.0)
     assert pruned.tobytes() == every.tobytes()
     assert evals["pruned"] < evals["all"], evals
+
+
+def test_the_clearance_bound_holds_a_bounded_number_of_pieces_on_the_host(monkeypatch):
+    """Pass A evaluates its pieces about ``PIECES`` at a time, never all at once: DUNE FD1's 1x2x6 workspace (its
+    wires) has so many that holding them took 36 GB of host memory in its first simulate (lumen 0.2.3 and 0.2.4). The
+    bound is bitwise the one from all the pieces at once (a node's value is a minimum)."""
+    nav, (optics, library), _, _ = _toy()
+    G = fastpath.prepare(SimpleNamespace(nav=nav), optics, library).grids[0]
+    cap = float(np.max(G["clear"])) + 1.0
+    monkeypatch.setattr(clearance, "BLOCK", 4)  # blocks small enough for the toy's grid to have many pieces
+    once = clearance.bound(nav, G["lo"], G["h"], G["n"], cap)
+    pieces, held = clearance._pieces, []
+    monkeypatch.setattr(clearance, "_pieces", lambda i0, *a: held.append(len(i0)) or pieces(i0, *a))
+    monkeypatch.setattr(clearance, "PIECES", 8, raising=False)
+    chunked = clearance.bound(nav, G["lo"], G["h"], G["n"], cap)
+    assert chunked.tobytes() == once.tobytes()
+    assert len(held) > 1 and max(held) < sum(held), held  # in parts, not all at once

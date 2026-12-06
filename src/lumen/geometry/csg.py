@@ -240,7 +240,7 @@ class Csg:
 
     def _box_t(self, g, o, d):
         """Return (whether o + t d can meet leaf g's box, the t it enters it at, the t it leaves at): the ray meets it
-        within a window [w0, w1] where ne and max(w0, enter) <= min(w1, leave)."""  # noqa: D205, D209
+        within a window [w0, w1] where ne and max(w0, enter) <= min(w1, leave)."""
         lo_t, hi_t, ne = self.F(-jnp.inf), self.F(jnp.inf), jnp.bool_(True)
         for a in range(3):
             lo, hi = self.T[f"bl{a}"][g], self.T[f"bh{a}"][g]
@@ -261,7 +261,7 @@ class Csg:
     def _cache(self, kind, o, d, t0):
         """Return a scan's cache of its first CACHE leaves (from t0 on): whether a leaf is held (a quadric leaf, whose
         intervals do not depend on the window; a torus leaf is solved per window), its box parameters (``_box_t``) and
-        its intervals (``_q_iv``), computed where its box reaches past t0 (every later window starts there)."""  # noqa: D205, D209
+        its intervals (``_q_iv``), computed where its box reaches past t0 (every later window starts there)."""
         inf, m1 = self.F(HUGE), I32(-1)
         nl = self.dev()["K"]["nl"][kind]
 
@@ -282,7 +282,7 @@ class Csg:
 
     def _iv_scan(self, s, l, w0, w1):  # noqa: E741 -- a kind-local leaf
         """Return ``_iv_in`` of kind-local leaf l for the window [w0, w1] (w0 >= the scan's t0), from the scan's cache
-        where it holds the leaf."""  # noqa: D205, D209
+        where it holds the leaf."""
         g = self._leaf(s.kind, l)
         if s.cache is None:
             return self._iv_in(g, s.o, s.d, w0, w1)

@@ -235,7 +235,7 @@ def _properties(doc, props, what, rep, skip=(), inert: _Inert | None = None):
 # ------------------------------------------------------------------------------------------------------- materials
 def _first_by_stripped(names) -> dict:
     """Return {name without its pointer suffix: the first record of it}: Geant4 names its records stripped
-    (G4GDMLReadMaterials: ``new G4Element(Strip(name), ...)``) and a lookup returns the first of a name."""  # noqa: D205, D209
+    (G4GDMLReadMaterials: ``new G4Element(Strip(name), ...)``) and a lookup returns the first of a name."""
     out: dict = {}
     for n in names:
         out.setdefault(reader.g4_strip(n), n)
@@ -301,7 +301,7 @@ ENUMS = (("model", MODELS), ("finish", FINISHES), ("type", TYPES))
 
 def _enum_name(surface: str, attr: str, names, v: str) -> str:
     """Return an opticalsurface attribute by name: a number (a GDML export's enum value; Geant4 reads both alike) is
-    the name at that position of Geant4's enum (``lumen.rules.keys``), refused beyond it."""  # noqa: D205, D209
+    the name at that position of Geant4's enum (``lumen.rules.keys``), refused beyond it."""
     t = str(v).strip()
     if not t.isdigit():
         return t

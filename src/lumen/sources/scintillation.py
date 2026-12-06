@@ -5,7 +5,7 @@
 The material's light from its GDML values: SCINTILLATIONYIELD (per MeV) and its components, each a spectrum, decay
 time and share, read as G4Scintillation reads them (``components``, ``shares``): Geant4 11's SCINTILLATIONCOMPONENTi,
 ...TIMECONSTANTi, ...YIELDi, i = 1..3 (a GDML's Geant4-10 keys are read as these at import,
-``lumen.rules.keys.geant4_11_scintillation``).
+``lumen.build.import_rules.geant4_11_keys``).
 A segment is quenched by Birks' law E / (1 + kB E / L), kB ``birks`` (m/MeV; never set by a GDML: 0); a point is not.
 Photons are isotropic, uniform along a segment, delayed by their component's time profile
 (``lumen.media.emission.TimeProfile``): its decay, and with the material's SCINTILLATIONRISETIMEi (read only under
@@ -62,7 +62,7 @@ def shares(get, comps: tuple):
 
 def layout(segment: bool, rises: bool) -> rng.Layout:
     """Return a photon's uniforms: its wavelength, direction, component, delay, place along a segment (``segment``) and
-    rise (``rises``: the light has rise times)."""  # noqa: D205, D209
+    rise (``rises``: the light has rise times)."""
     return rng.Layout(lam=1, dir=2, comp=1, time=1, pos=int(segment), rise=int(rises))
 
 
@@ -74,7 +74,7 @@ def flash(rand, x0, x1, t0, t1, n_ph, light, light_ref, samples):  # noqa: PLR09
     defensive mixture (``lumen.transport.estimator.defensive_q``: a component of share 0 at the reference is covered,
     as each spectrum's knot intervals without mass) and weighted to the live ``light`` (``lumen._core.safe.ratio``;
     exactly 1 at the reference where nothing is covered); its delay is its time profile's (``TimeProfile``: the decay,
-    and the rise when ``light`` has rise times), reparametrised."""  # noqa: D205, D209
+    and the rise when ``light`` has rise times), reparametrised."""
     f, taus, live, rises = light
     f_ref, _, spec_ref, _ = light_ref
     f_ref = defensive_q(sg(f_ref), jnp.ones(f_ref.shape, bool))
@@ -142,7 +142,7 @@ class _Scintillation(Source):
     def light_of(self, v):
         """Return (yield per MeV, (shares (N,), decay times, live spectra, rise times or None)) of the components
         from the values ``v``.
-        """  # noqa: D205
+        """
         m, k = f"materials/{self.material}/", KEYS
         f = shares(lambda key, d: v.get(m + key, d), self.components)
         taus = tuple(v[m + k["times"][i]] for i in self.components)

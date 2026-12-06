@@ -3,8 +3,9 @@
     export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations     # where your calibrations go (any directory)
     python examples/first_hour.py
 
-Writes the converted detector, the calibration and two figures (if matplotlib is installed) into ./lumen-examples
-(or $LUMEN_EXAMPLES_OUT). Run it on a GPU node; on a CPU it works too, but compiles slowly.
+Writes the converted detector and two figures (if matplotlib is installed) into $LUMEN_EXAMPLES_OUT, else
+"examples" under lumen's cache root (example_tank.OUT), and the calibration into $LUMEN_DETECTORS. Run it on a GPU
+node; on a CPU it works too, but compiles slowly.
 """
 # ruff: noqa: T201, TID251, D103  (an example script: it prints, reads its output directory from the environment)
 # fmt: off
@@ -174,7 +175,7 @@ print(f"PMT 1: baseline {float(wf.mean[1, 0]):.2f}, peak {float(wf.mean[1, k]):.
       f"standard deviation there {float(jnp.sqrt(wf.variance[1, k])):.2f}")
 ev = lumen.readout.sample(light, p0, seed=1)
 print("one event: PE", np.asarray(ev.pe).astype(int).tolist(), "; waveforms", ev.waveforms.shape,
-      "; hits", len(ev.hits["sensor"]))
+      "; hits", len(ev.hits.sensor))
 if plt is not None:
     fig, ax = plt.subplots(figsize=(5, 3))
     sd = np.sqrt(np.asarray(wf.variance[1]))

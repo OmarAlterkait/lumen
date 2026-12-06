@@ -165,6 +165,14 @@ def main(argv=None) -> int:
     if not a.scene and not a.source:
         sys.stderr.write("lumen.viewer: give a GDML file or a package's detector (or --scene)\n")
         return 2
+    if a.source:
+        from lumen.viewer import mesh
+
+        try:
+            mesh.require()
+        except ImportError as e:  # the extra is not installed: the remedy, not a traceback
+            sys.stderr.write(f"{e}\n")
+            return 2
     write = bool(a.out) and not a.scene
     httpd = None
     if not write:

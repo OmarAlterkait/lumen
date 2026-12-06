@@ -73,9 +73,12 @@ placement check reports (a contact within the tolerance is none); everything els
 and placements, so a detector without overlaps exports as it is. On a GDML whose volumes really overlap, Geant4's answer depends on the path each photon
 takes, so the same sources run on the original GDML are reported beside the gate, never gated: the charge check shows
 lumen against Geant4 on the original GDML, and Geant4 on the export against Geant4 on the original (the overlap
-effect), and the geometry check probes both files. An
+effect), and the geometry check probes both files. The geometry check's verdict counts the points in the detector
+volume, the region lumen transports light in and the export resolves (lumen's scene as simulated places the point
+inside it, or Geant4 places it in the detector's placement or one below it); points of the detector's box outside it
+are counted and reported (`mismatch_outside_detector`), never failed. An
 export product names its original run (`producer.export.original` in the manifest). MicroBooNE's wire planes overlap
-`volTPCActive`: Geant4 on the export sees 0.784 of the light Geant4 on the original GDML sees. On a detector without real overlaps the ratio is consistent
+`volTPCActive`: Geant4 on the export sees 0.792 of the light Geant4 on the original GDML sees. On a detector without real overlaps the ratio is consistent
 with 1.
 
 Any other simulation of a detector (the experiment's own software on another Geant4 build) is reported beside a
@@ -108,3 +111,29 @@ Geant4's mean arrival time, measured when the rule came in).
 | xl_SA | +0.29 | +0.00 |
 
 The other toys' times are unchanged by the rule.
+
+## How to regenerate the reports
+
+The families' reports (lumen-wc's and lumen-tpc's `docs/validation-report.md`) come from one command,
+`tools/validation/reports.sh`, run from a lumen checkout:
+
+    LUMEN_IMAGE=lumen.sif LUMEN_SIM_IMAGE=lumen-sim.sif \
+      tools/validation/reports.sh ../lumen ../lumen-wc ../lumen-tpc STORE OUT
+
+The three trees must be clean, lumen on its release tag (`--allow-dev` lifts that, for a trial run) and each family
+at the commit its report is committed onto: the report records that commit. The images are the release's
+(`apptainer pull lumen.sif docker://ghcr.io/omaralterkait/lumen:VERSION`, and `lumen-sim`). STORE is `LUMEN_DATA`:
+the references the checks read are built there in lumen-sim, or found built (docs/howto/references.md). It builds
+the references, converts each detector once, runs every check entry of both manifests (charge, events and gradients
+on a GPU, geometry in lumen-sim), writes `OUT/wc-validation-report.md` and `OUT/tpc-validation-report.md`, and
+checks them (`tools/validation/check_reports.py`): every check wrote its record and exited as its role allows (a
+gated check 0; a reported-only one 1 only when none of its rows gates, a check with nothing gated never passing),
+no development or modified lumen, a clean family commit, no failing row, and totals that add up.
+
+Without Slurm settings every step runs on this machine, one after another (it needs a GPU). With a batch system,
+set the sbatch options of your site: `GPU_SBATCH` (a GPU task: its partition, account, `--gpus 1`, memory, time),
+`CPU_SBATCH` (geometry, conversion, the report) and optionally `BUILD_SBATCH` (a reference build, whose
+`--cpus-per-task` sets its parallelism); the script then submits job arrays with dependencies and returns. Set
+`APPTAINER_BIND` to the directories the containers must see when apptainer does not mount them by default.
+`--detectors "wcte sbnd"` runs only those detectors' checks (at least one of each family), a partial check of a
+change.

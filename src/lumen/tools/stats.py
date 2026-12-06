@@ -7,8 +7,6 @@ Rules (docs/dev/architecture.md, "Validation and tests"; docs/dev/decisions.md, 
   term under the null hypothesis (``chi2_passes``): 1 and 2 for Pearson terms of known variance;
 - a per-sensor term whose variance holds lumen's Monte Carlo variance from its photons' second moment (N photons:
   the estimate's own noise is negligible) is Pearson's, 1 and 2;
-- K seeds give a t statistic with K - 1 degrees of freedom: E[t^2] = (K - 1) / (K - 3) (``t_null``) and
-  Var[t^2] = ``t_var``;
 - two Monte Carlo estimates of the same outputs agree when ``mean_test`` passes (the comparisons' one test, below);
 - arrival times agree with a reference's hits when the mean time's difference passes as a ratio does (|z| within
   the level's two-sided score, lumen's error from its photons' moments, ``mean_time_test``) and the times'
@@ -60,7 +58,7 @@ ALPHA = math.erfc(Z_MAX / math.sqrt(2.0))  # the two-sided tail beyond Z_MAX: th
 def verdict(results) -> bool | None:
     """Return the combined result of tests' results (True, False, or None for no power) under the one rule: False if
     any fails, None if none passes (an empty set included: no power is never agreement), else True.
-    """  # noqa: D205
+    """
     results = list(results)
     if any(r is False for r in results):
         return False
@@ -70,7 +68,7 @@ def verdict(results) -> bool | None:
 def gate(results) -> bool:
     """Return whether a gate over tests' results passes: ``verdict`` True. Nothing passing (empty, or no power
     anywhere) fails the gate.
-    """  # noqa: D205
+    """
     return verdict(results) is True
 
 
@@ -104,28 +102,14 @@ def z_limit(outputs: int = 1, df: float | None = None, level: float | None = Non
     return float(norm.isf(tail) if df is None else student.isf(tail, df))
 
 
-def t_null(k: int) -> float:
-    """Return E[t^2] of a t statistic over k seeds (k - 1 degrees of freedom)."""
-    return (k - 1) / (k - 3) if k > 3 else float("nan")
-
-
-def t_var(k: int) -> float:
-    """Return Var[t^2] of a t statistic over k seeds (nu = k - 1 degrees of freedom): 2 nu^2 (nu - 1) /
-    ((nu - 2)^2 (nu - 4)), infinite at nu <= 4 (no band then)."""  # noqa: D205, D209
-    nu = k - 1
-    return 2.0 * nu * nu * (nu - 1) / ((nu - 2) ** 2 * (nu - 4)) if nu > 4 else float("inf")
-
-
 def sem(v, axis=0):
     """Return the standard error of the mean over ``axis`` (the seeds)."""
     v = np.asarray(v, np.float64)
     return v.std(axis, ddof=1) / np.sqrt(v.shape[axis])
 
 
-def richardson(f, h, one_sided=False):
-    """Return the derivative of f at 0: O(h^4) central (4 sides), or O(h^2) one-sided inward (f at 0, h/2, h)."""
-    if one_sided:
-        return (-3.0 * f(0.0) + 4.0 * f(h / 2) - f(h)) / h
+def richardson(f, h):
+    """Return the derivative of f at 0: O(h^4) central, from f at -h, -h/2, h/2 and h."""
     d1 = (f(h) - f(-h)) / (2 * h)
     d2 = (f(h / 2) - f(-h / 2)) / h
     return (4.0 * d2 - d1) / 3.0
@@ -133,7 +117,7 @@ def richardson(f, h, one_sided=False):
 
 def node_split(t, dt, nt):
     """Return (nodes (nt,), late, early): times split onto the nodes k dt linearly, as the checks' ``Detected``
-    splits them."""  # noqa: D205, D209
+    splits them."""
     x = np.asarray(t, np.float64) / dt
     j = np.floor(x).astype(np.int64)
     g = x - j
@@ -155,13 +139,13 @@ def times(h_lumen, h_ref, dt, n_lumen, level=None):
     weighted sample's size: ``effective_count`` of its total). Times split linearly onto common nodes give each sample
     a coarser CDF than its hits', so the distance can only shrink under the null: the p-value is conservative, and no
     binning rule is needed. With ``level`` also ``ks_passed``: ks_p >= level, None without power (the reference's count
-    at most ``power_floor(level)``, as ``ratio_test``).
+    at most ``power_floor(level)``, as ``ratio_test``), and ``ks_limit``: the distance at which ks_p is the level.
     """
     tn = dt * np.arange(len(h_ref))
     sl, sr = h_lumen.sum(), h_ref.sum()
     if sl <= 0 or sr <= 0:
         return dict(t_lumen=np.nan, t_ref=np.nan, w_lumen=np.nan, w_ref=np.nan, ks_d=np.nan, ks_p=np.nan,
-                    ks_passed=None)  # fmt: skip
+                    ks_passed=None, ks_limit=None)  # fmt: skip
     ml, mr = (h_lumen * tn).sum() / sl, (h_ref * tn).sum() / sr
     wl = np.sqrt((h_lumen * (tn - ml) ** 2).sum() / sl)
     wr = np.sqrt((h_ref * (tn - mr) ** 2).sum() / sr)
@@ -169,7 +153,8 @@ def times(h_lumen, h_ref, dt, n_lumen, level=None):
     en = np.sqrt(sr * n_lumen / (sr + n_lumen)) if n_lumen > 0 else 0.0
     p = float(kstwobign.sf(d * en))
     ok = None if level is None or sr <= power_floor(level) or n_lumen <= power_floor(level) else bool(p >= level)
-    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok)
+    limit = None if ok is None else float(kstwobign.isf(level) / en)
+    return dict(t_lumen=ml, t_ref=mr, w_lumen=wl, w_ref=wr, ks_d=d, ks_p=p, ks_passed=ok, ks_limit=limit)
 
 
 def mean_time_test(q, tw, var_q, var_tw, cov, t_ref, level=ALPHA) -> dict:  # noqa: PLR0913 -- the test's inputs

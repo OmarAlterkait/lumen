@@ -69,7 +69,7 @@ class _Values:
 
     def test(self, slots, ok, message, extra=()):
         """Apply one check: ``ok(xp, *values, *extra)`` returns a pass mask per slot (broadcastable to its value);
-        ``extra``: values it also reads that carry no mask (a reference's)."""  # noqa: D205, D209
+        ``extra``: values it also reads that carry no mask (a reference's)."""
         vals = [self.get(s) for s in slots]
         if not any(traced(v) for v in (*vals, *extra)):
             masks = ok(np, *(np.asarray(v, np.float64) for v in (*vals, *extra)))
@@ -85,7 +85,7 @@ class _Values:
 
     def require(self, ok, message):
         """Apply one check of the values as a whole: ``ok`` a boolean scalar computed from them; failing, a concrete
-        one raises ``message()`` and a traced one counts once and makes every traced value's derivative NaN."""  # noqa: D205, D209
+        one raises ``message()`` and a traced one counts once and makes every traced value's derivative NaN."""
         if not traced((ok, self.params._values)):
             if not bool(ok):
                 raise InvalidValue(message())
@@ -125,7 +125,7 @@ def _inside(lo, hi):
 def _table_inside(lo, hi, dom):
     """Pass a table (values v at knot energies e) inside [lo, hi] where light evaluates it: its knots inside the
     domain ``dom`` (eV intervals) and its values at the domain's ends (held at its end values beyond its knots); every
-    value finite."""  # noqa: D205, D209
+    value finite."""
 
     def ok(xp, v, e):
         good = admits(xp, v, lo, hi)
@@ -191,7 +191,7 @@ def _unit(tol):
 
 def _within_support(xp, e1, v1, e2, v2):
     """Pass where every knot interval of the live table (e1, v1) with mass lies where the reference's (e2, v2) has
-    mass: Geant4's sampler of the reference proposes every energy the live spectrum emits."""  # noqa: D205, D209
+    mass: Geant4's sampler of the reference proposes every energy the live spectrum emits."""
     m1 = (v1[1:] + v1[:-1]) * (e1[1:] - e1[:-1]) > 0
     m2 = (v2[1:] + v2[:-1]) * (e2[1:] - e2[:-1]) > 0
     meet = xp.maximum(e1[:-1, None], e2[None, :-1]) < xp.minimum(e1[1:, None], e2[None, 1:])

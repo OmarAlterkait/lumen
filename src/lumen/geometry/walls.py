@@ -77,7 +77,7 @@ def _torus(lf, o, d):
 
 def chords(node, n=WALL_LINES, seed=SEED):
     """Return (h, L) of every stretch the solid holds along ``n`` census lines: the perpendicular wall at its entry
-    face and its length along the line (m)."""  # noqa: D205, D209
+    face and its length along the line (m)."""
     bb = so.node_bbox(node)
     if bb is None:
         return np.zeros(0), np.zeros(0)
@@ -126,6 +126,6 @@ def chords(node, n=WALL_LINES, seed=SEED):
 
 def thickness(node, n=WALL_LINES, seed=SEED) -> float:
     """Return the solid's wall thickness (m): the median over its census chords of the perpendicular wall (``chords``);
-    infinite when no line meets it (an unbounded or empty solid)."""  # noqa: D205, D209
+    infinite when no line meets it (an unbounded or empty solid)."""
     h, _ = chords(node, n, seed)
     return float(np.median(h)) if len(h) else float("inf")

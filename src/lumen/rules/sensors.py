@@ -29,7 +29,7 @@ def after_tracking(group) -> bool:
 def entry_efficiency(group) -> float | None:
     """Return the detection efficiency on entry of a sensor group: 1 when its sensor model applies the efficiency after
     tracking (every absorption entering is counted), else its ``entry_efficiency`` setting, else None (the surface's own
-    reading: EFFICIENCY)."""  # noqa: D205, D209
+    reading: EFFICIENCY)."""
     if after_tracking(group):
         return 1.0
     v = group.settings.get("entry_efficiency")

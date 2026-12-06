@@ -41,7 +41,7 @@ class Parts:
 
 def build(df, sensor_set, models=()) -> Parts:
     """Return the Parts of a detector file and sensor set; ``models``: the medium models passed to the build (values,
-    ``lumen.models.MediumModel``), the build's model table with lumen's own."""  # noqa: D205, D209
+    ``lumen.models.MediumModel``), the build's model table with lumen's own."""
     table = model_table(models)
     loaded = lowering.lower(df, detector=df.detector_volume, sensors=sensor_set.is_sensor)
     nav_scene = lowering.split_unions(loaded.scene)
@@ -62,7 +62,7 @@ def sensor_defaults(sensor_set, parts) -> dict:
     """Return ``sensors/<group>/<field>`` -> (value, Param): each group's settings that are values, then the
     default values of its after-tracking sensor model (``lumen.sensors.group_model``, its value set;
     per-sensor fields over the group's sensors in ``parts``). Every sensor is in exactly one group (the groups that
-    share a volume partition its sensors), refused otherwise."""  # noqa: D205, D209
+    share a volume partition its sensors), refused otherwise."""
     out, owner = {}, {}
     for g in sensor_set.groups:
         out.update(group_settings(g))
@@ -93,7 +93,7 @@ def group_tags(group, parts, sensor_set) -> list[int]:
 
 def parameters(df, sensor_set, parts, calibration=None, responses=()):
     """Return the Params of a built detector: its file's values, the sensor defaults, the responses' parameters at
-    their defaults (``lumen.response``), then the calibration's values (None: nominal)."""  # noqa: D205, D209
+    their defaults (``lumen.response``), then the calibration's values (None: nominal)."""
     params = spec.param_spec_and_values(df, sensor_defaults(sensor_set, parts), parts.key_rows, parts.models)
     return spec.resolve(add_responses(params, sensor_set, responses), calibration)
 

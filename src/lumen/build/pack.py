@@ -36,7 +36,7 @@ from lumen.format.calibrations import Table
 def leaf_map(optics, library, key_rows) -> tuple[dict, tuple, dict]:
     """Return (the build's named parameters, ((path, key, column, derive), ...) of every leaf read from a key, {key:
     the knot energies the build packs, float64}); a table's knot energies are structure, the build's
-    (``lumen.build.values``)."""  # noqa: D205, D209
+    (``lumen.build.values``)."""
     base = lookup.named_params(optics, library)
     reads, knots = [], {}
     for path, src in key_rows.items():
@@ -88,7 +88,7 @@ def pack(detector, params) -> dict:
 
 def checked(detector, params=None) -> dict:
     """Return ``pack`` of ``params`` (default: the detector's) with the value checks run first
-    (``lumen.build.values``: a concrete value outside what the detector holds raises ``InvalidValue``)."""  # noqa: D205, D209
+    (``lumen.build.values``: a concrete value outside what the detector holds raises ``InvalidValue``)."""
     from lumen.build import values
 
     p = detector.params() if params is None else params
@@ -97,7 +97,7 @@ def checked(detector, params=None) -> dict:
 
 def _guarded(params, key):
     """Return a key's value, a traced one's derivative refused where there is none: a method not available in this
-    version (``lumen.params.PENDING``)."""  # noqa: D205, D209
+    version (``lumen.params.PENDING``)."""
     v = params[key]
     info = params.info(key) if key in params._spec else None
     if info is not None and not info.available and traced(v):

@@ -10,7 +10,6 @@ _core/rng.py | <module> | 36887 | 1 | structural | a fold label: any distinct va
 _core/rng.py | <module> | 3 | 1 | structural | a lobe draws 3 uniforms (the layout's count)
 _core/rng.py | uniforms | 32 | 1 | derivable | uint32 bits: np.iinfo(np.uint32).bits
 _env.py | host_available | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB unit)
-api.py | _free | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 api.py | _row_bytes | 1024 | 1 | choice | no stated reason in place
 build/import_rules.py | check_scintillation | 1e-06 | 1 | choice | no stated reason in place
 build/lookup.py | <module> | 3 | 1 | choice | stated in place: example PV pairs kept per crossed class pair
@@ -25,7 +24,7 @@ build/placements.py | <module> | 1000 | 1 | choice | stated in place: points per
 build/placements.py | <module> | 16 | 2 | choice | stated in place: ... at least this many per instance
 build/placements.py | <module> | 4 | 1 | choice | stated in place: holders recorded per point
 build/placements.py | <module> | 8 | 1 | choice | stated in place: the report shows at most this many families
-build/placements.py | _point | 1e-06 | 1 | choice | no stated reason in place
+build/placements.py | <module> | 1e-06 | 1 | choice | stated in place: a probe line's start strictly outside the box
 build/placements.py | _sample | 4 | 1 | choice | line comment (shared by its literals): twice the step in: its neighbours one in
 build/tracked.py | <module> | 3 | 1 | choice | stated in place: error messages show at most this many names
 compare/charge.py | <module> | 20261107 | 1 | choice | no stated reason in place
@@ -68,7 +67,7 @@ compare/gradients.py | <module> | 0.0001 | 1 | choice | stated in place: AD - FD
 compare/gradients.py | <module> | 1e-06 | 1 | choice | stated in place: the roulette of the production test's comparison run and of the value test
 compare/gradients.py | <module> | 1000000.0 | 1 | choice | stated in place: m: a medium length whose values all exceed this transports no light of that kind here
 compare/gradients.py | _Runs.__init__ | 51 | 1 | choice | no stated reason in place
-compare/gradients.py | family | 8 | 1 | choice | stated in place: the ladder's smallest step
+compare/gradients.py | _limit | 8 | 1 | choice | stated in place: the ladder's smallest step
 compare/gradients.py | _brief | 3 | 1 | structural | presentation (decimals of a report's scores)
 compare/gradients.py | _reverse | 7 | 1 | choice | no stated reason in place
 compare/mc.py | <module> | 20 | 1 | choice | stated in place: sensor groups of ``agree`` (consecutive sensors in arrival order), as the gradient check's
@@ -152,8 +151,9 @@ readout/detection.py | masses_row_bytes | 4 | 1 | derivable | float32 bytes (CEL
 readout/detection.py | density_row_bytes | 4 | 1 | derivable | float32 bytes (CELL_BYTES) / a stated count; read in place
 readout/detection.py | masses | 4 | 1 | derivable | float32 bytes (CELL_BYTES) / a stated count; read in place
 readout/detection.py | n_bins | 1e-09 | 1 | choice | no stated reason in place
-readout/events.py | <module> | 1e-06 | 1 | choice | no stated reason in place
-readout/events.py | _windows | 4 | 1 | structural | the 4 arrays of a window (a count)
+readout/detection.py | fft_rounding | 4.0 | 2 | structural | exact math (Higham Thm 24.2: gamma_4 = 4u / (1 - 4u))
+readout/detection.py | fft_rounding | 3.0 | 1 | structural | exact math (three transforms: two forward, one inverse)
+readout/events.py | _windows | 3 | 1 | structural | the 3 arrays of a window (a count)
 readout/events.py | _waveforms | 1e-09 | 1 | choice | no stated reason in place
 readout/fill.py | plan | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 readout/grid.py | <module> | 4 | 2 | derivable | float32 bytes: np.dtype(np.float32).itemsize
@@ -168,10 +168,9 @@ readout/hits.py | _digitise | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 readout/hits.py | <module> | 0.0001 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 10000.0 | 1 | choice | no stated reason in place
 readout/hits.py | _sensor_row_bytes | 3 | 1 | choice | no stated reason in place
-readout/hits.py | _charge_logp | 1.001 | 1 | choice | no stated reason in place
-readout/hits.py | _charge_logp | -0.5 | 1 | structural | exact math (Gaussian -1/2)
-readout/hits.py | hits_nll | 3 | 1 | choice | no stated reason in place
-readout/hits.py | hits_nll | 16 | 1 | choice | no stated reason in place
+readout/hits.py | _charge | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+readout/hits.py | _hit_row_bytes | 3 | 1 | choice | no stated reason in place
+readout/hits.py | <module> | 16 | 1 | choice | stated in place: float32 arrays of the charge lattice one hit's charge density holds
 readout/waveform.py | <module> | 4 | 1 | choice | stated in place: points per bin averaging the pulse
 rules/optics.py | <module> | 7.658e-23 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
 rules/optics.py | <module> | 283.15 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
@@ -184,18 +183,17 @@ sensors/components.py | component_cdf | 1e-06 | 1 | choice | no stated reason in
 sensors/components.py | component_sf | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | component_pdf | 1e-06 | 1 | choice | the width floor of component_cdf (the same kernel)
 sensors/components.py | component_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
-sensors/components.py | TableTTS.moments | 12.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
-sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | no stated reason in place
 sensors/components.py | <module> | 3.0 | 1 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | -2.0 | 2 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | 6.0 | 2 | structural | exact math (cubic B-spline pieces)
-sensors/components.py | GaussExpCharge.cdf | 1e-06 | 1 | choice | no stated reason in place
-sensors/components.py | TableCharge.moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
+sensors/components.py | GaussExpCharge._tau | 1e-06 | 1 | choice | no stated reason in place
+sensors/components.py | GaussExpCharge._log_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+sensors/components.py | GaussExpCharge._log_pdf2 | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | stated in place: a table's width is a quarter bin, nodes at a sixteenth (decision 33: the measured spacing)
+sensors/components.py | TableCharge._moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | BiGaussPulse.shape | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/features.py | polar_angle | 1e-30 | 1 | choice | no stated reason in place
-sensors/value_sets.py | <module> | 180.0 | 1 | derivable | deg -> rad (np.deg2rad / math.radians)
-sensors/value_sets.py | SensorValuesModel | 32.0 | 1 | choice | no stated reason in place
-sensors/value_sets.py | SensorValuesModel | 128.0 | 1 | choice | no stated reason in place
+sensors/value_sets.py | _axis | 180.0 | 1 | derivable | deg -> rad (np.deg2rad / math.radians)
 sensors/value_sets.py | SensorValuesModel.grid | 1e-09 | 1 | choice | no stated reason in place
 sources/function.py | _check_shapes | 3 | 3 | structural | the 3 components of a vector (a shape)
 sources/point.py | Point.draw | 4 | 1 | structural | uniforms per photon (a count)
@@ -307,10 +305,7 @@ tools/plot.py | pulls | 4 | 2 | structural | presentation (plot limits, bins, si
 tools/plot.py | pulls | 161 | 1 | structural | presentation (plot limits, bins, sizes)
 tools/plot.py | pulls | 12 | 1 | structural | presentation (plot limits, bins, sizes)
 tools/space.py | Space._factor | 1e-05 | 1 | choice | no stated reason in place
-tools/stats.py | t_null | 3 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | t_var | 4 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | richardson | -3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
-tools/stats.py | richardson | 4.0 | 2 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
+tools/stats.py | richardson | 4.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | richardson | 3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | variance_df | 3.0 | 1 | structural | exact math (Richardson weights, Student-t moments, kurtosis 3, two-sided 2)
 tools/stats.py | _scores | 1e-300 | 1 | choice | no stated reason in place
@@ -342,7 +337,8 @@ geometry/walls.py | <module> | 20261130 | 1 | structural | the census's seed: an
 geometry/walls.py | _torus | 4 | 3 | structural | exact math (the torus quartic's coefficients, its four roots)
 geometry/walls.py | chords | 3 | 1 | structural | three axes (directions in 3-D)
 _env.py | host_note | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
-_env.py | host_note | 1024.0 | 2 | derivable | bytes per KiB (/proc/meminfo's and /proc/self/status's kB unit)
+_env.py | _resident | 1024.0 | 1 | derivable | bytes per KiB (/proc/self/status's kB unit)
+_env.py | host_note | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB unit)
 _memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
-run.py | room_note | 1000000000.0 | 3 | derivable | bytes per GB in an error message (a unit: 1e9 B)
-run.py | room_note | 1000000.0 | 1 | derivable | bytes per MB in an error message (a unit: 1e6 B)
+_memory.py | Plan.start | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+_memory.py | Plan.note | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)

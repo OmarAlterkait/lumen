@@ -3,6 +3,293 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## 0.2.4 - 2026-12-04
+
+### Results that change
+
+- **A table time spread is split linearly, on nodes at a sixteenth of its bin; `sample` reads SBND's X-ARAPUCAs.**
+  Each time-spread form now states the split whose error bound holds for it (`Grid.split`): Gaussian and EMG keep
+  the four-node cubic Lagrange split at sigma / 4 (unchanged: PMT and water Cherenkov groups give the same bits); a
+  `table` spread (uniform within bins) takes the two-node linear split, whose shares are never negative, in the time
+  histogram and in its group's delay taps alike, on nodes at a sixteenth of its narrowest bin (`TableTTS.min_width`;
+  it was one node per bin). The cubic split overshot a table's steps into negative node mass: SBND's X-ARAPUCA
+  expected densities went up to 3.6e-3 of their light negative, and `lumen.readout.sample` refused both groups.
+  Their hit likelihood moves: at one node per bin it was 15 to 550 off its value on a grid 64 times finer (events of
+  6,000 to 20,000 hits), now within 0.8; their time histograms are 16 times longer (0.081 GB for SBND's flash). Only
+  SBND's X-ARAPUCA sets ship a table spread; a value set of your own with one changes the same way.
+  (docs/dev/decisions.md, 33.)
+
+- **A run's memory has one plan.** Photons per launch, record slots, readout blocks and a readout stage's blocks of
+  rows now come from one read of the free bytes per run (`lumen._memory`). A CPU run's launch may take all of the
+  host's free bytes (it took half): CPU runs near their limit run in fewer, larger launches. A GPU run is planned at
+  half its pool's free bytes as before, but a readout stage now states its rows for a derivative, so its blocks can
+  be half as large. A run that fits one launch gives the same bits as 0.2.3; a run split differently into launches or
+  blocks sums its float32 records in a different order (differences at float32 rounding).
+- **`hits_nll`'s charge density is the lattice model at each hit's charge, without a grid top, a Gaussian switch or
+  a floor.** v0.2.3 read f(q | m) from one float32 FFT per hit on the value set's charge grid: below about 1e-8 of a
+  window's peak it was round-off (log f -17 to -24, or the 1e-30 floor, -69.1: WCTE at m = 0.5, q = 100 pe gave
+  -18.3 against -174.4), a charge above the grid's top was read at the top, and at 1 + m = charge_max_pe / 2 the
+  window became one Gaussian (log f stepped by up to 0.17 nats near the mean, tens in the tails). Now the window of
+  one photoelectron is the SPE's masses at q and the windows of 2 or more one transform per hit, exponentially
+  tilted to q and read at q mod L: measured against a float64 direct sum, within 3.2e-4 nats to q = 300 pe on WCTE
+  and Hyper-K R14374 and 6e-5 on SK where its bound is below 0.01 (docs/explanation/known-limits.md, "The hit
+  likelihood's charge density"); the tail falls everywhere. Every hits likelihood value moves, by v0.2.3's error: up to
+  0.05 nats where log f was above -15, more below it, above the grid's top and past the switch.
+- **With no charge noise the window of one photoelectron is the SPE's own density at q** (the noise's convolution
+  is then the identity), not a linear read between lattice masses. That read smeared SBND X-ARAPUCA's 0.099 pe
+  Gaussian SPE on its 0.25 pe lattice to an effective 0.159 pe (-0.24 nats at the peak, 8.8 at 2 pe; a fitted SPE
+  width 45 % low) and ANNIE's table SPE by up to 0.66 nats (the sbnd-spe measurements). Now, against the float64
+  density: SBND within 3.5e-6 nats over the peak's 5 widths and 9.4e-5 at 4 pe, ANNIE R7081 within 6.7e-7. Sets with noise (the water Cherenkov PMTs) keep the lattice.
+- **The SPE's masses keep their relative precision in the tails.** `GaussExpCharge.pmf` forms each bin on its own
+  side of the peak and weighs its two parts in the log (at fraction 0 the Gaussian's far masses were -inf above
+  about 2.4 pe on SBND's lattice), and `TableCharge.pmf` is the bin's overlaps with the table's bins, not a
+  difference of CDFs.
+- **A hit beyond a window of one's reach has f = 0.** On a sensor without a window (m = 0) a charge outside the SPE
+  table (ANNIE), or with noise past the table and the noise's reach (sqrt(2 ln(1 / eps32)) widths of
+  `charge_noise_pe`), has log f = -inf (v0.2.3: the floor, -69.1, or the grid top's value), so `hits_nll` is inf.
+- **A factor in `lumen.tools.Space` stays inside the range its key implies.** A key in `factors=` entered in log
+  whatever its key's range, so a REFLECTIVITY factor could step past 1 and `fit` raised a ValueError mid-fit (the
+  SBND calibration toys at 1e6 photons: 5 of 8 jobs). A factor's range is now the one its key's declared range implies
+  at the space's values b (`lumen.tools.space.factor_range`: f > 0 with every f b inside [lo, hi]; an entry b > 0
+  bounds f to [lo / b, hi / b], b < 0 to [hi / b, lo / b], b = 0 not at all; `Space.range(key)` returns it), and the
+  factor follows the rule of any key: logit for two finite ends (a REFLECTIVITY or efficiency table), the log of the
+  distance from one end, the log for [0, inf) (ABSLENGTH, RAYLEIGH: unchanged). What a factor means is unchanged (the
+  table's values times f; `Space.values` and `FitResult.sigma` give f); its entry in the vector changes for a bounded
+  key: a script that wrote a factor's vector entry as `np.log(f)` now asks for another factor there. Build vectors
+  with `space.entry(key, f)` or `space.vector(params)`. A factor whose key's values already touch an end (a
+  REFLECTIVITY table with an entry of 1) has 1 at the end of its range and is refused, as a key at an end is.
+- **A one-sided range is varied in the log of the distance from its end.** [lo, inf) enters as log(v - lo) and
+  (-inf, hi] as log(hi - v) (a RINDEX, [1, inf), was varied as its value, so a fit could step it below 1 and raise);
+  [0, inf) stays in log and (-inf, inf) its value. Such a key's vector entries change meaning, and a value at its end
+  is refused.
+- **`tools.coverage` starts each toy's fit where a fit of data starts and counts only fits that converged.** Each
+  fit started at the truth, and a toy whose error was infinite (an undetermined direction: pull 0) counted as covered,
+  so coverage read near 100 % exactly when the fit was weakest (ICARUS: pull width 0.24 from the truth in 3 steps
+  against 0.94 from the detector's values in 10). Fits now start at the space's vector (`Space.vector`: the values it
+  was made from; `x0=` among the fit settings still chooses another), and `CoverageResult.converged` (T,) says which
+  toys converged with every error finite; `pulls` (C, P) and `covered` are of those only, and `fits` / `sigma` keep
+  every toy. Coverage numbers change; a script reading `len(cov.pulls)` as the number of toys reads the converged ones.
+- **lumen-tpc: MicroBooNE is the geometry its simulation loads, `microboonev12.gdml`, with its 32 PMTs.** lumen-tpc
+  shipped ubcore's `microboone.gdml`, the MCC5 geometry (MicroBooNE's default until 2015: 30 PMTs on an idealised
+  grid); ubcore's `geometry_microboone.fcl` has loaded `microboonev12.gdml` since 2018 (through v11_01_00). The
+  detector file now has 32 sensors, at the PMTs' surveyed places; the 4 light-guide paddles hold no optical detector
+  (LArSoft's are the `volOpDetSensitive` volumes) and are opaque acrylic. Light at `microboone.cfg`'s five sources
+  moves by -11 % to +7 % per source (-2.7 % in all); lumen against Geant4 on the new export 0.99991 ± 0.00088, Geant4
+  export / original 0.792 (0.784 before). Convert `lumen_tpc:microboone` again; build the MicroBooNE g4ref references
+  again (new keys).
+- **lumen-tpc: ICARUS is the geometry its Geant4 stage loads, `icarus_refactored_nounderscore_20230918.gdml`.**
+  icaruscode's `larg4_icarus.fcl` reaches icarusalg's `geometry_icarus.fcl`, which names the 2023 file; lumen-tpc
+  shipped `icarus_complete_20220518_overburden.gdml`, which only the detector-simulation stages still name. The two
+  files differ in names only (the CRT volumes lose their underscores; the 6220 polystyrene volumes become 11); every
+  volume inside the cryostats and all 360 PMTs are the same. Light per sensor at `icarus.cfg`'s five sources, the
+  three ICARUS parameters' bounds and their closure fits are bit for bit the same. Convert `lumen_tpc:icarus` again;
+  build the ICARUS g4ref references again (new keys).
+- **The geometry check counts the points in the detector volume.** `lumen.compare.geometry` probes the detector
+  volume's bounding box; points of the box outside the detector volume (the room around a detector's cryostat, the
+  vacuum around a water tank) are now reported (`mismatch_outside_detector`), not failed: lumen transports no light
+  there and the export resolves overlaps only inside it. Of the 13 lumen-tpc and lumen-wc detectors, only
+  MicroBooNE's verdict changes (the export: 4 mismatches, all outside its detector volume, failed; now passes). No
+  excluded point lies in lumen's scene, and none is in a material with a refractive index but ANNIE's air around its
+  tank. A report's rate is now over the points in the detector volume (MicroBooNE's original: 0.852, was 0.934 over
+  the box).
+
+### Fixed
+
+- **A report's quantity with a `|` stays one table cell.** `lumen.compare.report` wrote a quantity's name into its
+  Markdown table as is; "sensors agree source N (largest |z|)" split the row into extra columns. Cells now escape
+  `|`.
+- **`sample` refuses a density negative beyond its floating-point rounding, not beyond a fixed 1e-6 of it.** The
+  check compares the l2 norm of a sensor's negative bins with a bound on the rounding of the readout's convolutions,
+  formed from their own lengths, precision and node masses (`lumen.readout.detection.density_rounding`; Higham's FFT
+  bound). In float64 the leftover negatives of every shipped group are 1e-15 of the total, in float32 about 1e-6:
+  rounding, which the fixed share sat on (bright SBND light tripped it with the linear split too); on SBND's flashes
+  the negatives are at most 0.0014 of the bound. A split's genuine overshoot is still refused.
+
+- **The diffusion jump's clearance table holds pass A's pieces a part at a time.** A detector's first run with the
+  jump built every (box, block of nodes) piece of the bound's pass A on the host before evaluating any: DUNE FD1's
+  1x2x6 workspace (its wires) peaked at 36.8 GB of host memory in its first `simulate` (0.2.3 the same), and a 19 GB
+  job was killed. They are now evaluated about `PIECES` (2^22) at a time: 3.6 GB in a 19 GB job on an RTX 2080 Ti.
+  The table is bitwise the same (a node's value is the minimum of its terms).
+- **`tools.fit` runs its last vector's model once.** The fit ran the two seeds' Jacobian at its final vector a second
+  time for the result: with three keys, 6 of a notebook 04 toy's 36 runs. Nothing changes but the time.
+- **jax.vmap members are counted.** The readout's cells, a launch's held records and the readout's blocks were planned
+  for one member: Super-K with two vmap members was killed at a 6 GB limit. They are now counted per member.
+- **A readout stage's derivative fits its plan.** A gradient of `hits_nll` or `expected_hits` held up to 1.69x the
+  rows its blocks were planned for (XLA's compiled memory, CPU); stages are now planned for a derivative.
+- **Records leave the readout room.** A run could give its records the bytes its readout needed and then stop with
+  `RecordsUnknown` (0.2.3: at 34 MB, for a run that fits in two launches); the slots now leave the readout's least
+  launch its share.
+- **A run's end is planned as a launch is.** The histograms built from the readout's cells at a run's end (a copy of
+  the groups' cells: XLA cannot reuse the cells' buffers for arrays of another shape) were checked only against the
+  free bytes as "the cells twice"; in a GPU's pool that one 0.9 GB allocation took more than its bytes (Super-K gated
+  to 9 us on an A100 limited to 1.98 GB: 1.924 GB peak over the 1.893 GB stated), so near the limit a run could fail
+  with the device's out-of-memory error. The histograms are now stated from their shapes (`fill.histogram_cells`) and
+  must fit their share beside the cells, as every launch does: that run is refused with a MemoryError before it
+  starts, and runs within its plan from 2.96 GB (peak 1.898 GB). On the host the check is the cells and their
+  histograms (it was the cells twice): a CPU run needs slightly less.
+- **`lumen.run.trace` takes `capacity`.** Its counted mode (slots from a count, retraced per launch) is removed: it was
+  slower than the loop (Super-K, CPU: 2.3x for 2^16 photons, 3.8x for a gradient). A script calling `trace` without
+  `capacity` fails: pass the slots (`lumen.run.run` does).
+- **A CPU run inside a container under Slurm sees the job's memory limit.** `apptainer exec` mounts its own `/sys`
+  without the cgroup filesystem, so lumen found no cgroup limit and planned a CPU run against the whole machine's
+  available memory (an 8 GB job read 1579 GB). A run whose plan followed that (the readout in one block, the record
+  slots of a run under `jax.jit`) was killed by the job's limit instead of running in smaller launches. Where no
+  limited cgroup is visible, the limit is now Slurm's memory request for the node (`SLURM_MEM_PER_NODE`, or
+  `SLURM_MEM_PER_CPU` / `SLURM_MEM_PER_GPU` times the CPUs / GPUs on the node) less the process's resident memory;
+  a visible cgroup limit is used as before, and without either nothing is capped. `apptainer exec --cleanenv` removes
+  Slurm's variables: bind `-B /sys/fs/cgroup` there (docs/howto/install.md, "Host memory").
+- **A check whose reference is not built is skipped, as one whose user-supplied product is missing.** `python -m
+  lumen.compare events|charge NAME` on a recipe not built ended with two tracebacks; it now prints `skipped: reference
+  NAME is not built in STORE: python -m lumen.compare reference build NAME ...` (a `ReferenceUnavailableError`).
+- **The gradient check tests a support-edge family's AD against a finite difference.** A family that moves a lobe's
+  support edge (GLISUR's polish) was gated only on the value and production tests, which never compare AD with a
+  difference, so a row passed with AD and the printed FD of opposite signs (ICARUS STEEL polish). Its FD tends to AD
+  like h^1/2; AD is now tested against the ladder extrapolated at that order from its two smallest steps, paired over
+  the seeds, and that extrapolation is the row's `fd` (SBND Steel_5 polish: AD 5.9e-4, FD 1.3e-3 at the last step,
+  6.6e-4 extrapolated, z -0.43).
+- **The MC gate outside a git clone of lumen says so in one line**, naming lumen's directory and the remedy (run it
+  from a clone: `pip install -e`, or `PYTHONPATH` at its `src`); the gate's own refusals print their message, not a
+  traceback.
+
+### Changed
+
+- **`lumen.MadeRecipe(base, make)`: one type for a recipe made at conversion.** A detector package's recipe that
+  depends on its files (lumen-wc's readout gates, from each GDML's detector volume; lumen-tpc's ICARUS, whose PMT value
+  set is one of its inputs) is a `MadeRecipe`: it reads as its `base` recipe (`name`, `detector_volume`, `groups`,
+  `inputs`) and the package's `prepare` makes it, `make(base, gdml, inputs)`, from the files as converted. It replaces
+  `lumen_wc.wcsim.Gated` and `lumen_tpc.icarus.InputRecipe` (removed, with `lumen_tpc.icarus.recipe`: call
+  `lumen_tpc.icarus.ICARUS(gdml, inputs)`). A package's `DETECTORS[name].recipe.groups` is now the base recipe's
+  groups in both families (lumen-wc's was `.recipe.recipe.groups`).
+- **`lumen_wc.inputs` and `lumen_tpc.inputs` are gone**: they were the same wrappers of `lumen.inputs`. Use
+  `lumen.inputs` with the package's `GDML_DIR` (`lumen_wc.GDML_DIR`, `lumen_tpc.GDML_DIR`):
+  `inputs.gdml_file(path, GDML_DIR)`, `inputs.shipped(GDML_DIR)`, `inputs.require(...)`.
+- **`lumen.testing.check_value_set` checks that each number of a value set is transcribed (`provenance.fields`) or a
+  stated choice (`provenance.choices`)**, never both and never neither: the rule both families' tests held. DUNE's
+  three value sets (lumen-tpc) now follow it: their provenance names each record (`fields`: `qe`, `delay`,
+  `frontend/sampling_ns`, `dark_rate_hz`; `choices`: the rest); their numbers are unchanged.
+- **`lumen.sensors.value_sets.skeleton(name, source, status, readout, **provenance)`** (new): the start of a value set
+  a package's transcription tool writes. The families' three tools (lumen-wc and lumen-tpc `tools/transcribe.py`,
+  lumen-tpc `tools/dune_values.py`) use it in place of their own copies.
+- **`lumen.compare.references.build_commands(recipes, package, chunks)`** (new): the commands that build a package's
+  reference recipes in the lumen-sim image, which both families' notebook 02 print when a reference is not built (each
+  had its own copy). Notebooks 02 to 04 load the detector file notebook 00 converted instead of converting it again.
+
+- **SPE cross-talk: a `crosstalk` value on every charge form** (`charge/crosstalk`, differentiable; a value set
+  that omits it has it fixed at 0, its range [0, 0] unless it declares one; given, its range is [0, 1]): with that
+  probability a photoelectron counts as two (one extra SPE charge, never more), the SPE
+  then (1 - p) S + p (S * S). It holds in `hits_nll` (the lattice and the no-noise density at q; gauss_exp's S * S in
+  closed form, a table's its lattice masses convolved), in `lumen.readout.sample` and in the waveform's moments
+  ((1 + p) m1, (1 + p) m2 + 2 p m1^2). At 0 every result is the one without it, bit for bit (no extra random draws).
+  Where the cross-talk's range reaches above 0 a table's static support is S * S's (twice its ends), and the charge
+  lattice reaches below 0 as far as it does (-4 pe at least, as before); the shipped sets omit it and are unchanged.
+- **`hits_charge_error(expected, hits)`** (new, `lumen.readout`) returns each hit's charge log f and a bound on its
+  error in nats; inf flags a charge whose tilted window the lattice does not hold (raise `charge_max_pe`).
+- **`ExpectedHits.charge_grid` is gone** (the charge grid's points; `hits.charge_grid(model)` still gives them).
+  A script reading it fails: call `lumen.readout.hits.charge_grid(model)[2]`.
+- **A fit's step outside a declared range is halved, not refused.** In `fit`'s halving loop a trial vector outside a
+  key's range (a value the transforms round onto an end the range excludes) fails as a rising decrement does;
+  `descend` halves such a step likewise. A start vector outside a range is still refused.
+- **A fit at an end of a range says so.** A key whose fitted value is at an end of its range, or whose 1 sigma interval
+  reaches one, is named in the new `FitResult.at_bound` and the `reason`; its `sigma` is NaN (no symmetric error:
+  profile it), the other keys' `sigma` hold it at its value, and `cov` (the vector's units) is unchanged. A direction
+  the transform stretches past the information's resolution near an end is judged by its error with the others held.
+- **`lumen.readout.sample(...).hits` is a `lumen.readout.Hits`**, the hit list `hits_nll` takes: `hits_nll(e,
+  ev.hits)` works as it comes. It was a dict that `hits_nll` refused (an AttributeError). Read `ev.hits.sensor`,
+  `.t`, `.q` (sorted by sensor, then time) where a script read `ev.hits["sensor"]`; the dict's `n_pe` and `t_first`
+  (truth no likelihood reads) are gone: `simulate(..., truth=lumen.readout.Truth())` gives each detected photon.
+- **`lumen.Table`** (was only `lumen.format.calibrations.Table`) is exported at the top level and listed in api.md.
+  `Params.set` with a number for a table property now says what to give: `lumen.Table(params[key].energy, values)`,
+  or `Params.scale(key, factor)`.
+- **`python -m lumen.compare charge|events|gradients|geometry|overlaps` runs the entries named, or every one with
+  `--all`.** Without either it exits 2 asking for them; it ran every entry of every manifest given (each a detector's
+  run). Add `--all` to a script that relied on that.
+- **A value set warns at load only when its status is `unverified`**, as docs/reference/value-sets.md says. A
+  transcribed set's `provenance.warning` (what it does not take from its source) warned at every `lumen.load`: four
+  warnings on SBND, one on Super-K. It stays in the model's `provenance`, and the families' detector pages list it.
+- **The charge check's "sensors agree" and "arrival times agree" rows name their statistic and its limit**: the
+  quantities are now "sensors agree source N (largest |z|)" and "arrival times agree source N (KS distance)", each
+  row's extra holds `limit`, the value at which it would fail (its p-value at the level), and the report's and
+  `report.table`'s value column prints it, "3.45 (limit 4.05)". Records from before keep their old names.
+- **lumen-tpc: SBND's reference run `"gdml"` is `"g4ref"`**: `lumen_tpc.runs.config("sbnd", "g4ref")`, the settings
+  lumen's Geant4 references ran SBND's GDML with (its scintillation, 720 /MeV and fast share 0.27, and Cherenkov
+  light). The values are unchanged; `config("sbnd", "gdml")` now raises naming the runs. SBND's own full simulation
+  has Cherenkov light off: emit only the scintillation to compare with it (lumen-tpc docs/detectors.md).
+- Docs: install.md says where pip's cache and build directory go and why `LUMEN_CACHE` matters on a cluster;
+  images.md runs the families' notebooks in the lumen image; `lumen.tools.fit` says when its error is Monte Carlo
+  noise and that the model's `samples` shrink it.
+
+### Removed
+
+A pass over lumen's own code for a new reader (fewer names, fewer knobs, one way to do a thing); results are bitwise
+unchanged. Each name below had no caller outside lumen's tests (the families' tests and notebooks included).
+
+- **`lumen.DetectorEntry.of`** (an entry from a `(recipe, gdml, inputs)` tuple): a package's `DETECTORS` holds
+  `lumen.DetectorEntry` values; anything else is refused with a TypeError.
+- `lumen.tools.stats.t_null` and `t_var`, `richardson(one_sided=)`; `lumen.tools.layout.under` and `containers`.
+- `lumen.compare.recipes.sha256` (use `lumen.inputs.sha256`); `lumen.compare.oracle.Oracle`'s `cell`,
+  `global_frac` and `max_cells` and `Oracle.label_among(with_instance=)` (none was set).
+- Geometry: `lumen.geometry.navigate.surface_at`, `TrackedGeometry.surface` and the `win` entry of its query;
+  `lumen.build.lookup.normal_absorptance` (`detection_margins` gives the detection share); `lumen.format.io.equal`,
+  `lumen.format.apply.sensor_set`, `lumen.format.sensorsets.from_json` (`read` reads a set), `Optics.signatures`,
+  `schema.COMPONENT_KINDS`, `tolerances.HOLE_KEY_DECIMALS`. `placements.check` and `check_meshes` take `n_pts` and
+  `backend` only (the rest were never set); `bvh.frame_groups_all` and `solids.merge_affine` lose their unset knobs.
+  `rules.keys.geant4_11_scintillation` and `geant4_10_scintillation` moved to their one caller each
+  (`build.import_rules.geant4_11_keys`, the GDML exporter); `solids._leaf_inside` is `solids.leaf_inside`.
+- Sensors and readout: the TTS forms' and `DelayTable`'s `sample` and `moments`; the charge forms' `cdf`, `log_pmf`
+  and `log_pdf` (`hits_charge_error` gives a hit's charge log f); `component_cdf` / `component_sf` lose `tau_r`
+  (always 0); `lumen.readout.hits.window_charge`; `value_sets.SUFFIXES`, `GRID_RANGES` and `WIDTHS`;
+  `SensorValuesModel`'s field defaults (its loader gives every field).
+- Surfaces and media: `fresnel.unpolarised_absorbing_reflectance`, `outcomes.DELTA`, `facets.UNIFIED` / `GLISUR`
+  (`facets.FACET_LOBES["unified"]`), `media.bulk.CHANNEL_ORDER`.
+- Internal: `lumen.run.pow2` (`sources._base.bucket`), `_env.host_memory`, `run.VECTORS`,
+  `transport.item.HEALTH_OUTPUTS`; `Detector` no longer holds a second copy of the sensor ids (`_columns`).
+- Added, replacing seven copies of the computation: `lumen.tools.Space.slice(key)`, the key's entries in the vector.
+- ruff ignores D205 and D209 in `pyproject.toml` (the house docstring style) instead of on 443 lines.
+
+### Refused
+
+- **A charge table past `charge_max_pe` is refused at load** (`SensorValuesError`): the windows of 2 or more
+  photoelectrons are the SPE's masses on the lattice, which would cut it. Raise `charge_max_pe` to the table's top
+  (twice the top where the cross-talk may be above 0: S * S lies on the lattice too). Below 0 the lattice reaches
+  as far as the table does.
+- **`expected_hits` of a value set with readout `pe` is refused by name** (`ValueError`: the set has photoelectrons
+  only, no hits), as `pe_density` and `expected_waveform` were. It raised a bare `KeyError` on ICARUS's PMTs. Use
+  `lumen.readout.pe`, or a value set with readout `hits` or `waveform`.
+
+### Docs
+
+- **Limit JAX to the GPU with `JAX_PLATFORMS=cuda,cpu`** (docs/howto/install.md): under `JAX_PLATFORMS=cuda` alone, a
+  traced run's overflow check (`lumen.run.guard`, a host callback) fails inside `jax.jit` or `jax.vmap`, because JAX
+  0.6.2 places a host callback's inputs on a CPU device.
+- **A newcomer's path, one place per fact.** The README points water Cherenkov users to lumen-wc and LAr users to
+  lumen-tpc, whose READMEs now simulate a Geant4 event (Super-K, SBND) and compare it with Geant4, and check WCTE or
+  ICARUS against a reference built in lumen-sim. install.md holds the install details with a table of install
+  failures and their fixes; docs/index.md is the one page list; docs/reference/cli.md lists every command of the
+  three repositories with an example; AGENTS.md in each repository gives a coding agent the layout, the tests and
+  the rules.
+- **`python -m lumen.compare` errors name the fix**: a `--package` that is not installed, a check without
+  `--detector-file` (the `lumen.convert` line that makes it) and a reference not built (its check's "skipped" line, with
+  the build command; the next entry still runs) print one line, not a traceback. `geometry-file` uses the lumen-sim
+  image's g4ref without `--g4ref`, as `geometry` does.
+- **lumen-tpc says what SBND's and ICARUS's values are.** docs/detectors.md lists where SBND's detector file is not
+  SBND's own simulation: the cathode foil's `Surface_vm2000` has the GDML's stainless-steel reflectivity (sbndcode's
+  vm2000 0.93 gives 27 % more light on the visible X-ARAPUCAs and uncoated PMTs), every particle takes the muon's
+  fast share (the one yield is within 3 % of SBND's LArSoft for muons and electrons), the X-ARAPUCA efficiencies
+  carry sbndcode's 0.79 CPA-TPB area factor over a geometry that places the TPB, the PMT pulse is sbndcode's "ideal"
+  model, not its default "data". docs/icarus.md says what ICARUS has (photoelectrons, no channel numbers, an
+  empirical efficiency) and how to calibrate RAYLEIGH, ABSLENGTH and the steel reflector together (correlated -0.97
+  over five flashes, not degenerate: the errors fall with photons and positions).
+- **lumen-tpc: ICARUS has no aluminium reflector parameter.** The recipe skins a reflector material's volumes only
+  where a photon can reach them (mother or a daughter with RINDEX); ICARUS's aluminium (thermal shield, CRT modules)
+  lies outside the cryostats in Air, so `surfaces/reflector:ALUMINUM_Al/*`, whose derivative was exactly 0, is gone.
+  Every output is bitwise unchanged.
+
+### Tools
+
+- **`tools/validation/reports.sh`** regenerates the families' validation reports from clean trees in one command
+  (docs/explanation/validation.md, "How to regenerate the reports"), and `tools/ci/local.sh` gates lumen-wc and
+  lumen-tpc too (run it from a family's clone).
+
 ## 0.2.3 - 2026-12-02
 
 ### Results that change

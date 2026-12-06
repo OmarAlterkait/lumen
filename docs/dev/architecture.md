@@ -151,7 +151,7 @@ class Model: geometry, tables, step: StepConfig, local, analog   # reach, device
 class Operands(NamedTuple): params, reference, controls, nav, tables, emission
 class Photons(NamedTuple): x, d, t, lam, w, pol, label   # lumen.record: sources' and the loop's one record
 def step(model, ops, ph: Photon, key) -> tuple[Photon, Deposit]
-def trace(model, ops, rows, key, *, fields, capacity=None, max_vertices, diagnostics=(), backend="auto",
+def trace(model, ops, rows, key, *, fields, capacity, max_vertices, diagnostics=(), backend="auto",
           first_id=0, n_active=None, analog=None) -> Traced    # deposit records + health (the photon loop)
 class Readout(NamedTuple): emits, outputs, moments             # readout.fill: what is built from the records
 def rebuild(readout, records, n, weights=(), *, backend="auto") -> (cells, nan_cells)
@@ -174,9 +174,9 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   whatever the chunk size. Within a launch the GPU's exact sums are order-independent; the chunks' results are added
   in float32 (`api._ADD`), so a run of several chunks differs from one launch by that rounding (up to about 3e-7 of a
   cell). The chunk is a memory lever: by default at most 2^20 (`api.CHUNK`), halved until the rows fit their
-  share of the memory beside the readout's cells (`lumen._memory`); a launch whose count is past the slots that fit
-  beside the readout's smallest block (`api._record_room`) is poisoned and, with the default chunk, run again at the
-  size that fits; a given chunk is refused (MemoryError).
+  share of the memory beside the readout's cells (`lumen._memory.Plan.photons`); a launch whose count is past the
+  slots that fit (`Plan.slots`) is poisoned and, with the default chunk, run again at the size that fits; a given
+  chunk is refused (MemoryError).
 - **Errors from per-photon moments.** Beside each charge cell and each sensor's arrival the readout builds sum_i
   x_i^2, x_i photon i's adds to the cell summed over its records before the square (`Readout.moments`; in
   `run.rebuild` the record that first adds to a (photon, cell) sums the photon's later adds from its neighbouring
@@ -192,16 +192,24 @@ def hits_nll(eh, data); def waveform_nll(w, data)
   output (charge, time, overflow, arrivals, a records diagnostic) is built from the records by `run.rebuild`, one
   tallymap item per record into exact sums, per block of sensors (`readout.fill.plan`); each add is formed as the
   loop formed its own (value x row weight), so the cells are bitwise those of an in-loop fill. Memory has one plan
-  (`lumen._memory`): every launch takes at most half of the device's free bytes beside the arrays the run keeps (the
-  readout's float32 cells, a launch's records), each part sized from the bytes it states (tallymap's for its launches:
-  `tm.max_cells` of a Records output, `tm.call_memory` of the readout's exact cells). Before launch (`api._free`) the
-  free bytes pay the readout's float32 cells (and a derivative's tangents) until they are made. A launch with values
-  starts at one slot per row, then at the counts' power of two (`run.capacity`), so the records' memory follows the
-  light; a launch past its slots is poisoned and run again at the count's power of two. Under an outer jax.jit or
-  jax.vmap the count cannot reach the host before the shapes are fixed: the slots are the most the launch's share
-  holds (or `simulate(records=)`'s power of two), and a launch past them is refused when it runs (`run.guard`). The
-  readout's exact cells take their share of what the launch's records leave, in as many blocks of sensors as they
-  need (`api._block_budget`, `readout.fill.plan`).
+  (`lumen._memory`): it reads the device's free bytes once per run (a GPU's limit less JAX's use; on the CPU the
+  host's `MemAvailable`, capped by a known memory limit: the nearest limited cgroup, else Slurm's memory request where
+  a container hides the cgroup filesystem, `lumen._env.host_available`) and decides every count from the bytes each
+  part states, each an upper bound of what it holds, once per copy the run holds (a derivative's tangents, every
+  jax.vmap member): tallymap's for its launches (`tm.max_cells` of a Records output, `tm.call_memory` of the
+  readout's exact cells), lumen's arrays from their shapes, a readout stage's rows (`readout.detection.rows_map`).
+  The run keeps its float32 cells; beside them a photon-loop launch, beside its rows, may take its share of the free
+  bytes, as may a readout launch beside the records the launch holds, and the run's end, its histograms (a copy of
+  the groups' cells, `fill.histogram_cells`; a run whose end does not fit is refused before it starts); and a
+  launch's records leave the readout's least launch its share. The share is all of the free bytes on the host, half of them in a GPU's pool,
+  where the kept arrays split the free bytes into pieces (`_memory.split`; decisions.md, 32). A launch with values
+  starts at one slot per row, or at the slots an earlier run's launch of its detector and shape needed (`api._SLOTS`,
+  the one thing kept between runs: a launch past its slots is poisoned and runs again, which doubles an SK run of one
+  launch), then at the counts' power of two (`_memory.capacity`), so the records' memory follows the light. Under an
+  outer jax.jit or jax.vmap the count cannot reach the host before the shapes are fixed: the slots are the most the
+  launch's share holds (or `simulate(records=)`'s power of two), and a launch past them is refused when it runs
+  (`run.guard`). The readout's exact cells run in as many blocks of sensors as they need (`Plan.readout`,
+  `readout.fill.plan`), a power of two of them (`_memory.pieces`).
 - `max_vertices` (2^22) is a guard against a photon that cannot end, not a physics cut; it exists only on `run`, and
   a photon it stops is reported (`truncated`), never dropped.
 
@@ -472,8 +480,8 @@ positions, seed, samples) and asserts zero new compilations.
 
 **Source-position derivatives** are not in 0.2 (the moving-source method was removed; decision of 2026-11-20). A
 tangent on a source's `MOVING` field raises `GradientNotAvailable`. The method would need a separately compiled step
-carrying per-photon state; what is still here for it is the navigator's `surface_at` (re-evaluate the winning surface
-without walking) and the one `custom_jvp` rule.
+carrying per-photon state and a way to re-evaluate the winning surface without walking (the navigator's `surface_at`
+was that; with no caller it was removed in 0.2.4). What is still here for it is the one `custom_jvp` rule.
 
 User-facing text for these limits: `docs/explanation/known-limits.md`.
 
@@ -586,7 +594,10 @@ after tracking:  detection  η_s(λ, θ) = ε_s · QE(λ) · CE(θ)             
   frame: the hit position on the PMT about its axis, on which the CE table is defined. It is signed; WCSim's |z|
   agrees bitwise on SK and WCTE, whose cathode crossings all have z > 0. Why not WCSim's point: decision 10.
 - **Two histograms per group**: charge (sensor × λ knots × θ knots, exact in QE and CE) and time (sensor × one λ band
-  × time nodes, scaled per sensor to the charge histogram). The time histogram is weighted by the QE × CE of the
+  × time nodes, scaled per sensor to the charge histogram). Each photon's time is split over the nearest nodes by the
+  split the time spread states (`Grid.split`): cubic Lagrange over four for a smooth spread (Gaussian, EMG; nodes at
+  sigma / 4), linear over two for a table (nodes at a sixteenth of a bin), whose steps a cubic would overshoot into negative
+  node mass; a delay table's taps use the same split. The time histogram is weighted by the QE × CE of the
   values the run is given (an operand of the loop, read at each deposit's charge cells: `Grid.weighted`), so its shape
   is that of the detected light at those values and differentiable in them. A QE band table is held at its end bands beyond its edges, as every table is held at its end
   values; a cutoff is an explicit 0 in the data. Grids are static, derived from the components' declared supports and

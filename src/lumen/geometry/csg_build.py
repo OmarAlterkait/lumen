@@ -187,7 +187,7 @@ def _leaf_table(rows, planes, dtype=np.float32):
 
 def csg_tables(kinds, dtype=np.float32) -> CsgTables:
     """Return the CSG tables of the solids ``kinds`` (one ``lumen.geometry.solids`` node per kind, its frame, m), their
-    coefficients in ``dtype`` (the navigator's precision)."""  # noqa: D205, D209
+    coefficients in ``dtype`` (the navigator's precision)."""
     rows, planes, prog, krows, boxes = [], [], [], [], []
     for node in kinds:
         box, nl, krow = _kind(node, rows, planes, prog)

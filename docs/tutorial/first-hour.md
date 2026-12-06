@@ -3,14 +3,14 @@
 This tutorial takes you through lumen on the toy detector that ships with it: you simulate a light source, read what
 the numbers mean, draw a hit map, take derivatives, fit a set of PMT efficiencies, and look at a
 waveform. The code follows `examples/first_hour.py`, which runs as it stands; the outputs shown are from
-lumen 0.2.2 on an NVIDIA A100. Your numbers can differ in the last digits on another GPU model.
+lumen 0.2.2 on an NVIDIA A100, and 0.2.4 prints the same. Your numbers can differ in the last digits on another GPU model.
 
 Before you start, install lumen (see [installing lumen](../howto/install.md)) and choose a directory for your calibrations:
 
 ```bash
 export LUMEN_DETECTORS=$PWD/lumen-examples/calibrations
 mkdir -p $LUMEN_DETECTORS
-python examples/first_hour.py    # the whole tutorial: 79 s on an A100-40GB with an empty cache, 40 s with a full one
+python examples/first_hour.py    # the whole tutorial: 83 s on an A100-40GB with an empty cache, 46 s with a full one
 ```
 
 Units are m, ns, nm and eV everywhere, as plain numbers.
@@ -56,7 +56,7 @@ for i, path in enumerate(det.sensor_table().name):
     print(f"  sensor {i}: {path}")
 ```
 ```
-UserWarning: sensor values toy_pmt: illustrative values for the tutorial, not a real PMT
+UserWarning: sensor values toy_pmt: status unverified: illustrative values for the tutorial, not a real PMT
 example_tank  (from example_tank.gdml)
   detector volume  TankLV; 3 volumes, 3 materials, 1 optical surfaces
   sensors          8 in 1 group(s): pmt

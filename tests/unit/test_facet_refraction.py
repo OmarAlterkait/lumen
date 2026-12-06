@@ -20,6 +20,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
+from helpers import grid_uniforms
 from scipy import stats
 
 from lumen.surfaces import facets
@@ -32,11 +33,6 @@ P_MIN = ALPHA / SUITE_TESTS
 N = 1 << 18
 R0, IDX0, THETA = 0.7, (1.0, 1.67), 1.05  # polish 0.3, gas into TPB, 60 degrees
 EDGES_Z, EDGES_PHI = np.linspace(-1.0, 1.0, 21), np.linspace(0.0, math.pi, 7)
-
-
-def _uniforms(seed, n):
-    u = jax.random.uniform(jax.random.PRNGKey(seed), (n, 3), F32, 1e-7, 1 - 1e-7)
-    return ((u * 2.0**23).astype(jnp.int32).astype(F32) + 0.5) * 2.0**-23
 
 
 def _wi(theta=THETA):
@@ -92,12 +88,12 @@ def test_a_path_reweighted_to_other_values_is_the_path_drawn_there(lobe_name, li
     """Reference paths weighted live / reference against paths drawn at the live values: the histogram (weighted
     chi2, both samples' variances) and the share beyond the surface."""
     one, _ = _weighted(lobe_name, live, R0)
-    u = _uniforms(1, N)
+    u = grid_uniforms(1, N)
     er, ei = _states(2, N, _wi())
     d, w, far = jax.jit(jax.vmap(one, (0, 0, 0, None, None, None)))(u, er, ei, *(F32(x) for x in live))
     d, w, far = np.asarray(d, np.float64), np.asarray(w, np.float64), np.asarray(far, np.float64)
     hw, vw = _hist(d, w), _hist(d, w * w)
-    d2, far2 = _analog(*live, _uniforms(3, N), *_states(4, N, _wi()))
+    d2, far2 = _analog(*live, grid_uniforms(3, N), *_states(4, N, _wi()))
     hd = _hist(d2)
     use = (vw + hd) > 0
     c2 = float(np.sum((hw[use] - hd[use]) ** 2 / (vw[use] + hd[use])))
@@ -113,7 +109,7 @@ def test_the_derivatives_are_those_of_the_draw(which):
     against central differences of the analog draw at x +- h with common random numbers, Richardson extrapolated."""
     x0 = [R0, *IDX0]
     one, _ = _weighted("glisur_dielectric+cover", x0, R0, shared=True)
-    u = _uniforms(5, N)
+    u = grid_uniforms(5, N)
     er, ei = _states(6, N, _wi())
 
     def f(u_, a, b):
@@ -126,7 +122,7 @@ def test_the_derivatives_are_those_of_the_draw(which):
         return jax.jvp(g, (F32(0.0),), (F32(1.0),))[1]
 
     ad = np.asarray(jax.jit(jax.vmap(f))(u, er, ei), np.float64)
-    uu, (ea, eb) = _uniforms(7, 4 * N), _states(8, 4 * N, _wi())
+    uu, (ea, eb) = grid_uniforms(7, 4 * N), _states(8, 4 * N, _wi())
 
     def obs(t):
         x = list(x0)
@@ -144,7 +140,7 @@ def test_the_derivatives_are_those_of_the_draw(which):
 def test_between_matched_indices_a_facet_refraction_passes_straight_with_weight_one():
     """Equal indices: one facet, refracted, the direction and the state kept, weight 1 (live and reference)."""
     lobe, wi = facets.FACET_LOBES["glisur_dielectric+cover"], _wi()
-    u = _uniforms(9, 4096)
+    u = grid_uniforms(9, 4096)
     er, ei = _states(10, 4096, wi)
 
     def one(uu, a, b):
@@ -307,7 +303,7 @@ def test_through_simulate_the_polish_derivative_is_the_draws(toy):
     ad = np.array([float(jax.jvp(lambda t, s=s: share(t, s), (F32(0.0),), (F32(1.0),))[1]) for s in range(1, 9)])
     ad = ad / TOY_N_PHOTONS
     x0, th = [1.0 - TOY_POLISH, *TOY_N], math.radians(TOY_THETA)
-    uu, (ea, eb) = _uniforms(11, 4 * N), _states(12, 4 * N, _wi(th))
+    uu, (ea, eb) = grid_uniforms(11, 4 * N), _states(12, 4 * N, _wi(th))
 
     def far(t):
         return _analog(x0[0] + t, *x0[1:], uu, ea, eb, theta=th)[1]

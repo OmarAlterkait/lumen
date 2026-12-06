@@ -37,9 +37,13 @@ I32 = jnp.int32
 N_POINTS = 1000  # points per definition (kind x placement), spread over its instances
 N_MIN = 16  # ... at least this many per instance
 K_MAX = 4  # holders recorded per point
+SEED = 0  # the points' random draws
 CHUNK = 1 << 20  # points per device call
 MESH_POINTS = 16  # points per mesh chunk
 SHOWN = 8  # the report shows at most this many families
+# m added to a probe line's half length (twice the box's half-diagonal, from a point in the box): its start is then
+# strictly outside the box, not on a corner
+LINE_PAD = 1e-6
 
 
 def _backend(backend):
@@ -76,28 +80,27 @@ def _probe(nav):
     return {k: jnp.asarray(v) for k, v in nav.arrays.probe.items()}
 
 
-def _point(nav, P, u, iid, seed):  # noqa: N803 -- P the probe arrays
+def _point(nav, P, u, iid):  # noqa: N803 -- P the probe arrays
     """Return (the line through volume u's box: origin, direction; its length) of point iid."""
     D = nav.dev()
-    key = jax.random.fold_in(jax.random.PRNGKey(seed), iid)
+    key = jax.random.fold_in(jax.random.PRNGKey(SEED), iid)
     k1, k2 = jax.random.split(key)
     F = nav.F
     p = P["uc"][u] + (jax.random.uniform(k1, (3,), F) * 2 - 1) * P["uh"][u]
     dl = jax.random.normal(k2, (3,), F)
     dl = dl / jnp.linalg.norm(dl)
-    Lr = F(2.0) * jnp.linalg.norm(P["uh"][u]) + F(1e-6)
+    Lr = F(2.0) * jnp.linalg.norm(P["uh"][u]) + F(LINE_PAD)
     R_, t_ = D["R"][u], D["t"][u]
     return R_ @ (p - Lr * dl) + t_, R_ @ dl, Lr
 
 
-def _sample(nav, P, u, iid, opts):  # noqa: N803 -- P the probe arrays
+def _sample(nav, P, u, iid):  # noqa: N803 -- P the probe arrays
     """Return (ok, the point just inside volume u's surface) of point iid."""
-    seed, tol_ = opts
-    o, d, Lr = _point(nav, P, u, iid, seed)
+    o, d, Lr = _point(nav, P, u, iid)
     h1, te, in1, _, _, _ = nav.first_change_in(u, o, d, nav.F(0.0), nav.F(2.0) * Lr)
     h2, tx, _, _, _, _ = nav.first_change_in(u, o, d, te, nav.F(2.0) * Lr)
     xe = o + te * d
-    res = rules.check_step_in(xe, nav.prec) if tol_ is None else tol_
+    res = rules.check_step_in(xe, nav.prec)
     stp = jnp.minimum(2 * res, 0.5 * jnp.where(h2, tx - te, 4 * res))  # twice the step in: its neighbours one in
     xi = o + (te + stp) * d
     return h1 & in1 & nav.holds_point(u, xi), xi
@@ -111,9 +114,9 @@ def _holds_all(nav, i, pts):
     return jnp.all(jax.vmap(lambda x: nav.holds_point(i, x))(pts))
 
 
-def _holders(nav, u, xi, kmax, pts):
+def _holders(nav, u, xi, pts):
     """Return the siblings of u holding xi deeper than the contact tolerance (xi and its six axis neighbours ``pts``):
-    up to kmax indices, -1 padded."""  # noqa: D205, D209
+    up to K_MAX indices, -1 padded."""
     D = nav.dev()
     n = nav.n
 
@@ -124,7 +127,7 @@ def _holders(nav, u, xi, kmax, pts):
         slot = jnp.argmax(a < 0)
         return jnp.where(hit_ & (a[slot] < 0), a.at[slot].set(i), a)
 
-    return nav.scan(D["parent"][u], xi, visit, jnp.full((kmax,), -1, I32), lambda a: jnp.all(a >= 0))
+    return nav.scan(D["parent"][u], xi, visit, jnp.full((K_MAX,), -1, I32), lambda a: jnp.all(a >= 0))
 
 
 def _across(nav, u, xi):
@@ -133,24 +136,22 @@ def _across(nav, u, xi):
     return loc, (loc != u) & ~nav.is_ancestor(u, loc)
 
 
-def _one(nav, P, opts):  # noqa: N803 -- P the probe arrays
+def _one(nav, P):  # noqa: N803 -- P the probe arrays
     """Return the per-point test: (ok, protrudes, holders, the across-levels holder)."""
     D = nav.dev()
     n = nav.n
-    seed, kmax, tol = opts
-    tol_ = None if tol is None else nav.F(tol)
 
     def one(u, iid):
-        ok, xi = _sample(nav, P, u, iid, (seed, tol_))
+        ok, xi = _sample(nav, P, u, iid)
         # a contact is no overlap: only a point deeper than the contact tolerance (the step in) inside u counts, its
         # six axis neighbours that far away inside too
-        res = rules.check_step_in(xi, nav.prec) if tol_ is None else tol_
+        res = rules.check_step_in(xi, nav.prec)
         pts = xi[None] + res * jnp.asarray(STEPS, nav.F)
         deep = pick(ok, lambda: _holds_all(nav, u, pts), lambda: jnp.bool_(False))
         pv = D["parent"][u]
         pc = jnp.minimum(pv, n - 1)
         out_m = (pv < n) & deep & ~jnp.any(jax.vmap(lambda x: nav.holds_point(pc, x))(pts))
-        hold = jnp.where(deep, _holders(nav, u, xi, kmax, pts), -1)
+        hold = jnp.where(deep, _holders(nav, u, xi, pts), -1)
         loc, away = _across(nav, u, xi)
         # the tree locates xi elsewhere: across levels -- unless an owner of u (or of an ancestor) takes it
         cross = ok & away
@@ -165,10 +166,10 @@ def _pairs(a, b):
     return np.zeros((0, 2), np.int64), np.zeros(0, np.int64)
 
 
-def check(nav, n_pts=N_POINTS, n_min=N_MIN, seed=0, kmax=K_MAX, tol=None, backend=None, chunk=CHUNK):  # noqa: PLR0913 -- the check's settings
+def check(nav, n_pts=N_POINTS, backend=None):
     """Return Geant4's preconditions tested at points just inside each volume's surface.
 
-    n_pts points per definition (kind x placement), spread over its instances, at least n_min per instance: a volume
+    n_pts points per definition (kind x placement), spread over its instances, at least N_MIN per instance: a volume
     placed 25000 times is not sampled 25000x as densely as one placed once (a definition: its logical volume, its
     variants and pieces one). The pieces of one split union (``Definition.piece_of``) are one solid, and a solid whose
     holes the lowering dropped and a sibling filling one (``NavArrays.owned``'s forced pairs) are disjoint in the
@@ -180,16 +181,14 @@ def check(nav, n_pts=N_POINTS, n_min=N_MIN, seed=0, kmax=K_MAX, tol=None, backen
     not one here).
     """
     n = nav.n
-    opts = (int(seed), int(kmax), None if tol is None else float(np.float32(tol)))
-
-    run = runner(_one(nav, _probe(nav), opts), backend)
+    run = runner(_one(nav, _probe(nav)), backend)
     _, inv, cnt = np.unique(list(nav.origins[:n]), return_inverse=True, return_counts=True)
-    npts = np.maximum(n_min, -(-n_pts // cnt[inv])).astype(np.int64)
+    npts = np.maximum(N_MIN, -(-n_pts // cnt[inv])).astype(np.int64)
     u_all = np.repeat(np.arange(n, dtype=np.int32), npts)
     ids = np.arange(len(u_all), dtype=np.int32)
     ok, prot, hold, cross = [], [], [], []
-    for s0 in range(0, len(ids), chunk):
-        a, b, c, e = run(jnp.asarray(u_all[s0 : s0 + chunk]), jnp.asarray(ids[s0 : s0 + chunk]))
+    for s0 in range(0, len(ids), CHUNK):
+        a, b, c, e = run(jnp.asarray(u_all[s0 : s0 + CHUNK]), jnp.asarray(ids[s0 : s0 + CHUNK]))
         ok.append(np.asarray(a))
         prot.append(np.asarray(b))
         hold.append(np.asarray(c))
@@ -198,7 +197,7 @@ def check(nav, n_pts=N_POINTS, n_min=N_MIN, seed=0, kmax=K_MAX, tol=None, backen
     cs = cross >= 0
     cs[cs] = ~_taken(nav, u_all[cs], cross[cs])
     cpr, ccnt = _pairs(u_all[cs], cross[cs])
-    a = np.repeat(u_all[:, None], kmax, 1)
+    a = np.repeat(u_all[:, None], K_MAX, 1)
     sel = hold >= 0
     pa, pb = a[sel], hold[sel]
     pc = np.asarray(nav.pieces, np.int64)
@@ -217,7 +216,7 @@ def _taken(nav, us, vs):
     """Return per (volume, holder) pair of ``us``, ``vs`` whether the holder is an owner the volume sees (``nav.kids``
     beyond its daughters), or below one -- a point of the volume the tree locates there is the owner's by the rule --
     or the volume is not proved inside its mother (a point of it beyond the mother is not its own). Per pair, from
-    each volume's few candidates and ``size`` (the volumes below each, contiguous): no (volume, volume) table."""  # noqa: D205, D209
+    each volume's few candidates and ``size`` (the volumes below each, contiguous): no (volume, volume) table."""
     par, size, n = np.asarray(nav.host["parent"]), np.asarray(nav.host["size"]), nav.n
     clipped = {int(c[0]) for c in nav.clipped if c[0] < n}
     owners: dict = {}
@@ -232,12 +231,12 @@ def _taken(nav, us, vs):
     return out
 
 
-def _mesh_one(nav, P, seed, kmax):  # noqa: N803 -- P the probe arrays
+def _mesh_one(nav, P):  # noqa: N803 -- P the probe arrays
     D = nav.dev()
     n = nav.n
 
     def one(c, iid):
-        key = jax.random.fold_in(jax.random.PRNGKey(seed), iid)
+        key = jax.random.fold_in(jax.random.PRNGKey(SEED), iid)
         k1, k2 = jax.random.split(key)
         k = D["cstart"][c] + jnp.minimum((jax.random.uniform(k1, (), nav.F) * D["cn"][c]).astype(I32), D["cn"][c] - 1)
         u = jax.random.uniform(k2, (2,), nav.F)
@@ -251,13 +250,13 @@ def _mesh_one(nav, P, seed, kmax):  # noqa: N803 -- P the probe arrays
             slot = jnp.argmax(a < 0)
             return jnp.where(hit_ & (a[slot] < 0), a.at[slot].set(i), a)
 
-        hold = nav.scan(mv, p, visit, jnp.full((kmax,), -1, I32), lambda a: jnp.all(a >= 0))
+        hold = nav.scan(mv, p, visit, jnp.full((K_MAX,), -1, I32), lambda a: jnp.all(a >= 0))
         return out_m, hold, jnp.int32(0)
 
     return one
 
 
-def check_meshes(nav, n_pts=MESH_POINTS, seed=0, kmax=K_MAX, backend=None):
+def check_meshes(nav, n_pts=MESH_POINTS, backend=None):
     """Return the mesh check: n_pts points on each triangle chunk (a random triangle, a random barycentric point).
 
     A daughter of the mesh's mother holding one: the mesh passes through that volume (Geant4 does not see it from
@@ -269,9 +268,7 @@ def check_meshes(nav, n_pts=MESH_POINTS, seed=0, kmax=K_MAX, backend=None):
         return dict(pairs={}, protrude={}, n_points=0)
     nch = len(nav.host["cmesh"])
     c_all = np.repeat(np.arange(nch, dtype=np.int32), n_pts)
-    opts = (int(seed), int(kmax))
-
-    run = runner(_mesh_one(nav, _probe(nav), *opts), backend)
+    run = runner(_mesh_one(nav, _probe(nav)), backend)
     prot, hold, _ = run(jnp.asarray(c_all), jnp.arange(len(c_all), dtype=I32))
     prot, hold = np.asarray(prot), np.asarray(hold)
     mesh_of = np.asarray(nav.host["cmesh"])[c_all]

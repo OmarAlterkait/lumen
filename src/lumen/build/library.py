@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import warnings
+import weakref
 from collections import Counter
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -170,7 +170,7 @@ def _border_groups(df, tree, groups):
 
 def _sensor_entry(rec, how, eff=None, exit_=False):
     """Return a border sensor's SensorEntry (``lumen.rules.optics.sensor``); it records its surface, group and direction
-    (``SensorEntry``)."""  # noqa: D205, D209
+    (``SensorEntry``)."""
     e = rules.sensor(rec, eff=eff, per_normal=how.per_normal)
     return dataclasses.replace(e, surface=rec.name, group=how.prefix, exit=exit_)
 
@@ -455,9 +455,9 @@ def border_bindings(df, tree) -> dict:
     mother (or the sibling enclosing it, ``outside_volume``) and that volume -> the detector placement are bound,
     the mother as the tree's outside
     (the last never crossed: the outside holds no photon). A border whose first volume lies outside the kept
-    detector is dropped with a warning: Geant4 consults a border only for a photon in its first volume, and lumen
-    tracks no light outside. Fail closed otherwise when a border matches nothing (the detector placement -> a
-    sibling outside it: the outside is one region, see ``outside_volume``).
+    detector is dropped, silently (it changes nothing lumen tracks): Geant4 consults a border only for a photon in
+    its first volume, and lumen tracks no light outside. Fail closed otherwise when a border matches nothing (the
+    detector placement -> a sibling outside it: the outside is one region, see ``outside_volume``).
     """
     lv_of = {p.name: p.volume for p in df.placements}  # physvol -> its LV
     x, det_lv = binding.outside_volume(df), schema.detector_lv(df)
@@ -477,28 +477,23 @@ def border_bindings(df, tree) -> dict:
             return None
         return (a, b)  # touching, or across coincident faces (one that no coincident face joins: refused by lookup)
 
-    out, dropped = {}, []
+    out = {}
     for border in df.borders:
         a, b = border.pv1, border.pv2
         k = key(a, b)
         if k is None and a not in have:
-            dropped.append(border.name)  # its first volume lies outside the kept detector: never consulted
-            continue
+            continue  # its first volume lies outside the kept detector: never consulted
         if k is None:
             raise lookup.OpticsError(f"bordersurface {border.name!r} ({a!r} -> {b!r}): no adjacent world instances "
                                       "(a border from the detector volume to a volume outside it other than its "
                                       "mother or an enclosing sibling: lumen's outside is one region)")  # fmt: skip
         out[k] = border.surface
-    if dropped:
-        warnings.warn(f"{len(dropped)} border surfaces start outside the kept detector and are dropped (e.g. "
-                      f"{dropped[:3]}): Geant4 consults them only for light outside the detector volume, which lumen "
-                      "does not track. This is correct; the recipe needs no action", stacklevel=2)  # fmt: skip
     return out
 
 
 def _one_reading(s, pvs, hows):
     """Return the first of a border's touching instances ``pvs`` read as a sensor (``hows``), None: none is; fail
-    closed when some are and some are not, or two ways (one border is one surface)."""  # noqa: D205, D209
+    closed when some are and some are not, or two ways (one border is one surface)."""
     sel = [n for n in pvs if n in hows]
     if sel and (len(sel) != len(pvs) or len({hows[n] for n in sel}) != 1):
         raise lookup.OpticsError(f"border surface {s!r}: its instances are read two ways ({len(sel)} of {len(pvs)} "
@@ -564,10 +559,15 @@ def model_medium_entry(m, rec, name):
     return lookup.MediumEntry(spec.medium, spec.params), sources
 
 
+# a MediumModel of your own -> the lobe names already checked for it (``lumen._core.checks``, at its first build):
+# weak keys, so a model a caller drops is not held for the process's life
+_CHECKED: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+
 def _check_medium(m, spec):
     for ch in spec.lobes:
         lobe = next(c.lobe for c in spec.medium.channels if c.name == ch)
-        done = models._CHECKED.setdefault(m, set())
+        done = _CHECKED.setdefault(m, set())
         if lobe.name in done:
             continue
         checks.check_lobe(lobe, spec.params[ch].get("lobe", {}), f"medium model {m.name!r} ({lobe.name})")
@@ -587,7 +587,7 @@ def _model(table, name, what, kind):
 
 def material_medium(rec: schema.Material, user=None):
     """Return (library name, MediumEntry, sources by param path) of a material: lumen's own model of its name
-    (``MEDIA``), else the medium model of that name in ``user`` ({name: MediumModel}, ``models.model_table``)."""  # noqa: D205, D209
+    (``MEDIA``), else the medium model of that name in ``user`` ({name: MediumModel}, ``models.model_table``)."""
     name = rec.optics.name
     if name in MEDIA:
         return MEDIA[name](rec)

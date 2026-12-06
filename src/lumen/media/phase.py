@@ -150,7 +150,7 @@ def hg_direction(c_minus, c_plus, u_phi, wi):
 
 def hg_cosines(wi, wo):
     """Return (1 - mu, 1 + mu) of ``wo`` about ``wi`` as |wo - wi|^2 / 2 and |wo + wi|^2 / 2 (unit vectors: neither
-    cancels)."""  # noqa: D205, D209
+    cancels)."""
     return 0.5 * jnp.sum((wo - wi) ** 2, -1), 0.5 * jnp.sum((wo + wi) ** 2, -1)
 
 
@@ -172,7 +172,7 @@ def mie_hg_logpdf(p, wi, wo):
 
 def _mie_cover(r, e):
     """Return the forward ratio the lobe choice is drawn at: the one defensive mixture over (r, 1 - r)
-    (``lumen.transport.estimator.defensive_q``): 1 - e at r = 1, e at r = 0, r itself between."""  # noqa: D205, D209
+    (``lumen.transport.estimator.defensive_q``): 1 - e at r = 1, e at r = 0, r itself between."""
     from lumen.transport.estimator import defensive_q
 
     return defensive_q(jnp.stack([r, 1.0 - r]), jnp.ones(2, bool), e)[0]

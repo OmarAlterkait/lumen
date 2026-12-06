@@ -220,7 +220,7 @@ A value set whose status is `unverified`, or which carries a `warning`, loads wi
 | `'<key>' is not a parameter of this detector. Did you mean [<keys>]?` | `UnknownParamKey` | a misspelt key, or a property the GDML does not define (adding a property means a new detector file) |
 | `<key> has a value outside [<lo>, <hi>] <unit> or not finite` | `ValueError` | the value is outside the key's allowed range (`params.info(key).range`) or is NaN or infinite; a probability is in [0, 1], a length >= 0 (0 is an infinite rate: Geant4 interacts at once) (the file's check, `Params.set` and every run apply one predicate, `lumen._core.domains.admits`) |
 | `<key>: shape <shape> expected, got <shape>` | `ValueError` | a per-sensor value must have one entry per sensor of the group |
-| `<key>: a table property needs a Table` · `<key>: a constant property needs a number` | `ValueError` | give the value in the shape the GDML gave it |
+| `<key>: a table property needs a lumen.Table(energy, value)...` · `<key>: a constant property needs a number` | `ValueError` | give the value in the shape the GDML gave it: a table as `lumen.Table(params[key].energy, values)`, or `params.scale(key, factor)` |
 | `<key>: <n> knots expected, got <shape> values at <shape> energies; a new knot count is a new detector file` | `ValueError` | a calibration keeps the table's energies; to change them, edit the GDML and convert again |
 | `<key>: the energies must be strictly ascending` | `ValueError` | sort the table |
 | `parameter key <key>: not materials/<M>/<KEY>, surfaces/<S>/<KEY> or sensors/...` · `parameter key <key>: no <material or surface> <name>` · `parameter key <key>: <name> has no property <prop> (adding one is a new detector file, except a Geant4 default the model reads)` | `ValueError` | the key does not name something in the detector file |
@@ -231,7 +231,7 @@ A value set whose status is `unverified`, or which carries a `warning`, loads wi
 | Message | Error | Meaning and fix |
 |---|---|---|
 | `simulate: the source is a <type>, not a lumen.sources.Source: give photons you have as FromArrays, a source of your own as a @lumen.source function` | `TypeError` | `simulate` takes a source only |
-| `the readout's cells need <x> GB (float32; with the photons in flight <r> GB), over the device's <y> GB: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
+| `the readout's cells need <x> GB (float32) and the histograms built from them at the run's end <e> GB, over the <s> GB that one launch may take (...): free the device memory other arrays hold ..., give JAX more of the device (XLA_PYTHON_CLIENT_MEM_FRACTION ...), shorten the readout gates or widen the time spreads' declared lower ranges (coarser nodes). The samples and the chunk do not change these bytes` | `MemoryError` | lumen refuses before launch (a derivative run holds the histograms twice). Do what the message lists |
 | `the photon loop expects the GPU (<why>) but JAX runs on <backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | a GPU job whose JAX did not start CUDA. Check `jax.devices()` |
 | `tallymap: the kernel backend cannot run on the CPU here: <why> Fix: install g++ (or point $CXX at GCC or Clang with OpenMP; Linux only); or pass backend='xla' (plain JAX, much slower)` | `tallymap.UnsupportedError` | from tallymap, running on the CPU (`backend="auto"` without a GPU, or `"cpu"`): no C++ compiler with OpenMP. Install g++ (or set `CXX`), or pass `backend="xla"` |
 | `simulate: a launch of <n> photons appends <records> deposit records, over the <slots> that fit the device beside the readout's cells: give a smaller chunk` | `MemoryError` | a given `chunk` whose launch's records do not fit beside the readout (the default chunk runs such a launch again, smaller). Give a smaller chunk, or leave it out |
@@ -357,13 +357,17 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: its sampler does not draw its density (chi2/ndf <chi2>)` | `ModelError` | `lumen._core.checks` |
 | `(a message built at run time)` | `GradientNotAvailable` | `lumen._core.errors` |
 | `lumen: a jitted function traced with an object that no longer exists` | `ReferenceError` | `lumen._core.static` |
-| `(a message built at run time)` | `_closure_error` | `lumen.api` |
-| `<name>: its detector file asks for precision <want> (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <got> the layers it needs <want> for would not be tracked: load it in <want> (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
+| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen._memory` |
+| `not one unit fits` | `MemoryError` | `lumen._memory` |
+| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen._memory` |
+| `the readout's cells need <kept> GB (float32) and the histograms built from them at the run's end <end> GB, over the <share> GB that one launch may take (1/<parts> of the <max> GB free beside the cells; <free_note>): <more>, shorten the readout gates or widen the time spreads' declared lower ranges (coarser nodes). The samples and the chunk do not change these bytes` | `MemoryError` | `lumen._memory` |
+| `<name>: its detector file asks for precision 'float64' (its recipe, or a WLS or sensor volume thinner than float32 resolves: its report says which); loaded as <name> the layers it needs float64 for would not be tracked: load it in float64 (docs/explanation/known-limits.md)` | `ValueError` | `lumen.api` |
 | `<out> exists: a detector file is never overwritten (pass overwrite=True)` | `FormatError` | `lumen.api` |
 | `Light.event: event <e> of <events>` | `IndexError` | `lumen.api` |
 | `Light.event: this light has no event axis (simulate(..., events=E))` | `ValueError` | `lumen.api` |
 | `Light: no histograms of sensor group <name>; the modelled groups are <groups>` | `KeyError` | `lumen.api` |
 | `convert: <pkg> has no detector <name> (its DETECTORS: <detectors>)` | `ValueError` | `lumen.api` |
+| `convert: <pkg>.DETECTORS[<name>] is a <__name__>, not a lumen.DetectorEntry` | `TypeError` | `lumen.api` |
 | `convert: <source> names its own recipe and inputs (the package's DETECTORS)` | `ValueError` | `lumen.api` |
 | `convert: a GDML file needs its recipe (lumen.Recipe)` | `ValueError` | `lumen.api` |
 | `convert: a GDML file or a YAML detector, not <__name__>` | `TypeError` | `lumen.api` |
@@ -384,6 +388,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `simulate: a launch of <size> photons appends <appended> deposit records, over the <room> that fit the device beside the readout's cells: give a smaller chunk (<why>)` | `MemoryError` | `lumen.api` |
 | `simulate: a probe diagnostic runs in one chunk (its cells are indexed by the photon); samples <samples> > chunk <chunk>: pass chunk >= samples` | `ValueError` | `lumen.api` |
 | `simulate: a source row stands for <top> photons; a truth row is one photon: run samples >= the photons emitted (or split the rows)` | `ValueError` | `lumen.api` |
+| `simulate: a traced value reaches the run without being given to it (a source function, or a source's attribute that is not a field, closing over it): declare it as a parameter (lumen.Param) and give it as a field or in params (<__name__>)` | `GradientNotAvailable` | `lumen.api` |
 | `simulate: diagnostic outputs <clash> are names of the run's own outputs or of another diagnostic's: rename the diagnostic's outputs` | `ValueError` | `lumen.api` |
 | `simulate: events=E reads each photon's event from its source's label: give the source a label (an int per photon row, or per Geant4 step of CherenkovSteps and ScintillationSteps)` | `ValueError` | `lumen.api` |
 | `simulate: samples is the number of Monte Carlo photons to draw from the <__name__> (a positive int), got <samples>` | `ValueError` | `lumen.api` |
@@ -394,7 +399,6 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `simulate: truth rows are built on the host from each chunk: run them outside jax.jit and jax.vmap` | `ValueError` | `lumen.api` |
 | `simulate: truth rows decide each photon's fate at the run's own values; a reference= other than params is refused (leave it out)` | `ValueError` | `lumen.api` |
 | `simulate: with truth rows the roulette must be a number <= 1 (got <r>)` | `ValueError` | `lumen.api` |
-| `the readout's cells need <cells> GB (float32), twice at the run's end, over the <free> GB free: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes) or give a smaller chunk` | `MemoryError` | `lumen.api` |
 | `no material in the detector volume <detector_volume> has RINDEX: Geant4 kills every optical photon there (NoRINDEX)<why>` | `error` | `lumen.build.binding` |
 | `<free> sensors are in no sensor group, e.g. <free> (id-map columns <cols>): the groups that select a volume select each of its sensors, in exactly one group` | `ValueError` | `lumen.build.build` |
 | `load(responses=): <name> declares <taken>, keys the detector has already (rename them)` | `ValueError` | `lumen.build.build` |
@@ -448,13 +452,12 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `sensor binding <sb>: PV <pv> does not occur in the tree` | `DescriptionError` | `lumen.build.lookup` |
 | `sensor binding <sb>: entry must be 'any', 'border' or 'skin'` | `DescriptionError` | `lumen.build.lookup` |
 | `sensor binding <sb>: give exactly one of lv= or pv=` | `DescriptionError` | `lumen.build.lookup` |
-| `sensor entry <name>: crossings into it have different normal-incidence absorptance (<by_entry> and <a_n> at <lam> nm)` | `OpticsError` | `lumen.build.lookup` |
 | `skin on LV <lv>: <s> is not a library surface` | `DescriptionError` | `lumen.build.lookup` |
 | `skin surface <s> on LV <lv>, which does not occur in the tree` | `DescriptionError` | `lumen.build.lookup` |
 | `surface <name>: expected a SurfaceEntry(SurfaceType, params)` | `DescriptionError` | `lumen.build.lookup` |
 | `surface <name>: surface type <name> detects; detection needs a sensor binding (library.sensors), not a surface` | `DescriptionError` | `lumen.build.lookup` |
 | `two different surface types share a name: <name>` | `OpticsError` | `lumen.build.lookup` |
-| `volume groups <class_names> -> <class_names> resolve to two surface types: <a> -> <b>: <name> <f> (<f>), <pre> -> <post>: <name> <origin> (<reason>). The signature missed a distinction` | `OpticsError` | `lumen.build.lookup` |
+| `volume groups <class_names> -> <class_names> resolve to two surface types: <a> -> <b>: <name> <origin> (<reasons>), <pre> -> <post>: <name> <origin> (<reason>). The signature missed a distinction` | `OpticsError` | `lumen.build.lookup` |
 | `detector volume <spec> is placed <chains> times (<shown><more>): lumen simulates one placement of the detector volume; to simulate all of them give their common mother, detector volume <common_mother>; <one>` | `ValueError` | `lumen.build.lowering` |
 | `no volume of a material named <names> (ignoring case): name one of the detector's materials (<found><SHOWN>)` | `ValueError` | `lumen.build.lowering` |
 | `no volume, physvol or physvol path <spec> placed under the world` | `ValueError` | `lumen.build.lowering` |
@@ -481,10 +484,13 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `charge entry <spec>: response 'qe' needs a sensor model with a detection on group <name>` | `ValueError` | `lumen.compare.charge` |
 | `charge entry <spec>: response <kind> is not one of <RESPONSES>` | `ValueError` | `lumen.compare.charge` |
 | `sensor match: <sum> reference sensors farther than <tol_mm> mm from any lumen sensor (largest <max> mm)` | `ValueError` | `lumen.compare.charge` |
+| `--package <p>: <e>: install the package (its README), or put its src on PYTHONPATH` | `SystemExit` | `lumen.compare.cli` |
+| `<check> <name>: <e>; convert it once, <fix>, and give --detector-file <det>.lumen` | `SystemExit` | `lumen.compare.cli` |
 | `compare_events: no events` | `ValueError` | `lumen.compare.event` |
 | `event: no light of <lights> lumen can emit (outside: <outside>)` | `ValueError` | `lumen.compare.event` |
 | `(a message built at run time)` | `SystemExit` | `lumen.compare.gate_side` |
 | `gate: <detector> has no parameters <missing> under lumen <__version__>` | `KeyError` | `lumen.compare.gate_side` |
+| `gate_side: <name> is imported from <parent>, not from this side's <where>: refused (another installation shadows the side's tree)` | `SystemExit` | `lumen.compare.gate_side` |
 | `gate_side: unknown mode <mode>` | `SystemExit` | `lumen.compare.gate_side` |
 | `<csv>: <rows> answers for <points> points (probed on other points?)` | `RuntimeError` | `lumen.compare.geometry` |
 | `<gdml> is not the GDML <path> was converted from (<want>)` | `ValueError` | `lumen.compare.geometry` |
@@ -493,9 +499,10 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `gradients <name>: <shards> shard files, not one per shard of one sharding` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: a family appears in two shards` | `ValueError` | `lumen.compare.gradients` |
 | `gradients <name>: the shards hold <fam> of <nf> families` | `ValueError` | `lumen.compare.gradients` |
+| `gate: <name> runs from <parent>, not from a git clone: the gate compares a clone's working tree with a base ref; run it from a clone of <name> (pip install -e, or PYTHONPATH at its src)` | `RuntimeError` | `lumen.compare.mc` |
+| `gate: <what>'s clone <repo> has no ref <name>: the base is one release of lumen and the package together (git fetch --tags in both clones)` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: git <join>: <strip>` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: installing <commit> failed: <stdout><stderr>` | `RuntimeError` | `lumen.compare.mc` |
-| `gate: lumen at <repo> is not a git checkout; the gate compares a checkout with a base ref` | `RuntimeError` | `lumen.compare.mc` |
 | `gate: the photons of <name> (working tree): <msg>` | `RuntimeError` | `lumen.compare.mc` |
 | `the reference's keys are not this detector's: <missing>` | `KeyError` | `lumen.compare.mc` |
 | `<names> reaches out of an ancestor through an assembly: not written out` | `OwnershipExportError` | `lumen.compare.ownership` |
@@ -517,7 +524,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a reference is built in the lumen-sim image (Geant4 10.7.4, ROOT, WCSim; docs/howto/images.md): LUMEN_SIM_TOOLCHAIN names its toolchain.json` | `RecipeError` | `lumen.compare.recipes` |
 | `no recipe <name>; the manifests list <table>` | `RecipeError` | `lumen.compare.recipes` |
 | `recipe <name>: geometry <geometry> (original or export)` | `RecipeError` | `lumen.compare.recipes` |
-| `reference <name> is not built in <store>: python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `RecipeError` | `lumen.compare.recipes` |
+| `reference <name> is not built in <store>: python -m lumen.compare reference build <name><pkg> (in the lumen-sim image; docs/howto/references.md)` | `ReferenceUnavailableError` | `lumen.compare.recipes` |
 | `reference <name>: <done> built by different tool chains (<name>): run where LUMEN_SIM_TOOLCHAIN names the one to use, or remove the others` | `RecipeError` | `lumen.compare.recipes` |
 | `two manifests name a recipe <name>: rename one` | `RecipeError` | `lumen.compare.recipes` |
 | `<out> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | `lumen.compare.records` |
@@ -533,9 +540,9 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `no reference product <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no reference product or recipe <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<key>: <old_e> knots expected, got <vs> values at <es> energies; a new knot count is a new detector file` | `ValueError` | `lumen.format.apply` |
-| `<key>: a <old_e> property needs a <old_e>` | `ValueError` | `lumen.format.apply` |
 | `<key>: a Geant4 default property is set to a number` | `ValueError` | `lumen.format.apply` |
 | `<key>: a constant property needs a number` | `ValueError` | `lumen.format.apply` |
+| `<key>: a table property needs a lumen.Table(energy, value): new values at its energies are lumen.Table(params[key].energy, values); Params.scale(key, factor) scales them` | `ValueError` | `lumen.format.apply` |
 | `<key>: the energies must be strictly ascending` | `ValueError` | `lumen.format.apply` |
 | `<key>: the opticalsurface value is a number` | `ValueError` | `lumen.format.apply` |
 | `parameter key <key>: <name> has no property <prop> (adding one is a new detector file, except a Geant4 default the model reads)` | `ValueError` | `lumen.format.apply` |
@@ -552,7 +559,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<what>: a value is not finite` | `error` | `lumen.format.check` |
 | `<what>: energies must be strictly ascending with >= 2 knots (got <e>)` | `error` | `lumen.format.check` |
 | `border <name> refers to <surface>, which is not a surface` | `error` | `lumen.format.check` |
-| `border surface <name>: physvol <r> names <get> physical volumes; Geant4 binds a border to the first one only, so the border is ambiguous` | `error` | `lumen.format.check` |
+| `border surface <name>: no physical volume is named <r>` | `error` | `lumen.format.check` |
+| `border surface <name>: physvol <r> names <count> physical volumes; Geant4 binds a border to the first one only, so the border is ambiguous` | `error` | `lumen.format.check` |
 | `border surface <name>: the pair <pv1> -> <pv2> has a border already (Geant4 keeps the first)` | `error` | `lumen.format.check` |
 | `element <name>: isotope <ref> is not an isotope` | `error` | `lumen.format.check` |
 | `logical volume <lv> has two skin surfaces (<lvs>, <name>): Geant4 keeps the first registered; refusing the ambiguity` | `error` | `lumen.format.check` |
@@ -632,7 +640,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `<where>: a mapping of fields (<join>), got <d>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a name (text), got <v>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a plain number (no unit), got <v>` | `YAMLError` | `lumen.format.yaml` |
-| `<where>: a rotation matrix is orthonormal with determinant +1 (a reflection is a placement's scale), got {m.tolist()}` | `YAMLError` | `lumen.format.yaml` |
+| `<where>: a rotation matrix is orthonormal with determinant +1 (a reflection is a placement's scale), got <tolist>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: a whole number, got <v>` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: array file <v> not found beside the YAML` | `YAMLError` | `lumen.format.yaml` |
 | `<where>: missing <join>` | `YAMLError` | `lumen.format.yaml` |
@@ -677,10 +685,10 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `gdml <path>: <what>: attribute <a> is not one Geant4 reads for <tg> (names are case-sensitive; <tg> has <dims>): Geant4 ignores it` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: <what>: unit <name> is a unit of <lower>, not of <lower>: Geant4 refuses it ("Invalid unit")` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: <what>: unit <name> is not a name in Geant4's units table (an attribute holds a unit's name, not an expression): Geant4 refuses it (InvalidUnit)` | `GDMLError` | `lumen.gdml.reader` |
-| `gdml <path>: <where>: <refused>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: XML error (external entity includes are not supported): <e>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: conflicting re-definition of <tag> <nm>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: matrix <nm>: <e>` | `GDMLError` | `lumen.gdml.reader` |
+| `gdml <path>: matrix <nm>: a value evaluates to <bad>` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: structure element <<tg>> is not supported` | `GDMLError` | `lumen.gdml.reader` |
 | `gdml <path>: world volume <world> is not defined` | `GDMLError` | `lumen.gdml.reader` |
 | `index out of range: <name><idx>` | `GDMLError` | `lumen.gdml.reader` |
@@ -724,7 +732,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `TimeProfile: components from <COMPONENTS>, got <components>` | `ValueError` | `lumen.media.emission` |
 | `<name>: <out> out of range at <lam> nm: <v> (allowed [<a>, <b>])` | `LawError` | `lumen.media.laws` |
 | `<name>: missing parameters <missing>` | `LawError` | `lumen.media.laws` |
-| `<name>: non-finite values at its points` | `LawError` | `lumen.media.laws` |
+| `<name>: not finite at <lam> nm: <v>` | `LawError` | `lumen.media.laws` |
 | `<name>: the <form> law declares no points to be checked at (Law.points)` | `LawError` | `lumen.media.laws` |
 | `group_index needs an index law` | `ValueError` | `lumen.media.laws` |
 | `MediumSpec: <name> is not a declared parameter of the model (<values>)` | `KeyError` | `lumen.media.spec` |
@@ -762,7 +770,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `readout: the light of sensor group <group> holds <shape> events (simulate(..., events=E)): give one event's, light.event(e)` | `ValueError` | `lumen.readout.detection` |
 | `sensor group <group>: no time histogram (readout 'pe'); simulate with a timed readout` | `ValueError` | `lumen.readout.detection` |
 | `the readout of one sensor needs <row_bytes> GB, over the <budget> GB free for it: shorten the readout gates, widen the time spreads' declared lower ranges (coarser nodes)` | `MemoryError` | `lumen.readout.detection` |
-| `sample: the expected density of sensor(s) <tolist> of group <group> is negative beyond <NEGATIVE_SHARE> of its total (at most <max>): not a rounding of the time histogram's signed split` | `ValueError` | `lumen.readout.events` |
+| `sample: the expected density of sensor(s) <tolist> of group <group> is negative beyond its floating-point rounding (sensor <i>: negative bins of l2 norm <neg>, rounding at most <bound>): not a rounding of the readout's convolutions` | `ValueError` | `lumen.readout.events` |
 | `one sensor's readout is more cells than int32 indices reach (<kinds>): shorten the readout gates or give fewer events per run` | `MemoryError` | `lumen.readout.fill` |
 | `readout: a weighted time histogram reads its QE x CE from the run's weights (one per group, lumen.run.run): got <weights> for <rs> groups` | `ValueError` | `lumen.readout.fill` |
 | `readout: the groups' layouts differ in events or in the detector's sensors` | `ValueError` | `lumen.readout.fill` |
@@ -772,17 +780,20 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `Axis <name>: exactly one of knots or edges, at least two ascending values` | `ValueError` | `lumen.readout.grid` |
 | `Grid: distinct axis names, got <name>` | `ValueError` | `lumen.readout.grid` |
 | `Grid: nt >= 0 and dt > 0` | `ValueError` | `lumen.readout.grid` |
+| `Grid: split one of <SPLITS>, got <split>` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: <nan> histogram cells are not finite (a non-finite weight or field)` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: the photons lack <missing>, which the readout's features read` | `ValueError` | `lumen.readout.grid` |
 | `from_photons: the photons' <bad> must be finite` | `ValueError` | `lumen.readout.grid` |
 | `node_spacing: the narrowest time spread must be > 0 ns; declare its range in the value set` | `ValueError` | `lumen.readout.grid` |
 | `photon_chunks: samples >= 0 and chunk > 0, got <samples>, <chunk>` | `ValueError` | `lumen.readout.grid` |
-| `times up to <top> ns are float32 steps of <step> ns, coarser than the time nodes' <min> ns / <TIME_ULPS>: give the source's times and the gate relative to the event (subtract its start)` | `GateError` | `lumen.readout.grid` |
+| `times up to <top> ns are float32 steps of <step> ns, coarser than the time nodes' <min> ns / <TIME_ULPS>: shorten the gate, or give the source's times and the gate relative to the event (subtract its start)` | `GateError` | `lumen.readout.grid` |
 | `hits_nll: the hits are of <shape> sensors, the expected hits of <S> (Hits.from_list(..., n_sensors) of this group)` | `ValueError` | `lumen.readout.hits` |
+| `sensor group <group>: value set <set_name> has readout 'pe' (photoelectrons only): it has no hits; use lumen.readout.pe, or a value set with readout 'hits' or 'waveform'` | `ValueError` | `lumen.readout.hits` |
 | `sum_by: the keys <keys> span too many values for one int64 key` | `ValueError` | `lumen.readout.truth` |
 | `sensor group <group>: value set <set_name> has no waveform readout (readout <readout>); use a value set with a pulse and readout 'waveform'` | `ValueError` | `lumen.readout.waveform` |
 | `waveform_nll: data of shape <shape>, the expected waveform is <shape>` | `ValueError` | `lumen.readout.waveform` |
 | `recipe <name> needs the inputs <missing>` | `ValueError` | `lumen.recipe` |
+| `recipe <name>: made as <name> with detector volume <detector_volume>, not its base's <detector_volume>` | `ValueError` | `lumen.recipe` |
 | `recipe input <name>: <p> is not a file (an input is one file, recorded by its sha256)` | `ValueError` | `lumen.recipe` |
 | `<pre> -> <post>: type <name> (<reason>) would put the photon into the opaque medium <medium>` | `BoundaryError` | `lumen.rules.boundary` |
 | `<what>: precision="float64"<asked> needs JAX's 64-bit mode, which is off: set JAX_ENABLE_X64=1 before starting Python, or call jax.config.update("jax_enable_x64", True) before any JAX array is made` | `ValueError` | `lumen.rules.navigation` |
@@ -817,12 +828,11 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `a launch appends <count> deposit records (int32), over the <room> slots that fit: give fewer rows (<why>)` | `MemoryError` | `lumen.run` |
 | `backend must be one of <BACKENDS>, got <backend>` | `ValueError` | `lumen.run` |
 | `max_vertices must be >= 1, got <max_vertices>` | `ValueError` | `lumen.run` |
-| `not one deposit record fits the memory left beside the readout: use a smaller chunk (or fewer jax.vmap members)<note>` | `RecordsUnknown` | `lumen.run` |
-| `records=<records> need <slots> slots, over the <room> that fit the memory left for them: use a smaller chunk<note>` | `MemoryError` | `lumen.run` |
 | `run: give the rows' analog weights (analog=) exactly when the model carries the analog photon` | `ValueError` | `lumen.run` |
 | `tallymap reports <d> deposit records dropped by a launch that appended <a>, within its <slots> slots: the counts disagree (a tallymap bug; report it)` | `RuntimeError` | `lumen.run` |
 | `the photon loop closes over <floats> float array(s) <floats>: pass every value through the Operands (lumen.transport.step.operands)` | `ClosedOverValues` | `lumen.run` |
 | `the photon loop expects the GPU (<why>) but JAX runs on <default_backend>: the CUDA plugin did not load (see JAX's log above); run on a working GPU node, or pass backend='cpu'` | `DeviceError` | `lumen.run` |
+| `a table's S * S is formed on the charge lattice: uniform edges, each cell centred on a multiple of the step; got edges <e> .. <e> pe` | `ValueError` | `lumen.sensors.components` |
 | `feature <getattr>: declare the deposit fields it reads as fn.reads, a tuple of <FIELDS> (() for none)` | `TypeError` | `lumen.sensors.features` |
 | `<ref>: no package <pkg> to read its value set from (install it, or give a path)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `a readout gate is (start, end) ns with end > start, got <gate>: a reversed or zero-width gate reads no light` | `GateError` | `lumen.sensors.value_sets` |
@@ -840,6 +850,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `value set <name>: qe needs exactly one of wavelength_nm (knots) or band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <d> needs a tts and a charge record` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: readout <get> is not one of <READOUTS>` | `SensorValuesError` | `lumen.sensors.value_sets` |
+| `value set <name>: the charge table reaches <hi> pe (two of its charges where the cross-talk may be above 0), beyond charge_max_pe <charge_max> pe: raise charge_max_pe to at least <hi>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: the wavelength's bands are band_edges_nm` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <name>: unknown records <unknown> (a value set's records: <KEYS>)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <set_name>: <k> = <tolist> is outside its declared range [<lo>, <hi>]; the time grid resolves only the declared range (a time spread below its declared minimum is not resolved): declare a range holding it` | `SensorValuesError` | `lumen.sensors.value_sets` |
@@ -849,7 +860,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `value set <set_name>: <what>.<k> is in <unit>, the field is in <f>` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <set_name>: a range for <k>, which is no value of the set (its values: <values>)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `value set <set_name>: declare the ranges of <missing> (they set the static time grid; a value outside its range is refused)` | `SensorValuesError` | `lumen.sensors.value_sets` |
-| `value set <set_name>: the range of <declared> is derived, not declared ([r, 1 / r] x the set's own width, r = <TIME_SPREAD_REACH>: lumen.rules.choices)` | `SensorValuesError` | `lumen.sensors.value_sets` |
+| `value set <set_name>: the range of tts/sigma is derived, not declared ([r, 1 / r] x the set's own width, r = <TIME_SPREAD_REACH>: lumen.rules.choices)` | `SensorValuesError` | `lumen.sensors.value_sets` |
 | `<__name__> emits its <rows> rows, one photon each: simulate it with samples=<rows> (or None), not <samples>` | `ValueError` | `lumen.sources._base` |
 | `<__name__> reads <k>: pass the detector's parameters` | `KeyError` | `lumen.sources._base` |
 | `<__name__>: <stale> are given as <PREFIX> in the parameters with other values than the source's (a traced field, or the keys of another source's parameters()): give each value once (set the key, or pass the source its value)` | `ValueError` | `lumen.sources._base` |
@@ -870,7 +881,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `source <name>: its function closes over a traced value it is not given: declare it as a parameter (lumen.Param) and give it in params` | `GradientNotAvailable` | `lumen.sources.function` |
 | `source <name>: negative weights` | `SourceError` | `lumen.sources.function` |
 | `source <name>: return lumen.Photons, not <__name__>` | `SourceError` | `lumen.sources.function` |
-| `Point: give a wavelength (lam) or a spectrum, not both` | `ValueError` | `lumen.sources.point` |
+| `Point: give exactly one of a wavelength (lam) and a spectrum` | `ValueError` | `lumen.sources.point` |
 | `<material>: no <missing> (Geant4 11 emits none or aborts<hint>)` | `KeyError` | `lumen.sources.scintillation` |
 | `<material>: the components' shares <tolist> are not finite and >= 0 (Geant4 divides by the sum of the yields)` | `KeyError` | `lumen.sources.scintillation` |
 | `into_opaque: <name>'s facet path decides its own side` | `ValueError` | `lumen.surfaces.types` |
@@ -880,7 +891,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `check_gradient: stencil one of <STENCILS>, not <stencil>` | `ValueError` | `lumen.tools.check` |
 | `<what> keys <unknown> are not keys of the space` | `ValueError` | `lumen.tools.fit` |
 | `fit: the model's counts or their derivatives have <bad> entries that are not finite at the vector <array2string> (seed <seed>); a run's health says why (Light.health: invalid, nonfinite, records_dropped)` | `ValueError` | `lumen.tools.fit` |
-| `fit: the vector is outside the declared range of <out>: vary them in a transform that keeps them inside (lumen.tools.Space), or start further inside` | `ValueError` | `lumen.tools.fit` |
+| `fit: the vector is outside the declared range of <out>: start from a vector of the space (Space.vector, Space.entry: its transforms keep every vector inside)` | `ValueError` | `lumen.tools.fit` |
 | `the two seeds are both <a>: a fit needs two independent runs` | `ValueError` | `lumen.tools.fit` |
 | `layout: a mask of <sel> over <n> sensors` | `ValueError` | `lumen.tools.layout` |
 | `layout: kind <kind> is not 'auto' or one of <KINDS>` | `ValueError` | `lumen.tools.layout` |
@@ -892,13 +903,12 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `profile: <key> is not a single-number key of the space` | `ValueError` | `lumen.tools.scan` |
 | `scan: <k> is not a single-number key of the space` | `ValueError` | `lumen.tools.scan` |
 | `scan: one or two axes` | `ValueError` | `lumen.tools.scan` |
-| `Space: <k> has a value <= 0; a key varied in log needs positive values` | `ValueError` | `lumen.tools.space` |
-| `Space: <k> has a value at an end of its range <range>; a key varied in logit needs values inside it (or vary it as a factor)` | `ValueError` | `lumen.tools.space` |
+| `Space: <k> has a value at an end of <what> [<lo>, <hi>], where the transform (<transform>) is infinite: start inside it` | `ValueError` | `lumen.tools.space` |
 | `Space: <k> is not a positive factor times the space's own value` | `ValueError` | `lumen.tools.space` |
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |
 | `<value>: <src> is not a unit of <what> (one of <join>)` | `ValueError` | `lumen.units` |
-| `lumen.viewer needs manifold3d: install lumen's view extra (pip install "lumen[view] @ git+https://github.com/OmarAlterkait/lumen.git")` | `ImportError` | `lumen.viewer.mesh` |
+| `lumen.viewer needs manifold3d, lumen's view extra: pip install "manifold3d>=3.0,<4" into this environment (it leaves the installed lumen as it is)` | `ImportError` | `lumen.viewer.mesh` |
 | `no display mesh for a <type> solid` | `NotImplementedError` | `lumen.viewer.mesh` |
 | `recipe <spec>: <path> is not a Python file` | `ValueError` | `lumen.viewer.scene` |
 | `recipe <spec>: give FILE.py:NAME` | `ValueError` | `lumen.viewer.scene` |

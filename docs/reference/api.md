@@ -17,13 +17,17 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Detector.save_calibration` | `(self, params, name: 'str', directory=None, *, note: 'str' = '') -> 'Path'` | Write the values of ``params`` that differ from the detector file's own as calibration ``name``; return its path. |
 | `lumen.Detector.sensor_table` | `(self) -> 'SensorTable'` | Return the sensors in the order of ``Light.arrivals`` (``SensorTable``: placed volume, sensor entry, world position (m), axis, and the id map's columns). |
 | `lumen.DetectorEntry` | `(recipe, gdml, inputs)` | A detector package's detector (an entry of its ``DETECTORS``, ``lumen.convert("package:name")``). |
-| `lumen.DetectorEntry.of` | `(value) -> 'DetectorEntry'` | Return an entry, or the entry of a (recipe, gdml, inputs) tuple. |
 | `lumen.Light` | `(arrivals, arrivals_error, mean_arrival_time, health, provenance, diagnostics, groups, truth)` | What ``simulate`` returns: per sensor the expected photon arrivals at the sensor (before its model), their Monte Carlo error (from their per-photon second moment, ``lumen.readout.grid.moment_error``), the mean arrival time (ns), the histograms (``lumen.readout``) of each group with a sensor model and the run's health; ``provenance`` (static) says how it was made (the seed, samples, chunk, backend, detector, calibration, the step's controls, each group's gate, and the loop run: "fast" (the diffusion jump, ``lumen.transport.fastpath``), or "exact (diagnostics)" for a probe run the jump cannot serve). Readout functions take ``(light.group(name), params)``. ``groups``: {group: Histograms} of every modelled group (None without). ``diagnostics``: the diagnostics' cells by output name (``simulate(..., diagnostics=)``; None without). ``truth``: the truth rows (``simulate(..., truth=)``: ``lumen.readout.TruthHits``; None without). With ``simulate(..., events=E)`` every array but the health has a leading event axis (E, ...): ``event(e)`` is event e's Light. |
 | `lumen.Light.events` | `property` | Return the number of events of an event axis (0: none). |
 | `lumen.Light.event` | `(self, e: 'int') -> 'Light'` | Return event ``e``'s Light (of ``simulate(..., events=E)``): its arrays, histograms and truth rows. |
 | `lumen.Light.group` | `(self, name: 'str')` | Return the Histograms of the modelled sensor group ``name``. |
 | `lumen.Light.tree_flatten` | `(self)` | Return the arrays and the provenance. |
 | `lumen.Light.tree_unflatten` | `(aux, children)` | Rebuild from the arrays and the provenance. |
+| `lumen.MadeRecipe` | `(base, make)` | A recipe finished at conversion from the files converted: ``make(base, gdml, inputs) -> Recipe``. |
+| `lumen.MadeRecipe.name` | `property` |  |
+| `lumen.MadeRecipe.detector_volume` | `property` |  |
+| `lumen.MadeRecipe.groups` | `property` |  |
+| `lumen.MadeRecipe.inputs` | `property` |  |
 | `lumen.Param` | `(unit, range, shape, default, method, note)` | A parameter's declaration: its unit, allowed range, shape, default, gradient method and a note. |
 | `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): no derivative. |
 | `lumen.Param.available` | `property` | Return whether its derivative is available (a method neither pending nor "none"). |
@@ -40,6 +44,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Recipe.apply` | `(self, df: 'schema.DetectorFile', inputs: 'dict \| None' = None)` | Return the ImportResult of a detector file read from its source under this recipe. |
 | `lumen.SensorGroup` | `(name, rule, lv, lv_pattern, settings, readout, where, values)` | One group of sensors: the logical volume(s) it binds, the counting rule, its settings and its value set. |
 | `lumen.SensorGroup.selects` | `(self, lv: 'str') -> 'bool'` | Return whether the group binds the logical volume ``lv``. |
+| `lumen.Table` | `(energy, value)` | A tabulated parameter: energies (eV) and values, both arrays of one length (a JAX pytree of the two). |
 | `lumen.__version__` | `str` | a value |
 | `lumen.concat` | `(*parts: 'Photons') -> 'Photons'` | Return the photons of several pieces, in order (several emitters in one source). |
 | `lumen.convert` | `(source, out, *, recipe=None, data=None, inputs: 'dict \| None' = None, overwrite: 'bool' = False) -> 'Path'` | Convert a detector into a detector file at ``out``; return its path. |
@@ -98,7 +103,8 @@ The reference manifest: which reference products each check compares against, an
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.compare.references.ReferenceStoreError` | `(LookupError)` | A check or product the manifests do not list, a missing store, or a file whose sha256 differs. |
-| `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A user-supplied product its user has not made: the check that reads it is skipped. |
+| `lumen.compare.references.ReferenceUnavailableError` | `(ReferenceStoreError)` | A reference its user makes, not made yet (a recipe not built, a user-supplied product missing): the check that reads it is skipped. |
+| `lumen.compare.references.build_commands` | `(recipes, package: 'str', chunks: 'str') -> 'str'` | Return the shell commands that build chunks ``chunks`` (e.g. "0-9") of a package's reference ``recipes`` in lumen's lumen-sim image, on CPUs, into this process's store (docs/howto/references.md; a later build without ``--chunks`` completes them): the image, both repositories at their releases, the build. |
 | `lumen.compare.references.inside_store` | `(path, extra=()) -> 'bool'` | Return whether ``path`` lies inside a reference store (where a check never writes): ``store()``, or the store of lumen's manifest or of an ``extra`` one. |
 | `lumen.compare.references.manifests` | `(extra=()) -> 'list'` | Return every manifest: lumen's, then the ``extra`` paths given. |
 | `lumen.compare.references.names` | `(check: 'str', extra=()) -> 'list'` | Return the names the manifests list for a check. |
@@ -182,7 +188,7 @@ The GDML reader: one parser, one CLHEP evaluator, lengths converted to metres by
 | Name | Signature | What it does |
 |---|---|---|
 | `lumen.gdml.reader.GDMLDocument` | `(path)` | A parsed GDML file. See the module docstring for units; ``report`` lists every normalisation. |
-| `lumen.gdml.reader.GDMLDocument.refuse` | `(self, kind, where)` | Raise the GDMLError of what Geant4 refuses (``kind``: a repair of ``lumen.gdml.repair``, or another). |
+| `lumen.gdml.reader.GDMLDocument.refuse` | `(self, kind, where)` | Raise the GDMLError of what Geant4 refuses (measured: ``tests/data/gdml_repairs``), naming the repair ``kind`` where there is one (``lumen.gdml.repair.REPAIRS``). |
 | `lumen.gdml.reader.GDMLDocument.num` | `(self, s, what)` | Return the value of an expression in Geant4's internal units; the error names ``what``. |
 | `lumen.gdml.reader.GDMLDocument.integer` | `(self, s, what)` | Return an integer expression's value, refusing one with a fractional part, as Geant4 does (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N). |
 | `lumen.gdml.reader.GDMLDocument.unit` | `(self, name, category, what)` | Return a unit attribute's value in Geant4's internal units: a name of Geant4's units table, looked up exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any). |
@@ -229,8 +235,8 @@ The readout after tracking: photoelectrons, waveforms, hits, simulated events an
 
 | Name | Signature | What it does |
 |---|---|---|
-| `lumen.readout.ExpectedHits` | `(pe, mu, p_hit, charge_grid, recorded, nodes, late, early, values, hist)` | Per sensor: ``pe``, ``mu`` (every photoelectron of the light, whatever its time, plus the dark ones over the gate) and ``p_hit`` (the probability of at least one recorded hit); the charge grid ``charge_grid`` (N,) in measured units and ``recorded`` (J,), the probability a window of j = 1..J photoelectrons is recorded; and what the likelihood needs (node masses, overflow cells, the values, the histograms). |
-| `lumen.readout.Grid` | `(axes, delay_axes, t0, dt, nt, weighted, normalise)` | The static grid of one group's histograms (see the module docstring); times in ns. |
+| `lumen.readout.ExpectedHits` | `(pe, mu, p_hit, recorded, nodes, late, early, values, hist)` | Per sensor: ``pe``, ``mu`` (every photoelectron of the light, whatever its time, plus the dark ones over the gate) and ``p_hit`` (the probability of at least one recorded hit); ``recorded`` (J,), the probability a window of j = 1..J photoelectrons is recorded; and what the likelihood needs (node masses, overflow cells, the values, the histograms). |
+| `lumen.readout.Grid` | `(axes, delay_axes, t0, dt, nt, weighted, normalise, split)` | The static grid of one group's histograms (see the module docstring); times in ns. |
 | `lumen.readout.Grid.bands` | `(edges, **kw) -> 'Grid'` | Return a grid of wavelength bands between ``edges`` (nm; the outer ones may be infinite). |
 | `lumen.readout.Grid.shape` | `property` | Return the charge histogram's cell shape (one length per axis). |
 | `lumen.readout.Grid.n_cells` | `property` | Return the charge cells per sensor. |
@@ -257,6 +263,7 @@ The readout after tracking: photoelectrons, waveforms, hits, simulated events an
 | `lumen.readout.electronics` | `(model, v, sensor, t, rng, n_sensors: 'int', gate=None) -> 'SampledEvent'` | Return the hits and waveforms of given photoelectrons (sensor ids in [0, n_sensors), times ``t`` in ns) under a model's values ``v`` (the group's split values, ``lumen.readout.detection.values``); ``gate`` (ns): the readout gate a hit is recorded in (None: every hit, no waveform). |
 | `lumen.readout.expected_hits` | `(light, params) -> 'ExpectedHits'` | Return the expected hits per sensor (see the module docstring). |
 | `lumen.readout.expected_waveform` | `(light, params) -> 'Waveform'` | Return the expected waveform (mean and variance per sensor and sample; see the module docstring). |
+| `lumen.readout.hits_charge_error` | `(e: 'ExpectedHits', data: 'Hits')` | Return (log f, err) per hit (K,): the charge term of ``hits_nll`` (the density of each hit's measured charge given its window's expected photoelectrons) and a bound on its error in nats (``_charge``'s bound: the lattice's other images, float32 round-off). An err of inf flags a charge whose tilted window is wider than the lattice holds (raise the value set's ``charge_max_pe``). |
 | `lumen.readout.hits_nll` | `(e: 'ExpectedHits', data: 'Hits')` | Return the negative log-likelihood of a measured hit list under the expected hits (the module docstring). |
 | `lumen.readout.pe` | `(light, params)` | Return the expected photoelectrons per sensor: of a group's Histograms (its sensors), or of a Light (every sensor of the detector, in ``Light.arrivals``' order: each modelled group's at its sensors, 0 at a sensor of no modelled group). |
 | `lumen.readout.pe_density` | `(light, params, *, dark: 'bool' = True) -> 'PEDensity'` | Return the expected photoelectron time profile: photoelectrons per bin of the time nodes' spacing over the gate, after the whole time response (each delay cell's delay, the time spread, the transit offset), with the dark counts (``dark=False``: the light's alone; its bins sum to ``pe`` within the gate). |
@@ -279,6 +286,7 @@ Sensor models after tracking: ``lumen:sensor`` (acceptance tables over features 
 | `lumen.sensors.SensorValuesModel.defaults` | `(self, group: 'str', n_sensors: 'int') -> 'dict'` | Return the default parameter values ``sensors/<group>/<field>`` (per-sensor fields as (n_sensors,)). |
 | `lumen.sensors.SensorValuesModel.param_info` | `(self, group: 'str') -> 'dict'` | Return ``sensors/<group>/<field>`` -> lumen.Param (unit, range, after-tracking method). |
 | `lumen.sensors.SensorValuesModel.range` | `(self, k: 'str') -> 'tuple'` | Return a field's admissible range: the set's declared one, its component form's, or ``DEFAULT_RANGES``'. |
+| `lumen.sensors.SensorValuesModel.charge_support` | `(self) -> 'tuple'` | Return the static charge range (pe) the SPE's masses can reach for every value in its fields' ranges. |
 | `lumen.sensors.SensorValuesModel.grid` | `(self, gate) -> 'Grid'` | Return the static grid of the group's histograms for a readout gate (ns): the model's axes, and on a timed readout the time nodes from the time spread's declared ranges and the gate (``lumen.readout.grid``). |
 | `lumen.sensors.SensorValuesModel.acceptance` | `(self, values)` | Return the acceptance per charge cell (flat, ``Grid.n_cells``): the product of the acceptance tables, each broadcast over the cells (``tables``), of ``values`` (the group's split values; arrays, possibly traced). |
 | `lumen.sensors.SensorValuesModel.detection` | `(self, v: 'dict', sensor, rows)` | Return the detection probability of absorbed photons (JAX, per photon): efficiency x the acceptance tables. |
@@ -354,10 +362,11 @@ Checks a detector package's tests share: its value sets, its recipes' readout ga
 | `lumen.testing.check_notebooks_clean` | `(paths) -> 'None'` | Check that notebooks are committed without outputs (read as JSON: no notebook packages needed). |
 | `lumen.testing.check_readout_gates` | `(detectors: 'dict') -> 'set'` | Check that every group with a timed sensor model (hits, waveforms) of each recipe in ``detectors`` (a package's ``DETECTORS``) carries its readout gate, 0 <= lo < hi; return the names of the recipes with such a group. |
 | `lumen.testing.check_references_gate` | `(references) -> 'dict'` | Check that no charge entry of a manifest (a package's ``REFERENCES``) scales a parameter to pass; return {entry: whether it gates}. |
-| `lumen.testing.check_value_set` | `(name: 'str')` | Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table and gives a readout grid over a wide gate; return its sensor model. |
+| `lumen.testing.check_value_set` | `(name: 'str')` | Check that a value set loads (its provenance, readout and tables checked by the loader), has a QE table, gives a readout grid over a wide gate, and that each of its numbers is transcribed (``provenance.fields``) or a stated choice (``provenance.choices``), never both and never neither; return its sensor model. |
 | `lumen.testing.histograms` | `(model, gate, n_sensors: 'int', photons: 'dict', *, group: 'str')` | Return the readout histograms of a photon list: ``sensor``, ``lam``, ``time``, the deposit fields the grid's features read (``pos``, ``dir``, ``normal``: (n, 3) in the sensor's frame; ``gen``), optional ``inv_an`` (1 / A_n) and ``weight``; ``group`` the group whose values the readout reads (``lumen.readout.grid.from_photons``). |
 | `lumen.testing.load_value_set` | `(name: 'str')` | Return the sensor model of a value set (``"package:set"``), its warnings (timing, provenance notes) silenced. |
 | `lumen.testing.notebooks` | `(directory) -> 'list'` | Return a package's notebooks (``directory/NN_*.ipynb``) in their order. |
+| `lumen.testing.pytest_configure` | `(config) -> 'None'` | Set the test process's JAX device memory before any test starts it: taken as needed (``XLA_PYTHON_CLIENT_PREALLOCATE=false``, unless set), not JAX's default 75 % of the GPU at the first operation. The notebooks run beside it, each kernel a process of its own on the same GPU (``run_notebook``): a test process holding three quarters of an 11 GB GPU for an in-process test left notebook 03 out of memory. |
 | `lumen.testing.run_notebook` | `(path, work, *, timeout: 'int' = 1800)` | Run a notebook end to end in a fresh kernel in directory ``work`` (``timeout`` s per cell); write it there with its outputs (``<package>_<name>.executed.ipynb``) whether or not it ran through; return the executed notebook. |
 
 ## `lumen.tools`
@@ -366,24 +375,26 @@ Tools for derivatives and fits: the gradient check, named keys as a vector, the 
 
 | Name | Signature | What it does |
 |---|---|---|
-| `lumen.tools.CoverageResult` | `(x, fits, sigma, pulls, covered)` | Toy fits at a known vector: the fits (T, P), their standard errors (T, P), the pulls, the 1 sigma coverage. |
-| `lumen.tools.FitResult` | `(x, params, cov, sigma, history, path, nll, converged, reason, rank, dropped)` | A fit: the vector, its Params, the covariance, the standard errors by key, each step's record, its path. |
+| `lumen.tools.CoverageResult` | `(x, fits, sigma, converged, pulls, covered)` | Toy fits at a known vector: every toy's fit (T, P) and standard errors (T, P), which toys count (``converged`` (T,): the fit converged with every error finite), and of those the pulls (C, P) and the 1 sigma coverage (P,). |
+| `lumen.tools.FitResult` | `(x, params, cov, sigma, history, path, nll, converged, reason, rank, dropped, at_bound)` | A fit: the vector, its Params, the covariance, the standard errors by key, each step's record, its path. |
 | `lumen.tools.GradientReport` | `(theta0, h, seeds, ad, ad_sem, fd, fd_sem, z, resolved, stat, p, level, passes)` | The comparison of one derivative (see the module docstring); arrays per observable, the total last. |
 | `lumen.tools.GradientReport.z_total` | `property` | Return the paired z of the total. |
 | `lumen.tools.ProfileResult` | `(key, values, nll, x)` | A profile: the key, its values, the negative log-likelihood with the other keys refitted, their vectors. |
 | `lumen.tools.ScanResult` | `(axes, loss, grad, numerical_grad)` | A scan: the axes {key: values}, the loss on the grid, its derivatives and their finite differences. |
 | `lumen.tools.Space` | `(base, keys, factors)` | Named keys of a ``Params`` as one vector (see the module docstring). |
-| `lumen.tools.Space.transform` | `(self, key) -> 'str'` | Return how a key's values enter the vector (the module docstring): ``LOGIT`` (a range with two finite ends), ``LOG`` (a factor, or a range [0, inf)) or ``VALUE``. |
-| `lumen.tools.Space.log` | `(self, key) -> 'bool'` | Return whether a key is varied in log (a factor, or its declared range is [0, inf)). |
-| `lumen.tools.Space.entry` | `(self, key, v)` | Return the vector's entry of a value ``v`` of ``key`` (host numpy, or traced: jax.numpy). |
+| `lumen.tools.Space.range` | `(self, key) -> 'tuple'` | Return the (lo, hi) of the key's values in the vector: its declared range, or a factor's own (``factor_range`` of the space's values). |
+| `lumen.tools.Space.transform` | `(self, key) -> 'str'` | Return how a key's values enter the vector (the module docstring), from its ``range``: ``LOGIT`` (two finite ends), ``LOG`` (one: the log of the distance from it) or ``VALUE`` (none). |
+| `lumen.tools.Space.log` | `(self, key) -> 'bool'` | Return whether a key is varied in the log of its distance from its range's one finite end. |
+| `lumen.tools.Space.entry` | `(self, key, v)` | Return the vector's entry of a value ``v`` of ``key`` (a factor key: the factor; host numpy, or traced: jax.numpy). |
 | `lumen.tools.Space.outside` | `(self, x) -> 'list'` | Return the keys whose values at the vector ``x`` are outside their declared ranges or not finite (what a run counts in ``health.invalid``); a factor key's whole value is checked. |
 | `lumen.tools.Space.sizes` | `property` | Return each key's number of entries in the vector. |
+| `lumen.tools.Space.slice` | `(self, key) -> 'slice'` | Return the entries of ``key`` in the vector: ``x[space.slice(key)]``. |
 | `lumen.tools.Space.vector` | `(self, params=None) -> 'np.ndarray'` | Return the vector of ``params`` (default: the space's own) at the space's keys (float64, host). |
 | `lumen.tools.Space.params` | `(self, x)` | Return the space's ``Params`` with its keys set from the vector ``x`` (traceable). |
 | `lumen.tools.Space.values` | `(self, x) -> 'dict'` | Return {key: its value at the vector ``x``} (a factor key: the factor; a table: its values), host numpy. |
 | `lumen.tools.Space.sigma` | `(self, cov, x=None) -> 'dict'` | Return {key: standard errors in the key's units} of a covariance of the vector at ``x`` (default the space's own; first order). |
 | `lumen.tools.check_gradient` | `(f, theta0, *, seeds: 'int' = 8, h: 'float \| None' = None, stencil: 'str' = 'richardson', tangent=None) -> 'GradientReport'` | Return the GradientReport of d f(theta, seed) / d theta at ``theta0`` (see the module docstring). |
-| `lumen.tools.coverage` | `(model, space, x, *, toys: 'int' = 20, seed: 'int' = 0, **fit_kw) -> 'CoverageResult'` | Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at ``x``, each fit started at ``x`` (see the module docstring). The truth's runs are at other seeds than the fits'. |
+| `lumen.tools.coverage` | `(model, space, x, *, toys: 'int' = 20, seed: 'int' = 0, **fit_kw) -> 'CoverageResult'` | Return the CoverageResult of ``toys`` fits (``fit``, its settings ``fit_kw``) to Poisson draws of the model at ``x``, each started at the space's own vector (see the module docstring). The truth's runs are at other seeds than the fits'. |
 | `lumen.tools.descend` | `(model, space, data, x0=None, *, steps: 'int' = 50, lr: 'float' = 0.02, seeds=(0, 1)) -> 'FitResult'` | Fit the space's keys to counts ``data`` by ``steps`` first-order steps (Adam; see the module docstring). |
 | `lumen.tools.fisher` | `(model, space, x, *, per_sensor=(), seeds=(0, 1))` | Return the Poisson Fisher information of the vector at ``x`` (the ``per_sensor`` keys eliminated), from the runs at the two ``seeds``: unbiased by their noise, so not positive definite where the data say less than the noise. |
 | `lumen.tools.fit` | `(model, space, data, x0=None, *, steps: 'int' = 20, max_step: 'float' = 0.1, tol: 'float' = 1e-06, seeds=(0, 1), fixed=()) -> 'FitResult'` | Fit the space's keys to counts ``data`` from two runs at independent ``seeds`` (see the module docstring). |

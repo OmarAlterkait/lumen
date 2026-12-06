@@ -44,6 +44,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -131,7 +132,7 @@ def relation(tree, pre: str, post: str) -> str | None:
 def _touching(tree, a: str, b: str) -> tuple:
     """Return the world instances of physvol a with a neighbour (``relation``) among those of physvol b, in the
     canonical order. Linear in the fewer of the two: the other's instances are reached by mother
-    (``Tree.instances_by_mother``), no pair enumerated."""  # noqa: D205, D209
+    (``Tree.instances_by_mother``), no pair enumerated."""
     xs, ys = tree.instances_of.get(a, ()), tree.instances_of.get(b, ())
     if not xs or not ys:
         return ()
@@ -160,7 +161,7 @@ def _touching(tree, a: str, b: str) -> tuple:
 def border_instances(tree, a: str, b: str):
     """Return the world instances of a border's physvols a -> b that touch: (a's with a neighbour among b's, b's with
     one among a's). Linear in the fewer instances of the two: a border names a physvol pair, never its instance
-    pairs. Found once per tree (a Tree does not change)."""  # noqa: D205, D209
+    pairs. Found once per tree (a Tree does not change)."""
     held = tree.__dict__.setdefault("_border_instances", {})
     if (a, b) not in held:
         held[a, b] = (_touching(tree, a, b), _touching(tree, b, a))
@@ -350,7 +351,7 @@ class Pair:
 
 class Row(NamedTuple):
     """A row of the surface table: its surface type and origin ("surface:<name>" / "sensor:<name>", None without
-    params)."""  # noqa: D205, D209
+    params)."""
 
     surface_type: types.SurfaceType
     origin: str | None
@@ -396,7 +397,6 @@ class Optics:
 
     n_classes: int
     class_names: tuple[str, ...]
-    signatures: tuple[tuple, ...]
     class_of: Mapping[str, int]  # PV -> class
     class_pvs: tuple[tuple[str, ...], ...]
     rows: tuple[Row, ...]  # the surface table's rows, by surface type (``ORDERED_TYPES``, then by name), then origin
@@ -450,9 +450,6 @@ def pad_table(e, v, n):
     The energies are the build's (concrete, float64 with numpy: bit-identical to the compiled tables); a concrete value
     column likewise, a traced one with jnp.
     """
-    import jax
-    import jax.numpy as jnp
-
     e64 = np.asarray(e, np.float64)
     k = n - e64.shape[0]
     if k > 0:
@@ -470,24 +467,18 @@ def pad_table(e, v, n):
 
 def _host(x) -> bool:
     """Return whether a value is on the host (numpy or Python): packed with numpy, moved to the device once."""
-    import jax
-
     return not any(isinstance(a, (jax.Array, jax.core.Tracer)) for a in jax.tree_util.tree_leaves(x))
 
 
 def _stack32(xs):
     """Return the values stacked as float32: with numpy when every one is on the host (one array, no device op per
-    value), else with jnp (a traced value keeps its derivative)."""  # noqa: D205, D209
-    import jax.numpy as jnp
-
+    value), else with jnp (a traced value keeps its derivative)."""
     if all(_host(x) for x in xs):
         return np.stack([np.asarray(x, np.float32) for x in xs])
     return jnp.stack([jnp.asarray(x, jnp.float32) for x in xs])
 
 
 def _packed_table(vals):
-    import jax.numpy as jnp
-
     def two(v):
         return np.stack([v, v]) if _host(v) else jnp.stack([v, v])
 
@@ -505,9 +496,7 @@ def pack(optics: Optics, named: dict) -> dict:
     spectral column (energy, value) tables, a constant row's flat. Values may be traced: gradients flow to the named
     params. A host value is packed as a numpy float32 array (the same bits as on the device), so that the caller moves
     the packed tree to the device in one transfer.
-    """  # noqa: D205
-    import jax
-    import jax.numpy as jnp
+    """
 
     def f32(t):
         return jax.tree_util.tree_map(lambda v: np.asarray(v, np.float32) if _host(v) else jnp.asarray(v, jnp.float32),
@@ -558,7 +547,7 @@ def _classify(order, sig_of):
 
 def _partner_classes(tree, xs, ys, class_of):
     """Return per PV of xs the classes of its neighbours among ys (``relation``), by class counts per mother: no
-    instance pair enumerated."""  # noqa: D205, D209
+    instance pair enumerated."""
     yset, under = set(ys), {}
     for y in ys:
         m = tree.by_name[y].mother
@@ -605,11 +594,23 @@ def _classes(tree, d):
             return sigs, class_of, sig_of
 
 
+@dataclass
+class _Found:
+    """A class pair's surface while the compile resolves it (``_tables`` makes it a ``Pair``)."""
+
+    surface_type: types.SurfaceType
+    origin: str | None
+    reasons: list[str]
+    examples: list[tuple[str, str]]  # PV pairs
+    count: int  # adjacent PV pairs
+    side: str  # "pre" or "post": the side a detect deposit is credited to (``boundary.crossing``)
+
+
 class _Regions:
     """The class-pair surfaces of one compile.
 
-    ``found``: class pair -> [type, origin, reasons, examples, count, side]; ``rels``: class pair -> relations of
-    post to pre; ``legs``: every adjacency, from an opaque class too (a leg of a coincident face).
+    ``found``: class pair -> ``_Found``; ``rels``: class pair -> relations of post to pre; ``legs``: every adjacency,
+    from an opaque class too (a leg of a coincident face).
     """
 
     def __init__(self, library, tree, d, opaque, classes):
@@ -653,21 +654,21 @@ class _Regions:
         self.rels.setdefault(key, set()).add(rel)
         f = self.found.get(key)
         if f is None:
-            self.found[key] = [stype, origin, [reason], [(pre, post)], count, side]
+            self.found[key] = _Found(stype, origin, [reason], [(pre, post)], count, side)
             return
-        if (f[0], f[1], f[5]) != (stype, origin, side):
-            a, b = f[3][0]
+        if (f.surface_type, f.origin, f.side) != (stype, origin, side):
+            a, b = f.examples[0]
             raise OpticsError(
                 f"volume groups {self.class_names[key[0]]!r} -> {self.class_names[key[1]]!r} resolve to two surface "
                 "types: "
-                f"{a!r} -> {b!r}: {f[0].name} {f[1] or ''} ({f[2][0]}), {pre!r} -> {post!r}: {stype.name} "
-                f"{origin or ''} ({reason}). The signature missed a distinction"
+                f"{a!r} -> {b!r}: {f.surface_type.name} {f.origin or ''} ({f.reasons[0]}), {pre!r} -> {post!r}: "
+                f"{stype.name} {origin or ''} ({reason}). The signature missed a distinction"
             )
-        if reason not in f[2]:
-            f[2].append(reason)
-        if len(f[3]) < MAX_EXAMPLES:
-            f[3].append((pre, post))
-        f[4] += count
+        if reason not in f.reasons:
+            f.reasons.append(reason)
+        if len(f.examples) < MAX_EXAMPLES:
+            f.examples.append((pre, post))
+        f.count += count
 
     def visit_tree(self):
         """Visit every mother <-> daughter pair, then the siblings."""
@@ -707,7 +708,7 @@ class _Regions:
     @staticmethod
     def _bordered(by, bout):
         """Return (per group pair its bordered sibling pairs, per (group pair, surface) [a pair, their count]) of one
-        mother's daughters ``by`` (group -> physvol -> PVs)."""  # noqa: D205, D209
+        mother's daughters ``by`` (group -> physvol -> PVs)."""
         where: dict = {}  # physvol -> the classes holding it here
         for k, g in by.items():
             for p in g:
@@ -728,7 +729,7 @@ class _Regions:
     @staticmethod
     def _representative(ga, gb, bout):
         """Return a pair of distinct PVs of two groups' physvols (``ga``, ``gb``: physvol -> PVs) with no border
-        between them: per physvol of ga, the physvols of gb it borders are skipped (at most its borders)."""  # noqa: D205, D209
+        between them: per physvol of ga, the physvols of gb it borders are skipped (at most its borders)."""
         for pa, xs in ga.items():
             skip = {pb for pb, _ in bout.get(pa, ())}
             for pb, ys in gb.items():
@@ -778,7 +779,7 @@ class _Coincident:
 
     def _through_pass(self, p, b, q, fb, fq):
         names = self.r.class_names
-        leg = (b, q) if fb[0] == types.PASS else (p, b)
+        leg = (b, q) if fb.surface_type == types.PASS else (p, b)
         stype, origin, reason, side = boundary.through(fb, fq, names[b], (names[leg[0]], names[leg[1]]))
         if side == "pre":
             self.prenote.append(f"  {p} -> {q} via {b}: {stype.name} {origin or ''} is credited to the region "
@@ -803,7 +804,8 @@ class _Coincident:
         bordered = self.bordered.get((p, q))
         pre_pv, post_pv = bordered or pvs
         fb, fq = r.found.get((p, b)), r.found.get((b, q))
-        if bordered is None and fb is not None and fq is not None and (fb[0] == types.PASS or fq[0] == types.PASS):
+        if (bordered is None and fb is not None and fq is not None
+                and types.PASS in (fb.surface_type, fq.surface_type)):  # fmt: skip
             stype, origin, reason, side = self._through_pass(p, b, q, fb, fq)
         else:
             try:
@@ -815,13 +817,13 @@ class _Coincident:
             reason = f"coincident via {r.class_names[b]}: {reason}"
         if (p, q) in r.found:
             f = r.found[(p, q)]
-            if (p, q) not in self.via and (f[0], f[1], f[5]) != (stype, origin, side):
-                self.shadowed.append(f"  {p} -> {q} via {b}: direct {f[0].name} kept (the coincident face would be "
-                                     f"{stype.name} {origin or ''})")  # fmt: skip
+            if (p, q) not in self.via and (f.surface_type, f.origin, f.side) != (stype, origin, side):
+                self.shadowed.append(f"  {p} -> {q} via {b}: direct {f.surface_type.name} kept (the coincident face "
+                                     f"would be {stype.name} {origin or ''})")  # fmt: skip
             r.rels[(p, q)].add(rel)
             r.legs[(p, q)][0].add(rel)
             return False
-        r.found[(p, q)] = [stype, origin, [reason], [(pre_pv, post_pv)], 0, side]
+        r.found[(p, q)] = _Found(stype, origin, [reason], [(pre_pv, post_pv)], 0, side)
         if bordered is not None:
             self.read.add((p, q))
         r.rels[(p, q)] = {rel}
@@ -847,7 +849,7 @@ class _Coincident:
 
 def _check_coincident_borders(tree, d, class_of, read):
     """Refuse a border surface between physvols that never touch directly and that no coincident face joins (``read``:
-    the class pairs resolved on such a border)."""  # noqa: D205, D209
+    the class pairs resolved on such a border)."""
     for a, b in sorted(d.coincident):
         pairs = {(x, y) for x in {class_of[n] for n in tree.instances_of[a]}
                  for y in {class_of[n] for n in tree.instances_of[b]}}  # fmt: skip
@@ -860,20 +862,21 @@ def _check_coincident_borders(tree, d, class_of, read):
 
 def _tables(found, n_classes):
     """Return (the surface table's rows, row_of, deposit_pre, pairs): one row per crossed (surface type, origin),
-    ordered by type (``ORDERED_TYPES``, then by name), then by origin."""  # noqa: D205, D209
-    surface_types = sorted({f[0] for f in found.values()}, key=_kind_order)
+    ordered by type (``ORDERED_TYPES``, then by name), then by origin."""
+    surface_types = sorted({f.surface_type for f in found.values()}, key=_kind_order)
     if len({k.name for k in surface_types}) != len(surface_types):
         raise OpticsError(f"two different surface types share a name: {[k.name for k in surface_types]}")
     rows = tuple(Row(k, o) for k in surface_types
-                 for o in sorted({f[1] for f in found.values() if f[0] == k}, key=lambda o: o or ""))  # fmt: skip
+                 for o in sorted({f.origin for f in found.values() if f.surface_type == k},
+                                 key=lambda o: o or ""))  # fmt: skip
     row_of = np.full((n_classes, n_classes), -1, np.int32)
     deposit_pre = np.zeros((n_classes, n_classes), bool)
     pairs = {}
     for a, b in sorted(found):
-        stype, origin, reasons, examples, count, side = found[(a, b)]
-        r = rows.index(Row(stype, origin))
-        row_of[a, b], deposit_pre[a, b] = r, side == "pre"
-        pairs[(a, b)] = Pair(stype, origin, r, tuple(reasons), tuple(examples), count)
+        f = found[(a, b)]
+        r = rows.index(Row(f.surface_type, f.origin))
+        row_of[a, b], deposit_pre[a, b] = r, f.side == "pre"
+        pairs[(a, b)] = Pair(f.surface_type, f.origin, r, tuple(f.reasons), tuple(f.examples), f.count)
     return rows, row_of, deposit_pre, pairs
 
 
@@ -931,7 +934,7 @@ def _resolve_all(library: Library, tree, bindings: Bindings) -> Optics:
     coincident = _Coincident(regions).run()
     _check_coincident_borders(tree, d, class_of, coincident.read)
     # a pass between two PVs of one class is no crossing: left out of the tables, the navigator does not stop there
-    found = {k: f for k, f in regions.found.items() if k[0] != k[1] or f[0] != types.PASS}
+    found = {k: f for k, f in regions.found.items() if k[0] != k[1] or f.surface_type != types.PASS}
     rows, row_of, deposit_pre, pairs = _tables(found, C)
     media_of = np.array([media_names.index(s[0]) for s in sigs], np.int32)
     by_name = tree.by_name
@@ -946,7 +949,7 @@ def _resolve_all(library: Library, tree, bindings: Bindings) -> Optics:
     for a, b in sorted(pairs):
         if b in born_cls and a != b and born[b] < 0:  # the entry of the sensor's class (any_entry: the same from any)
             born[b] = a
-    return Optics(n_classes=C, class_names=class_names, signatures=tuple(sigs), class_of=class_of,
+    return Optics(n_classes=C, class_names=class_names, class_of=class_of,
                   class_pvs=class_pvs, rows=rows, row_of=row_of, medium_of=media_of,
                   media=tuple(library.media[n].medium for n in media_names), media_names=media_names, pairs=pairs,
                   sensor_index=sensor_index, sensor_pvs=tuple(sensor_pvs),
@@ -959,7 +962,7 @@ def _resolve_all(library: Library, tree, bindings: Bindings) -> Optics:
 def _surface_table(library, rows) -> SurfaceTable:
     """Return the SurfaceTable of the rows: per column which rows read it as a parameter (structure: the entry's
     params, never a value), the rows' constants, the spectral columns' Laws (each row's validated at its own knots)
-    and the per-row structure."""  # noqa: D205, D209
+    and the per-row structure."""
     n = len(rows)
     reads = tuple({st.column(q): q for q in st.params} for st, _ in rows)
     cols = [st.row() for st, _ in rows]
@@ -1014,7 +1017,7 @@ def _knots(v):
 
 def _pair_values(library, optics, pair, origin, named=None):
     """Return (the indices of the two sides' media (None: no index), the entry's params) of a crossing, at the
-    build's values or at ``named`` (``lumen.build.pack.named``: a run's values)."""  # noqa: D205, D209
+    build's values or at ``named`` (``lumen.build.pack.named``: a run's values)."""
     sides = [(optics.media[optics.medium_of[c]], optics.media_names[optics.medium_of[c]]) for c in pair]
     media = {nm: library.media[nm].params for _, nm in sides} if named is None else named["media"]
     index = [None if m.index is None else media[nm]["index"] for m, nm in sides]
@@ -1038,28 +1041,9 @@ def _normal_context(optics, pair, values, lam):
     return p, ctx
 
 
-def normal_absorptance(library, optics, lam) -> np.ndarray:
-    """Return each sensor's (the photon loop's order) A_n at the wavelengths ``lam`` (nm): the normal-incidence
-    absorptance its deposit is divided by (a type read for a sensor model's QE, ``types.per_normal``), else 1.
-
-    A_n depends on the indices on both sides, so each crossing into the sensor's entry is evaluated; crossings that
-    give different A_n are refused (the sensor has no one A_n).
-    """  # noqa: D205
-    lam = np.atleast_1d(np.asarray(lam, np.float64))
-    by_entry: dict = {}
-    for (a, b), stype, origin, name in _per_normal_crossings(optics):
-        p, ctx = _normal_context(optics, (a, b), _pair_values(library, optics, (a, b), origin), lam)
-        a_n = np.asarray(types.normal_absorptance(stype, p, ctx), np.float64)
-        if name in by_entry and not np.allclose(by_entry[name], a_n, rtol=PER_NORMAL_RTOL, atol=0.0):
-            raise OpticsError(f"sensor entry {name!r}: crossings into it have different normal-incidence absorptance "
-                              f"({by_entry[name]} and {a_n} at {lam} nm)")  # fmt: skip
-        by_entry[name] = a_n
-    return np.stack([by_entry.get(e, np.ones_like(lam)) for e in optics.sensor_entries])
-
-
 def _per_normal_crossings(optics):
     """Yield ((a, b), surface type, origin, sensor entry name) of each crossing into a sensor whose type is read for
-    a sensor model's QE (``types.per_normal``)."""  # noqa: D205, D209
+    a sensor model's QE (``types.per_normal``)."""
     for ab, pair in sorted(optics.pairs.items()):
         origin = pair.origin
         if origin is not None and origin.startswith("sensor:") and pair.surface_type.per_normal:
@@ -1078,7 +1062,7 @@ def detection_margins(library, optics, readout, named=None):
     sides of every band edge, and ``PER_NORMAL_POINTS`` wavelengths between. The knots alone do not bound it, as they
     bound a table (``laws.validate``): A_n is a Fresnel function of the indices, not linear in their tables, so D - A_n
     can peak between two knots. The points sample it there; they are a resolution, not a value fitted to anything.
-    """  # noqa: D205
+    """
     for (a, b), stype, origin, name in _per_normal_crossings(optics):
         if name not in readout:
             continue

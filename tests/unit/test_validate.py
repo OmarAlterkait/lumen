@@ -112,7 +112,7 @@ def test_a_user_supplied_product_is_read_from_the_store_unchecked_and_its_check_
         references.product("u", {"_store": str(store)}, (path,))
     from lumen.compare import cli
 
-    a = types.SimpleNamespace(check="charge", names=[], references=[str(path)], out=str(tmp_path / "v"),
+    a = types.SimpleNamespace(check="charge", names=[], all=True, references=[str(path)], out=str(tmp_path / "v"),
                               detector_file=None, photons_factor=None)  # fmt: skip
     assert cli.validate(a) == 0 and "charge u: skipped: u: a user-supplied reference" in capsys.readouterr().out
     (store / "u").mkdir(parents=True)
@@ -192,14 +192,43 @@ def test_the_report_prints_every_gated_charge_row(tmp_path):
     assert all(f"| toydet | {r['quantity']} |" in md for r in rows)
 
 
+def test_a_statistic_without_its_own_scale_is_shown_with_the_limit_it_passes_below():
+    """The per-sensor and arrival-time rows carry their pass limit (the largest |z| and the KS distance whose p-value
+    is the level), and the tables print it beside the value."""
+    from scipy.stats import kstwobign
+
+    rng = np.random.default_rng(0)
+    h = rng.poisson(50.0, 40).astype(float)
+    tm = stats.times(h, h[::-1], 1.0, 1e4, level=1e-3)
+    en = np.sqrt(h.sum() * 1e4 / (h.sum() + 1e4))
+    np.testing.assert_allclose(kstwobign.sf(tm["ks_limit"] * en), 1e-3, rtol=1e-6)
+    assert stats.times(h, h, 1.0, 1e4)["ks_limit"] is None  # no level, no limit
+    row = records.row("charge", "toydet", "sensors agree source 0 (largest |z|)", 3.45, limit=4.05, passed=True)
+    assert "| 3.45 (limit 4.05) |" in report.table([row])
+
+
+def test_a_quantity_with_a_pipe_stays_one_cell(tmp_path):
+    """The per-sensor row's quantity holds "|z|": the report escapes it, so the row keeps its columns, its verdict and
+    its place in the gated count."""
+    import re
+
+    rows = [records.row("charge", "toydet", "sensors agree source 0 (largest |z|)", 3.45, limit=4.05, passed=True,
+                        reference="toyref"),
+            records.row("charge", "toydet", "ratio", 1.0, 0.01, passed=True, reference="toyref")]  # fmt: skip
+    records.write(rows, tmp_path / "out", "charge_toydet")
+    md = report.markdown(records.read([tmp_path / "out"]))
+    lines = [ln for ln in md.splitlines() if ln.startswith("| toydet |")]
+    head = next(ln for ln in md.splitlines() if ln.startswith("| detector |"))
+    cells = lambda ln: len(re.split(r"(?<!\\)\|", ln))  # noqa: E731
+    assert len(lines) == 2 and all(cells(ln) == cells(head) for ln in lines)
+    assert "| charge | toydet | 2 of 2 |" in md and "(largest \\|z\\|)" in md
+
+
 def test_the_pass_rules_and_the_statistics():
     # three standard deviations above the null, no floor: Pearson terms (1, 2), or the null of the terms given
     assert stats.chi2_passes(1.04, 11096) and not stats.chi2_passes(1.041, 11096)
     assert stats.chi2_passes(1.7, 30) and not stats.chi2_passes(1.8, 30)
     assert stats.chi2_passes(1.07, 11096, 1.04, 2.2) and not stats.chi2_passes(1.09, 11096, 1.04, 2.2)
-    assert stats.t_null(32) == pytest.approx(31 / 29)
-    nu = 31
-    assert stats.t_var(32) == pytest.approx(2 * nu * nu * (nu - 1) / ((nu - 2) ** 2 * (nu - 4)))
 
 
 def test_the_per_sensor_terms_with_lumen_s_moment_variance_are_pearson_s():
@@ -225,7 +254,6 @@ def test_the_node_split_and_richardson():
     h, late, early = stats.node_split(np.array([0.5, 9.75, -0.5]), 1.0, 10)
     assert h.sum() + late + early == pytest.approx(3.0) and h[0] == pytest.approx(1.0) and late == pytest.approx(0.75)
     assert stats.richardson(lambda x: np.exp(2 * x), 1 / 16) == pytest.approx(2.0, rel=1e-5)
-    assert stats.richardson(lambda x: x**2 + x, 1 / 64, one_sided=True) == pytest.approx(1.0, abs=1e-12)
 
 
 def test_coincident_sensors_count_as_one():
@@ -339,10 +367,10 @@ def test_a_family_that_raises_fails_its_row_and_keeps_the_others(monkeypatch):
 class _Runs:
     """A fake check: G = 2 groups of 2 sensors, N photons; AD (per photon) and values from functions of the seed."""
 
-    def __init__(self, ad_tiny=0.0, production=8, k=4, smooth=True, wrong_ad=False):
+    def __init__(self, ad_tiny=0.0, production=8, k=4, ladder="smooth", wrong_ad=False):
         self.o, self.p0 = dict(seeds=k, groups=2, photons=50, production=production), None
-        self.ad_tiny, self.smooth, self.seen = ad_tiny, smooth, {"tiny": set(), "ladder": 0, "value": set()}
-        self.wrong = wrong_ad  # the ladder's slope 10 % off AD: a realisation the FD cannot follow to its derivative
+        self.ad_tiny, self.kind, self.seen = ad_tiny, ladder, {"tiny": set(), "ladder": 0, "value": set()}
+        self.wrong = wrong_ad  # the ladder's slope 10 % off AD: AD misses a term
 
     def _pp(self, seed, shift, tiny=False):
         c = np.random.default_rng(seed).random((50, 2, 2)) + shift
@@ -366,7 +394,10 @@ class _Runs:
         self.seen["ladder"] += 1
         ad = gradients.groups(np.stack([np.random.default_rng(s).random((50, 2, 2)) for s in range(self.o["seeds"])]))
         hs = [gradients.H / 2**k for k in range(4)]
-        dev = (lambda h: 0.0) if self.smooth else (lambda h: 100.0 * np.sqrt(h) * np.array([1.0, 1.0, 2.0]))
+        c = np.random.default_rng(7).uniform(50.0, 150.0, (len(ad), 1, 1)) * np.array([1.0, 1.0, 2.0])
+        dev = {"smooth": lambda h: 0.0,  # FD = AD at every step
+               "rough": lambda h: 100.0 * np.sqrt(h) * np.array([1.0, 1.0, 2.0]),  # FD grows as h^-1/2: not asymptotic
+               "edge": lambda h: c * h**1.5}[self.kind]  # a support edge: FD to AD as h^1/2, per seed  # fmt: skip
         m = 1.1 if self.wrong else 1.0
         return {x: np.array([20.0, 20.0, 40.0]) + m * x * ad + np.sign(x) * dev(abs(x)) for x in hs + [-h for h in hs]}
 
@@ -374,8 +405,10 @@ class _Runs:
 def test_the_gradient_family_tests(monkeypatch):
     """The three tests from the recorded statistics: a clean family passes; the roulette moving the derivative fails the
     production test; a realisation not smooth at the ladder's steps is not tested for exactness (its order reported)
-    and is gated on the other two; the production test runs on ``production`` seeds and the ladder on K; the value
-    test's two sides run at the TINY roulette."""
+    and is gated on the other two; a family moving a support edge (FD tending to AD as h^1/2) is tested against its
+    FD extrapolated at that order, so an AD missing a term fails (lumen 0.2.3 passed it on the other two tests); the
+    production test runs on ``production`` seeds and the ladder on K; the value test's two sides run at the TINY
+    roulette."""
     monkeypatch.setattr(gradients, "at", lambda p, fam, t: t)
     clean = _Runs()
     r = gradients.family(clean, ("k", "mul", None, True))
@@ -385,9 +418,11 @@ def test_the_gradient_family_tests(monkeypatch):
     assert len(r["seeds"]["ad"]) == 8 and len(r["seeds"]["v_ref"]) == 4  # the per-seed statistics are kept
     off = gradients.family(_Runs(ad_tiny=0.05), ("k", "mul", None, True))
     assert off["passed"] is False and "production off" in off["note"]
-    edge = gradients.family(_Runs(wrong_ad=True), ("k", "mul", None, False))  # moves a support edge (structure)
-    assert edge["passed"] is True and "moves a support edge" in edge["note"] and edge["exact"]["ratio"] > 1.0
-    rough = gradients.family(_Runs(smooth=False), ("k", "mul", None, False))
+    edge = gradients.family(_Runs(ladder="edge"), ("k", "mul", None, False))  # moves a support edge (structure)
+    assert edge["passed"] is True and "moves a support edge" in edge["note"], edge["note"]
+    wrong = gradients.family(_Runs(ladder="edge", wrong_ad=True), ("k", "mul", None, False))
+    assert wrong["passed"] is False and "FD limit off" in wrong["note"], wrong["note"]
+    rough = gradients.family(_Runs(ladder="rough"), ("k", "mul", None, True))
     assert not rough["exact"]["applies"] and "exactness reported" in rough["note"] and rough["passed"] is True
     assert gradients.DEFAULTS["production"] == 64
 
@@ -447,6 +482,112 @@ def test_each_check_takes_its_own_flags_only(tmp_path, monkeypatch):
     monkeypatch.setattr(geometry, "main", lambda argv: pytest.fail("the detector-file parser ran"))
     monkeypatch.setattr(cli, "validate", lambda a: (a.check, a.names, a.g4ref))
     assert cli.main(["geometry", "sk", "--g4ref", "g4"]) == ("geometry", ["sk"], "g4")
+
+
+def test_a_geometry_check_outside_lumen_sim_fails_in_one_line(monkeypatch, capsys):
+    """Without lumen-sim's tool chain (and no --g4ref) the geometry check cannot run Geant4: a FAIL line naming both
+    remedies, not a RecipeError traceback."""
+    from lumen.compare import cli, geometry, recipes
+
+    def outside(*a, **k):
+        raise recipes.RecipeError("a reference is built in the lumen-sim image")
+
+    monkeypatch.setattr(geometry, "validate", outside)
+    assert cli.main(["geometry", "wcte"]) == 1
+    out = capsys.readouterr().out
+    assert (
+        out == "geometry wcte: FAIL: a reference is built in the lumen-sim image (or give --g4ref, a g4ref binary: "
+        "tools/g4ref/build.sh)\n"
+    )
+
+
+def test_a_check_runs_the_entries_named_or_all_of_them_only_when_asked(monkeypatch, capsys):
+    """A check without entry names runs nothing: it asks for names or ``--all`` (every entry is many detectors)."""
+    from lumen.compare import cli
+
+    monkeypatch.setattr(cli, "validate", lambda a: (a.names, a.all))
+    for argv in (["charge"], ["gradients", "sk", "--all"]):
+        with pytest.raises(SystemExit):
+            cli.main(argv)
+    assert "or --all" in capsys.readouterr().err
+    assert cli.main(["charge", "sk"]) == (["sk"], False) and cli.main(["overlaps", "--all"]) == ([], True)
+
+
+def test_the_mc_gate_outside_a_clone_says_to_run_it_from_one(monkeypatch, tmp_path, capsys):
+    """The gate compares a clone's working tree with a base ref: lumen installed from a wheel is refused with one line
+    naming the remedy (lumen 0.2.3 ended with a traceback naming site-packages' parent as "lumen")."""
+    import lumen
+    from lumen import _env
+    from lumen.compare import cli, mc
+
+    monkeypatch.setattr(lumen, "__file__", str(tmp_path / "site-packages" / "lumen" / "__init__.py"))
+    with pytest.raises(RuntimeError, match=r"not from a git clone.*pip install -e"):
+        mc.base_commit(None)
+    monkeypatch.setenv(_env.GATE_PLATFORMS, "")  # the coordinator itself: no re-execution on the CPU
+    monkeypatch.setattr(mc, "gate", lambda *a, **k: mc.base_commit(None))
+    assert cli.main(["gate", "--package", "lumen"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("gate: lumen runs from") and err.count("\n") == 1
+
+
+def test_the_mc_gate_runs_each_side_from_its_own_trees_and_refuses_another(monkeypatch, tmp_path):
+    """The base side is lumen and the package both at the base release, the working side both clones as they are:
+    a package release on a new lumen API is compared with the last release as it was (0.2.4's families could not be
+    gated, their working trees run under lumen 0.2.3). A side whose module comes from another tree is refused."""
+    import shutil
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import lumen
+    from lumen.compare import mc
+
+    def git(*a):
+        subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", *a], check=True,
+                       capture_output=True)  # fmt: skip
+
+    repo = tmp_path / "toypkg"
+    (repo / "src" / "toypkg").mkdir(parents=True)
+    init = repo / "src" / "toypkg" / "__init__.py"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    for v in ("1", "2"):  # the release, then the working tree
+        init.write_text(f"__version__ = {v!r}\n")
+        git("add", "src/toypkg/__init__.py")
+        git("commit", "-q", "-m", v)
+        if v == "1":
+            git("tag", "v1")
+    monkeypatch.syspath_prepend(str(repo / "src"))
+    monkeypatch.delitem(sys.modules, "toypkg", raising=False)
+    lumen_root = Path(lumen.__file__).resolve().parents[1]  # lumen's import root: both sides' lumen here
+    venv = tmp_path / "base"
+    venv.mkdir()
+    (venv / "venv").symlink_to(lumen_root)
+    checkout = mc.checkout
+    monkeypatch.setattr(mc, "checkout", lambda m: (lumen_root.parent, Path(lumen_root.name)) if m is lumen
+                        else checkout(m))  # fmt: skip
+    monkeypatch.setattr(mc, "_dirty", lambda repo: "0")
+    monkeypatch.setattr(mc, "base_commit", lambda base: (lumen_root.parent, "v1", "0" * 40))
+    monkeypatch.setattr(mc, "base_env", lambda *a, **k: (Path(sys.executable), venv))
+    what, sides = mc.sides("toypkg", envs=tmp_path / "envs", log=lambda s: None)
+    assert [s[0] for s in sides] == ["base", "work"] and "base v1" in what
+    side = tmp_path / "gate_side.py"
+    shutil.copyfile(Path(mc.__file__).with_name("gate_side.py"), side)
+    probe = (
+        "import sys, json, gate_side; gate_side.imports(json.loads(sys.argv[1])); import toypkg; "
+        "print(toypkg.__version__)"
+    )
+
+    def run(py, spec, env):
+        cmd = [*py, "-c", f"import sys; sys.path.insert(0, {str(tmp_path)!r}); {probe}", json.dumps(spec)]
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
+
+    got = {tag: run(py, spec, env) for tag, py, spec, env in sides}
+    assert {t: r.stdout.strip() for t, r in got.items()} == {"base": "1", "work": "2"}, {
+        t: r.stderr for t, r in got.items()
+    }
+    _, py, spec, env = sides[1]
+    shadowed = run(py, dict(spec, expect=dict(spec["expect"], toypkg=str(tmp_path / "elsewhere"))), env)
+    assert shadowed.returncode and "toypkg is imported from" in shadowed.stderr and "refused" in shadowed.stderr
 
 
 def test_the_mc_gate_compares_bit_for_bit():
@@ -595,7 +736,7 @@ def test_no_power_is_reported_never_agreement(monkeypatch):
     wrong = gradients.family(_Runs(wrong_ad=True), ("k", "mul", None, True))
     assert wrong["passed"] is False and "not exact" in wrong["note"] and "without power" in wrong["note"]
     assert gradients.family(_Runs(), ("k", "mul", None, True))["passed"] is True  # exact, and nothing failed
-    rough = gradients.family(_Runs(smooth=False), ("k", "mul", None, False))
+    rough = gradients.family(_Runs(ladder="edge"), ("k", "mul", None, False))
     assert rough["passed"] is None and "no test has power" in rough["note"]
 
 
@@ -745,3 +886,38 @@ def test_a_placement_name_alone_is_reported_and_a_material_or_surface_mismatch_f
     _probe(monkeypatch, ["LAr", "LAr"], ["pvA", "pvB"])  # the same material, but B carries a skin A has not: fails
     r = geometry.compare(skinned, "toy.gdml", "g4ref", tmp_path / "c")
     assert r["placement_mismatch"] == 1 and r["placement_name_only"] == 0 and r["mismatch_outside_meshes"] == 1
+
+
+def test_the_geometry_verdict_counts_the_points_in_the_detector_volume(monkeypatch, tmp_path):
+    """A mismatch outside the detector volume (its box reaches the surroundings: overlapping siblings there that lumen
+    neither transports light in nor resolves) is reported, not failed; one inside fails, whichever side places the
+    point inside: lumen's scene as simulated, or Geant4 in a placement of the detector."""
+    from lumen.compare import geometry
+
+    # points: 0 outside on both sides, a material mismatch; 1 inside as lumen simulates it; 2 inside by Geant4's name
+    lum = _located(_overlap_df(), ["Foam", "LAr", "LAr"], ["pvA", "pvA", "pvA"])
+    lum["used_inst"] = np.array([-1, 0, -1])
+    lum["detector_pv"] = {"pvB"}
+    _probe(monkeypatch, ["Air", "LAr", "LAr"], ["pvA", "pvA", "pvB"])
+    r = geometry.compare(lum, "toy.gdml", "g4ref", tmp_path / "a")
+    assert r["detector_points"] == 2 and r["mismatch_outside_detector"] == 1 and r["mismatch_in_detector"] == 0
+    _probe(monkeypatch, ["Air", "LAr", "STEEL"], ["pvA", "pvA", "pvB"])  # Geant4 has steel in the detector: fails
+    r = geometry.compare(lum, "toy.gdml", "g4ref", tmp_path / "b")
+    assert r["mismatch_in_detector"] == 1 and r["mismatch_outside_detector"] == 1
+
+
+def test_the_detector_volume_s_names_are_its_placement_and_every_one_below_it(monkeypatch):
+    from types import SimpleNamespace as V
+
+    from lumen.build import lowering
+    from lumen.compare import geometry
+
+    pl = [V(name="pvDet0x1", volume="Det"), V(name="pvIn", volume="In"), V(name="pvDeep", volume="Leaf"),
+          V(name="pvOut", volume="Out")]  # fmt: skip
+    vols = {"W": V(daughters=(0, 3)), "Det": V(daughters=(1,)), "In": V(daughters=(2,)), "Leaf": V(daughters=()),
+            "Out": V(daughters=())}  # fmt: skip
+    df = V(placements=pl, volumes=vols, detector_volume="Det")
+    monkeypatch.setattr(lowering, "find_detector", lambda df_, spec: V(lv="Det", placement="pvDet0x1"))
+    assert geometry.detector_names(df) == ({"pvDet", "pvIn", "pvDeep"}, {"pvOut"})
+    monkeypatch.setattr(lowering, "find_detector", lambda df_, spec: V(lv="W", placement=None))  # the world
+    assert geometry.detector_names(df) == (None, set())

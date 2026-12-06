@@ -26,7 +26,7 @@ from lumen.rules.tolerances import BAND_FLOOR, CONTACT, POSE_ATOL
 
 def effective_skins(df) -> dict:
     """Return {LV: surface}: the GDML's skins, a recipe's or import rule's skin replacing the GDML's on its volume
-    (two of a recipe's on one volume raise ``LibraryError``)."""  # noqa: D205, D209
+    (two of a recipe's on one volume raise ``LibraryError``)."""
     recipe = [k for k in df.skins if k.origin != "source"]
     check_bindings([(k.surface, k.volume) for k in recipe], (), (), LibraryError)
     out = {k.volume: k.surface for k in df.skins if k.origin == "source"}
@@ -37,7 +37,7 @@ def effective_skins(df) -> dict:
 def _encloses(df, sib, d) -> bool:
     """Return whether sibling ``sib`` encloses placement ``d``: its solid is a subtraction one of whose holes is ``d``'s
     solid at ``d``'s pose, the hole strictly inside the minuend (every face of ``d`` touches ``sib``).
-    """  # noqa: D205
+    """
     mapper = lowering.SolidMapper(df)
     s_name = df.volumes[sib.volume].solid
     if s_name is None or df.solids[s_name].type != "subtraction":
@@ -77,7 +77,7 @@ def outside_volume(df) -> str | None:
 
 def _outside_chain(df) -> tuple[tuple[int, ...], str]:
     """Return (the placement chain, its LV) of the volume a photon leaving the detector volume enters
-    (``outside_volume``); the world's chain is (). An assembly is no volume to Geant4: its mother's is entered."""  # noqa: D205, D209
+    (``outside_volume``); the world's chain is (). An assembly is no volume to Geant4: its mother's is entered."""
     chain = schema.placements_of(df, df.detector_volume)[0]
     i, d = chain[-1], df.placements[chain[-1]]
     sibs = [j for j in df.volumes[d.mother].daughters if j != i]
@@ -90,7 +90,7 @@ def _outside_chain(df) -> tuple[tuple[int, ...], str]:
 
 def transporting(df, lv) -> bool:
     """Return whether Geant4 transports an optical photon in volume ``lv``: its material has RINDEX (without, a photon
-    entering it is killed, NoRINDEX: G4OpBoundaryProcess 10.7.4)."""  # noqa: D205, D209
+    entering it is killed, NoRINDEX: G4OpBoundaryProcess 10.7.4)."""
     m = df.volumes[lv].material
     return m is not None and "RINDEX" in df.materials[m].properties
 
@@ -98,7 +98,7 @@ def transporting(df, lv) -> bool:
 def refuse_dark(df, error=ValueError) -> None:
     """Refuse (raising ``error``) a detector volume in which Geant4 transports no optical photon: no material in it has
     RINDEX (``transporting``), so every photon is killed where it is born (NoRINDEX). A RINDEX the reader left out
-    (given as a constant, which no process reads) is named."""  # noqa: D205, D209
+    (given as a constant, which no process reads) is named."""
     lvs, stack = set(), [schema.detector_lv(df)]
     while stack:
         lv = stack.pop()
@@ -118,7 +118,7 @@ ABSORBED_AT_ENTRY = BAND_FLOOR  # m: an ABSLENGTH below the smallest band absorb
 
 def absorbed_at_entry(df, lv) -> bool:
     """Return whether volume ``lv``'s material absorbs a photon as it enters: its ABSLENGTH is below
-    ``ABSORBED_AT_ENTRY`` at every knot (ANNIE's StainlessSteel and Air, 1e-11 m); none crosses it."""  # noqa: D205, D209
+    ``ABSORBED_AT_ENTRY`` at every knot (ANNIE's StainlessSteel and Air, 1e-11 m); none crosses it."""
     p = df.materials[df.volumes[lv].material].properties.get("ABSLENGTH")
     return p is not None and float(np.max(np.asarray(p.value, np.float64))) < ABSORBED_AT_ENTRY
 
@@ -130,7 +130,7 @@ def detector_volume_closed(df) -> tuple[str, tuple[str, ...]]:
     absorbs it there only where it enters a volume without RINDEX, so a smaller detector volume would drop light
     Geant4 brings back (Super-K's WCBarrel in WC's air: reflected at the water's outer face). A volume that absorbs
     a photon as it enters (``absorbed_at_entry``) is kept, for the reflection at its face, and closes the detector: no
-    light crosses it. The world is closed."""  # noqa: D205, D209
+    light crosses it. The world is closed."""
     report = []
     while df.detector_volume != df.world:
         chain, lv = _outside_chain(df)

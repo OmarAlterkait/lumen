@@ -71,14 +71,14 @@ def eligible(medium) -> bool:
 
 def _shortest_rayleigh(optics, library, m):
     """Return the shortest Rayleigh length (m) of medium ``m`` as built (the library's, float64): its channel's table
-    or constant, a GDML's RAYLEIGH or the one derived from RINDEX (G4OpRayleigh's), alike."""  # noqa: D205, D209
+    or constant, a GDML's RAYLEIGH or the one derived from RINDEX (G4OpRayleigh's), alike."""
     p = library.media[optics.media_names[m]].params[optics.media[m].channels[0].name]["length"]
     return float(np.min(np.asarray(p["value"], np.float64)))
 
 
 def _longest_absorption(optics, library, m):
     """Return the longest absorption length (m) of medium ``m`` as built (inf without absorption; a length of 0 is an
-    infinite rate)."""  # noqa: D205, D209
+    infinite rate)."""
     if optics.media[m].absorption is None:
         return float("inf")
     return float(np.max(np.asarray(library.media[optics.media_names[m]].params["absorption"]["value"], np.float64)))
@@ -188,7 +188,7 @@ def diffuse(model, ops, ph, sc, x, b):
     (identity, length 0, where it does not apply). Everything the walk decides or draws is held (stop_gradient): its
     tangents are the weight's, through the live mu, as the plain walk's, and the start state's: the exit state carries
     it through the walk's projections and the weight the scores of the walk's Rayleigh densities in the state (exact's
-    lp with the live state)."""  # noqa: D205, D209
+    lp with the live state)."""
     D = ops.tables["diff"]
     xs = sg(x).astype(F32)  # where the walk may act (the grids are float32): a decision, no tangent
     inside, c = jnp.bool_(False), F32(0.0)

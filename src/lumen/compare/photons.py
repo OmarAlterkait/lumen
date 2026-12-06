@@ -130,7 +130,7 @@ MOMENTS = ("Q2", "Tw2", "QTw2")  # ``Detected``'s moment outputs
 
 def variance(q2, s, n: int):
     """Return the variance of a sum ``s`` of ``n`` i.i.d. photons from its per-photon second moment ``q2`` (float64,
-    unbiased, not clipped: ``lumen.readout.grid.moment_error``'s estimate)."""  # noqa: D205, D209
+    unbiased, not clipped: ``lumen.readout.grid.moment_error``'s estimate)."""
     q2, s = np.asarray(q2, np.float64), np.asarray(s, np.float64)
     return n / max(n - 1.0, 1.0) * (q2 - s * s / n)
 
@@ -141,7 +141,7 @@ def detected(light, d: Detected) -> dict:
     "cov" (their covariance), per band the total's
     (each sensor's q times ``d.weights``) "total", "total_Q2" (its per-photon second moment), "total_var", "Tw_total",
     "Tw_total_var", "cov_total" (its covariance
-    with "Tw_total"), and "H" (groups, bands, nt), "L" when recorded."""  # noqa: D205, D209
+    with "Tw_total"), and "H" (groups, bands, nt), "L" when recorded."""
     nb = len(d.lam_edges) - 1
     n = int(dict(light.provenance)["samples"])
     cell = lambda k: np.asarray(light.diagnostics[k], np.float64)  # noqa: E731
@@ -195,13 +195,13 @@ def packed(det, params=None) -> dict:
 
 def operands(s: Setup, params, reference=None, controls=None):
     """Return the Operands of a run at packed ``params`` (sampled at ``reference``, default the same), under
-    ``controls`` (default ``Controls()``: the default roulette, the one production runs use)."""  # noqa: D205, D209
+    ``controls`` (default ``Controls()``: the default roulette, the one production runs use)."""
     return steps.operands(s.model, params, reference, steps.Controls() if controls is None else controls)
 
 
 def isotropic(x, lam, n_key):
     """Return the Photons of isotropic photons from the points ``x`` (n, 3) m at ``lam`` (nm, (n,) or one), t = 0,
-    weight 1: ``lumen.sources.Point``'s draw under ``n_key``."""  # noqa: D205, D209
+    weight 1: ``lumen.sources.Point``'s draw under ``n_key``."""
     n = x.shape[0]
     return sources.Point(x, n_photons=1.0, lam=lam).emit(None, n_key, n)  # one photon per row
 

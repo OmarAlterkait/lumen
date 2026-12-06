@@ -110,7 +110,7 @@ class Scene:
 # with one placement name (generated physvol names such as "<lv>_PV") never share a path.
 def placement_segments(d: Definition) -> list[str]:
     """Per placement of ``d``: its path segment (its name, else '<definition>#<index>'), made unique among its
-    siblings by '#<index>'."""  # noqa: D205, D209
+    siblings by '#<index>'."""
     segs = [pl.name or f"{pl.definition}#{k}" for k, pl in enumerate(d.placements)]
     n = Counter(segs)
     return [s if n[s] == 1 else f"{s}#{k}" for k, s in enumerate(segs)]
@@ -131,7 +131,7 @@ class Instances:
     (``x_world = R x + t``), ``path`` its placement path (``placement_segments`` joined by '/'; "" the root),
     ``physvol`` the name of the placement that placed it ("" the root), ``source`` that placement's detector-file
     index (-1 none) and ``depth``.
-    """  # noqa: D205
+    """
 
     defn: tuple
     parent: np.ndarray

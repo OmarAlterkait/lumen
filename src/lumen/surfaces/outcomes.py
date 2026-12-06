@@ -29,14 +29,13 @@ STRAIGHT, REFRACT, SPECULAR, BACKSCATTER, GLOSSY, DIFFUSE = range(6)
 N_OUTCOMES = 6
 NAMES = ("straight", "refract", "specular", "backscatter", "glossy", "diffuse")
 INDEX = {name: i for i, name in enumerate(NAMES)}
-DELTA = (True, True, True, True, False, False)  # direction by a deterministic map
 FAR_SIDE = (True, True, False, False, False, False)  # the photon ends beyond the surface
 
 
 def total_reflection(cos_i, eta):
     """Return whether light at incidence cosine ``cos_i`` from a medium n1 into n2 (eta = n1 / n2) is totally
     reflected: sin_t^2 = eta^2 (1 - cos_i^2) at or above 1. The one test of it: the refraction's direction
-    (``refract``) and the Fresnel shares (a reflectance of 1 there) read this same expression."""  # noqa: D205, D209
+    (``refract``) and the Fresnel shares (a reflectance of 1 there) read this same expression."""
     return eta * eta * (1.0 - cos_i * cos_i) >= 1.0
 
 

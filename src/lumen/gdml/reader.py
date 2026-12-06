@@ -45,22 +45,13 @@ import numpy as np
 
 from lumen.format import solids as catalogue
 from lumen.gdml.lexical import BIG_EXPONENT, LONG_LITERAL, NUMBER, SKIP_LITERALS, TINY
+from lumen.gdml.repair import REPAIRS
 from lumen.gdml.units import UNIT_TABLE, UNITS, is_literal
 from lumen.units import ENERGY_EV, LENGTH_M, MM_PER_M, exact
 
 
 class GDMLError(ValueError):
     """A GDML file lumen cannot read as Geant4 would: the message names the element and the reason."""
-
-
-def refused(kind: str) -> str:
-    """Return the tail of a GDMLError for what Geant4 refuses: the repair (``lumen.gdml.repair.REPAIRS``) or none."""
-    from lumen.gdml.repair import REPAIRS
-
-    if kind not in REPAIRS:
-        return "Geant4 refuses it too"
-    return (f"Geant4 refuses it too; the repair {kind!r} ({REPAIRS[kind]}) writes a copy Geant4 and lumen both read: "
-            "python -m lumen.gdml.repair SRC DST, then convert DST")  # fmt: skip
 
 
 FUNCS = {
@@ -392,8 +383,13 @@ class GDMLDocument:
         self._defs = {}
 
     def refuse(self, kind, where):
-        """Raise the GDMLError of what Geant4 refuses (``kind``: a repair of ``lumen.gdml.repair``, or another)."""
-        raise GDMLError(f"gdml {self.path}: {where}: {refused(kind)}")
+        """Raise the GDMLError of what Geant4 refuses (measured: ``tests/data/gdml_repairs``), naming the repair
+        ``kind`` where there is one (``lumen.gdml.repair.REPAIRS``)."""
+        msg = f"gdml {self.path}: {where}: Geant4 refuses it too"
+        if kind in REPAIRS:
+            msg += (f"; the repair {kind!r} ({REPAIRS[kind]}) writes a copy Geant4 and lumen both read: python -m "
+                    "lumen.gdml.repair SRC DST, then convert DST")  # fmt: skip
+        raise GDMLError(msg)
 
     # ---- numbers
     def num(self, s, what):
@@ -405,7 +401,7 @@ class GDMLDocument:
 
     def integer(self, s, what):
         """Return an integer expression's value, refusing one with a fractional part, as Geant4 does
-        (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N)."""  # noqa: D205, D209
+        (G4GDMLEvaluator::EvaluateInteger, a FatalException: matrix coldim, composite n, isotope Z and N)."""
         v = self.num(s, what)
         if v != int(v):
             raise GDMLError(f"{what}: {s!r} is expected to have an integer value (G4GDMLEvaluator::EvaluateInteger)")
@@ -413,7 +409,7 @@ class GDMLDocument:
 
     def unit(self, name, category, what):
         """Return a unit attribute's value in Geant4's internal units: a name of Geant4's units table, looked up
-        exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any)."""  # noqa: D205, D209
+        exactly (``UNIT_TABLE``), of ``category`` where Geant4's reader checks it (None: any)."""
         if name not in UNIT_TABLE:
             raise GDMLError(f"gdml {self.path}: {what}: unit {name!r} is not a name in Geant4's units table (an "
                             "attribute holds a unit's name, not an expression): Geant4 refuses it "
@@ -438,7 +434,7 @@ class GDMLDocument:
 
     def vec(self, el, kind, checked=True):
         """Return a position (m), rotation (rad) or scale element's three values. The unit's category is checked in a
-        ``<define>`` (G4GDMLReadDefine::PositionRead, RotationRead), not inline (``checked`` False: VectorRead)."""  # noqa: D205, D209
+        ``<define>`` (G4GDMLReadDefine::PositionRead, RotationRead), not inline (``checked`` False: VectorRead)."""
         what = f"{tag(el)} {el.get('name')!r}"
         if kind == "scale":
             return tuple(self.num(el.get(a, "1"), what) for a in ("x", "y", "z"))
@@ -610,9 +606,8 @@ class GDMLDocument:
         except GDMLError as e:
             raise GDMLError(f"gdml {self.path}: matrix {nm!r}: {e}") from None
         if not all(math.isfinite(v) for v in vals):
-            self.refuse(
-                "not_finite", f"matrix {nm!r}: a value evaluates to {next(v for v in vals if not math.isfinite(v))}"
-            )
+            bad = next(v for v in vals if not math.isfinite(v))
+            raise GDMLError(f"gdml {self.path}: matrix {nm!r}: a value evaluates to {bad}")
         self.ev.matrices[nm] = (cd, vals)
         self.matrix_text[nm] = toks
 
@@ -778,12 +773,9 @@ class GDMLDocument:
     def _facets(self, el, s, what):
         if s.type == "tet":
             refs = [el.get(f"vertex{i}") for i in range(1, 5)]
-        else:
-            refs = []
-        for r in refs:
-            if r not in self.positions:
-                raise GDMLError(f"{what}: vertex {r!r} is not defined")
-        if s.type == "tet":
+            for r in refs:
+                if r not in self.positions:
+                    raise GDMLError(f"{what}: vertex {r!r} is not defined")
             s.tet = (refs, self.unit(el.get("lunit", "mm"), "Length", f"{what} lunit"))
             return
         for c in el:

@@ -44,7 +44,7 @@ class HistogramLayout(NamedTuple):
     # the cells of one sensor in one block
     def kinds(self) -> tuple:
         """Return the output kinds of the group: charge, on a timed grid time, over_q and over_qt, and charge2 (the
-        charge cells' per-photon second moment)."""  # noqa: D205, D209
+        charge cells' per-photon second moment)."""
         return ("charge", "time", "over_q", "over_qt")[: 4 if self.grid.nt else 1] + ("charge2",)
 
     def lead(self, kind: str) -> int:
@@ -64,7 +64,7 @@ class HistogramLayout(NamedTuple):
 class Readout(NamedTuple):
     """What is built from the records: ``emits(dep, weights)`` the (output, cell, value) adds of one record, each
     times its row weight by ``lumen.run.rebuild``; ``outputs()`` {name: (cells, exact)}; ``moments(dep, weights)``
-    (None: none) the (output, cell, value) adds whose per-photon sum per cell is squared (``lumen.run.rebuild``)."""  # noqa: D205, D209
+    (None: none) the (output, cell, value) adds whose per-photon sum per cell is squared (``lumen.run.rebuild``)."""
 
     emits: Any
     outputs: Any
@@ -73,7 +73,7 @@ class Readout(NamedTuple):
 
 class Block(NamedTuple):
     """One launch of the readout: per group its sensors [b0, b1) in the group (None: none of it), and whether it builds
-    the detector's arrivals."""  # noqa: D205, D209
+    the detector's arrivals."""
 
     spans: tuple
     arrivals: bool = True
@@ -100,7 +100,7 @@ def readout(layouts, block: Block | None = None) -> Readout:  # noqa: C901, PLR0
     same). With ``events`` E > 0 every output is per event, event-major (charge (E s *axes), time (E s *delay_axes nt),
     over (E s *delay_axes 2), arrival (E S), arrival_t (E S)), the event the record's label; a label outside [0, E)
     fills none.
-    """  # noqa: D205
+    """
     rs = tuple(layouts)
     if len({(r.n_sensors if r.index is None else len(r.index), r.events) for r in rs}) != 1:
         raise ValueError("readout: the groups' layouts differ in events or in the detector's sensors")
@@ -127,22 +127,18 @@ def readout(layouts, block: Block | None = None) -> Readout:  # noqa: C901, PLR0
             pos = jnp.where((pos >= span[0]) & (pos < span[1]), pos - span[0], -1)
         return pos
 
-    def charge_adds(r, x, span, dep, kind="charge"):  # the charge cells' adds (q d per cell weight)
-        g, cells = r.grid, (span[1] - span[0]) * r.per("charge")
-        idx, w = charge_cells(dep._replace(sensor=local(r, span, dep)), g)
+    def group_adds(r, x, span, dep, weight=None, kind="charge"):
+        """Return the record's adds to its charge cells (output ``kind``: "charge" or its moment "charge2"), and to
+        "charge" on a timed grid its time nodes and overflow, weighted by ``weight`` (``detection_weight``)."""
+        g, s = r.grid, span[1] - span[0]
+        hdep = dep._replace(sensor=local(r, span, dep))  # the group's sensors, at their position in the block
+        idx, w = charge_cells(hdep, g)
         eb = ev_block(dep)
         qd = dep.q * dep.inv_an if g.normalise else dep.q  # the normalisation stage: over A_n (Grid.normalise)
-        return [(f"{kind}{x}", jnp.where(ok(idx[m], eb), idx[m] + eb * cells, -1), qd * w[m]) for m in range(len(w))]
-
-    def group_adds(r, x, span, dep, weight):
-        g, s = r.grid, span[1] - span[0]
-        adds = charge_adds(r, x, span, dep)
-        if g.nt:
+        cells = s * r.per("charge")
+        adds = [(f"{kind}{x}", jnp.where(ok(idx[m], eb), idx[m] + eb * cells, -1), qd * w[m]) for m in range(len(w))]
+        if g.nt and kind == "charge":
             nodes, over = (s * r.per(k) for k in ("time", "over_q"))  # one block of each kind
-            hdep = dep._replace(sensor=local(r, span, dep))  # the group's sensors, at their position in the block
-            idx, w = charge_cells(hdep, g)
-            qd = dep.q * dep.inv_an if g.normalise else dep.q
-            eb = ev_block(dep)
             ti, tw, oi, ow = time_cells(hdep, g)
             q = qd * detection_weight(g, weight, idx, w)
             adds += [(f"time{x}", jnp.where(ok(ti[m], eb), ti[m] + eb * nodes, -1), q * tw[m])
@@ -187,9 +183,9 @@ def readout(layouts, block: Block | None = None) -> Readout:  # noqa: C901, PLR0
     def moments(dep, weights=()):
         """Return the moment adds of one record: its charge cells' ("charge2:<k>", as "charge:<k>"), and with the
         arrivals its arrival ("arrival2") and its pe at the acceptance ``weights`` ("pe2": q times the acceptance read
-        at its charge cells, as ``detection_weight``; the efficiency is the readout's, after)."""  # noqa: D205, D209
+        at its charge cells, as ``detection_weight``; the efficiency is the readout's, after)."""
         tws = dict(zip(sfx, _group_weights(rs, weights, need=False), strict=True))
-        out = [a for r, x, sp in on for a in charge_adds(r, x, sp, dep, "charge2")]
+        out = [a for r, x, sp in on for a in group_adds(r, x, sp, dep, kind="charge2")]
         if block.arrivals:
             pe_v = jnp.float32(0.0)
             for r, x in zip(rs, sfx, strict=True):  # the record's sensor is in at most one group
@@ -218,13 +214,19 @@ ARRIVALS = ("arrival", "arrival_t", "arrival2", "pe2")  # the readout's outputs 
 
 def sensor_cells(r: HistogramLayout) -> int:
     """Return one sensor's exact cells in a group's readout: the charge cells and their moment, the time nodes and their
-    overflow."""  # noqa: D205, D209
+    overflow."""
     return sum(r.size(k, 1) for k in r.kinds())
 
 
 def cell_count(layouts) -> int:
     """Return the exact cells of the whole readout of ``layouts``: every group's histograms and the arrivals."""
     return sum(c for c, _ in readout(tuple(layouts)).outputs().values())
+
+
+def histogram_cells(layouts) -> int:
+    """Return the cells of the groups' histograms of ``layouts`` (``histograms``' arrays: every output but the
+    arrivals)."""
+    return sum(c for k, (c, _) in readout(tuple(layouts)).outputs().items() if k not in ARRIVALS) if layouts else 0
 
 
 MAX_CELLS = (1 << 31) - 1  # a launch's cells of one output are int32 indices (``readout``): below 2^31 each
@@ -235,10 +237,12 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
     cells (``sensor_cells``, and the arrivals in the first) fit in ``budget`` bytes (``tm.max_cells``: with a
     derivative's tangent cells) and every output's cells stay int32 indices (``MAX_CELLS``). One launch when
     everything fits; MemoryError when one sensor does not. ``budget`` is the launch's share of the memory
-    (``lumen._memory.share``). The readout runs in a power of two of launches' worth of cells, each 1/n of them (and
-    a sensor): the plan, and so the launches it compiles, depends on the free memory only through n, so runs whose
-    free bytes differ by less than a factor of two reuse one plan (a plan that followed the free bytes compiled new
-    launches at each run: Hyper-K's outer detector charge check, 10.4 s per call against 3.1 s)."""  # noqa: D205, D209
+    (``lumen._memory.Plan.readout``). The readout runs in a power of two of launches' worth of cells, each 1/n of them
+    (and a sensor; ``lumen._memory.pieces``): the plan, and so the launches it compiles, depends on the free memory
+    only through n, so runs whose free bytes differ by less than a factor of two reuse one plan (a plan that followed
+    the free bytes compiled new launches at each run: Hyper-K's outer detector charge check, 10.4 s per call against
+    3.1 s)."""
+    from lumen import _memory
     from lumen.run import resolve_backend
 
     rs = tuple(layouts)
@@ -250,8 +254,8 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
                           "indices reach: fewer events per run")  # fmt: skip
     used = len(ARRIVALS) * max(rs[0].events, 1) * n_all  # the arrivals' cells, in the first launch
     total = used + sum(sensor_cells(r) * r.n_sensors for r in rs)
-    if total > cap > 0:  # n launches' worth, n a power of two: each 1/n of the cells, and a sensor for the packing
-        n = 1 << (-(-total // cap) - 1).bit_length()
+    if total > cap > 0:  # n launches' worth: each 1/n of the cells, and a sensor for the packing
+        n = _memory.pieces(total, cap)
         cap = min(cap, -(-total // n) + max(sensor_cells(r) for r in rs))
     blocks, cur = [], [None] * len(rs)
     for k, r in enumerate(rs):
@@ -281,7 +285,7 @@ def plan(layouts, budget: float, derivative: bool, backend) -> tuple:
 def place(layouts, block: Block, out: dict, cells: dict | None) -> dict:
     """Return the readout's cells of every group (``readout``'s names, its sensors in order; None: none yet, zeros)
     with one launch's outputs ``out`` (of ``block``) added at its sensors, in place: the cells of several blocks, or
-    of several chunks, need no copy beside them. A block of everything into no cells is its own output."""  # noqa: D205, D209
+    of several chunks, need no copy beside them. A block of everything into no cells is its own output."""
     rs = tuple(layouts)
     if cells is None and block == full(rs):
         return dict(out)
@@ -312,7 +316,7 @@ def _add_at(cells, part, shape):
 
 def _group_weights(rs, weights, need: bool = True) -> tuple:
     """Return one acceptance weight per group (None where none is given); refuse a weighted grid without them
-    (``need``: the time histogram reads them; the pe moment reads them where given)."""  # noqa: D205, D209
+    (``need``: the time histogram reads them; the pe moment reads them where given)."""
     if need and any(r.grid.weighted for r in rs) and len(weights) != len(rs):
         raise ValueError("readout: a weighted time histogram reads its QE x CE from the run's weights (one per "
                          f"group, lumen.run.run): got {len(weights)} for {len(rs)} groups")  # fmt: skip
@@ -322,7 +326,7 @@ def _group_weights(rs, weights, need: bool = True) -> tuple:
 def detection_weight(g, tw, idx, w):
     """Return a deposit's detection weight on a weighted grid: ``tw`` (the acceptance per charge cell of the
     run's values, ``lumen.run.run``'s ``weights``) read at its charge cells ``idx`` with their weights ``w``
-    (``charge_cells``), as the readout reads the charge histogram; 1 on a grid without."""  # noqa: D205, D209
+    (``charge_cells``), as the readout reads the charge histogram; 1 on a grid without."""
     if not g.weighted:
         return 1.0
     la = jnp.maximum(idx, 0) % g.n_cells  # the cell of each index within its sensor
@@ -354,7 +358,7 @@ def histograms(r: HistogramLayout, outputs, model, group: str, gate, suffix: str
 @functools.partial(jax.jit, static_argnums=0)
 def _histogram_arrays(r: HistogramLayout, charge, *rest) -> tuple:
     """Return a group's histogram arrays from its cells (``kinds``' order): (charge, charge2), or (charge, charge2,
-    time, late, early)."""  # noqa: D205, D209
+    time, late, early)."""
     g, s = r.grid, r.n_sensors
     ev = (r.events,) if r.events else ()
     charge, charge2 = (a.reshape(*ev, s, *g.shape) for a in (charge, rest[-1]))

@@ -179,7 +179,7 @@ Every error names the file or the record, and the field. A few of them:
 | `materials 'Water' is defined in materials.yaml and in more.yaml` | keep one definition |
 | `materials.Water.properties.ABSLENGTH: a table gives its energies (energy, eV) or wavelengths (wavelength_nm)` | add `energy:` or `wavelength_nm:` |
 | `material 'Water'.ABSLENGTH: energies must be strictly ascending with >= 2 knots (got ...)` | sort the table |
-| `border surface 'Cathode_top': physvol 'PMT_tpo' names 0 physical volumes; ...` | name an existing placement |
+| `border surface 'Cathode_top': no physical volume is named 'PMT_tpo'` | name an existing placement |
 | `placement 'PMT_south'.rotation: a rotation matrix is orthonormal with determinant +1 ...` | fix the matrix; a mirror image is `scale` |
 
 The structural checks are those of a GDML file ([errors](../reference/errors.md), "Converting the GDML"); a YAML

@@ -1,6 +1,7 @@
 """Helpers the unit tests share that the package itself does not use: reports, checks and literal forms of lumen's
 own pieces, kept out of src so that the package carries only what it runs."""
 
+import jax
 import jax.numpy as jnp
 import numpy as np
 
@@ -15,6 +16,12 @@ from lumen.surfaces import types as stypes
 
 T_FAR = 1e3  # m: oracle_first_visible's ray length
 DN_FLOOR = 1e-3  # mismatch: |d.n| below this is taken as this (grazing crossings)
+
+
+def grid_uniforms(seed, n):
+    """Return (n, 3) uniforms on the grid ``facets.seed_key`` reads exactly (cell centres of 2^-23)."""
+    u = jax.random.uniform(jax.random.PRNGKey(seed), (n, 3), jnp.float32, 1e-7, 1 - 1e-7)
+    return ((u * 2.0**23).astype(jnp.int32).astype(jnp.float32) + 0.5) * 2.0**-23
 
 
 # ---------------------------------------------------------------------------------------------------------- optics

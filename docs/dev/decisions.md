@@ -424,3 +424,86 @@ non-polished branch projects the state onto TE or TM). No shipped detector has a
 alternative is one line (`types._complex` returning the mirror's amplitudes).
 **Where.** `surfaces/types.py` (`_complex`), `surfaces/polar.py` (conventions).
 **Revisit.** If a detector with a complex-index cathode behind a parallel window is validated against Geant4.
+
+## 32. Memory: one plan from the free bytes and each part's statement
+
+**Decision (unreleased).** Every count a run decides (photons per launch, record slots, readout blocks of sensors, a
+readout stage's blocks of rows) comes from one plan (`_memory.Plan`): the bytes free on the run's device, read once
+per run, and the bytes each part states, counted once per copy the run holds (a derivative's tangents, every
+jax.vmap member). One launch may take all of the free bytes beside what the run keeps on the host, and half of them
+in a GPU's pool (`_memory.SHARE`, `split`). A readout stage states its rows for a derivative (`detection.DERIVATIVE`,
+2: each array with its tangent or cotangent), since it cannot know whether one follows. The record slots a launch of
+a shape needed are kept between runs (`api._SLOTS`) as the next run's first guess. tallymap's statements are used as
+they are (0.9.3).
+**Why.** Measured with forced small limits (a Slurm memory request on the CPU, `XLA_PYTHON_CLIENT_MEM_FRACTION` on an
+A100), Super-K, SBND and the example tank, values, gradients and two vmap members, launches and readout blocks
+several each:
+- The host needs no half. CPU runs planned at all of their free bytes (6 GB job) ran within them, measured peak over
+  planned bytes 0.99 at most (Super-K gated to 9 us, four readout blocks), 0.90 for 2^20 photons, 0.41 to 0.47 for
+  gradients. The CPU's buffers come from the operating system page by page; there is no pool to split.
+- A GPU's pool can be split: Hyper-K's outer detector on an A100 (memory fraction 0.8) asked for a 25.31 GB readout
+  buffer with 28.48 GB free whose largest piece was 25.22 GB. Super-K gated to 9 us (2^18 photons, a launch past
+  its first slots run again) on an A100 limited to 1.98 GB: planned at all of the free bytes, its plan of 1.89 GB ran
+  out of device memory allocating 0.93 GB; planned at half, it ran (32 readout blocks, peak 1.92 GB). JAX states no
+  largest free piece, so the plan cannot ask for it; half the free bytes leaves room for the split that one kept
+  array between freed buffers makes.
+- Stages under a derivative hold more than their value's rows: XLA's compiled temp bytes over the rows the value
+  states reach 1.06 for a jvp and 1.69 (hits_nll) and 1.54 (expected_hits) for a gradient on the CPU (50 sensors);
+  stated for a derivative, all are within (`tests/unit/test_memory.py`).
+- vmap members were not counted for the readout's cells, the held records or the readout blocks: Super-K with two
+  vmap members was killed at a 6 GB limit; counted, it ran with a peak of 3.93 of 5.76 GB.
+- A relaunch is not cheap: a run whose first launch overflows its slots runs that launch again. Super-K on an A100,
+  with the slots kept vs without: 2^16 photons 0.072 vs 0.10 to 0.12 s, 2^18 0.154 vs 0.287 s, 2^20 0.518 vs 1.005 s,
+  gradient 2^18 0.50 vs 0.64 s; on the CPU 2^16 1.2 to 1.4 vs 2.7 to 5.4 s. So `_SLOTS` stays.
+- The counted mode of `run.trace` (slots from the count, retraced per launch) was slower than the loop at room: Super-K
+  2^16 3.0 vs 1.3 s, gradient 2^18 21.9 vs 5.7 s on the CPU. It is removed; a trace always takes its capacity.
+- Records and the readout were planned apart: a run could give its records the readout's bytes and then not fit one
+  readout launch (RecordsUnknown at 34 MB in 0.2.3 for a run that fits). The slots now leave the readout's least
+  launch its share (`Plan.slots`).
+- The run's end was the one allocation sized outside the share: its histograms (a copy of the groups' cells, in
+  their shapes; donating the cells does not help, XLA aliases only buffers of one shape) beside the kept cells were
+  checked as "twice the cells". On an A100 limited to 1.98 GB, Super-K gated to 9 us held exactly the cells (0.947 GB)
+  before them and 0.970 GB more after them, for 0.946 GB of arrays (XLA's GPU memory analysis: 528 B of temp), a
+  peak of 1.924 GB over the 1.893 GB stated: the pool gave the 0.93 GB time histogram a larger free piece. The end is
+  now stated from its shapes (`fill.histogram_cells`) and within its share (`Plan.start`): that run is refused with
+  a MemoryError, and runs from 2.96 GB, peak 1.898 GB.
+**Known cost.** Under jax.jit or jax.vmap a launch's slots are its room (the count cannot reach the host first); on a
+large host that is many slots (Super-K, two vmap members, CPU: 2^27 slots, 18.8 GB peak, 19 s). A readout stage does
+not see vmap members (it plans per member from JAX's default device's free bytes).
+**Where.** `_memory.py`; `api.py` (`run`, `_least_readout`), `run.py` (`run`, `records_room`, `readout_bytes`),
+`readout/detection.py` (`rows_map`, `DERIVATIVE`), `readout/fill.py` (`plan`), `readout/hits.py` (`_hit_row_bytes`);
+`tests/unit/test_memory.py`, `tests/unit/test_api.py`, `tests/physics/test_memory_gpu.py`.
+**Revisit.** If JAX states its pool's largest free piece (plan from it instead of the half), or a GPU run planned at
+the half is measured to fail or to run far below it.
+
+## 33. The time split is the time spread's
+
+**Decision (0.2.4).** Each time-spread form states the split whose error bound holds for it (`split`, a class
+attribute; `lumen.readout.grid.SPLITS`), and the grid carries it (`Grid.split`) to the time histogram's cells
+(`_time_weights`) and to a delay table's taps (`delay_taps`). A smooth spread (Gaussian, EMG) keeps the four-node
+cubic Lagrange split at sigma / 4. A table spread (uniform within bins) takes the two-node linear split, at a sixteenth
+of its narrowest bin (`TableTTS.min_width`). `sample` refuses a density negative beyond the readout's own
+floating-point rounding (`detection.density_rounding`), not beyond a fixed share.
+**Why.** The cubic split (bb44795, ported from lumen-b1; a linear option at sigma / 10 was dropped in 0.2.0) keeps a
+deposit's moments to the third, so for a smooth spread its error is fourth order: the fewest nodes for an accuracy.
+Its outer weights are negative, which a smooth spread folds away; a table's steps are not smooth at any spacing, so
+the cubic overshoots them into negative node mass that the fold passes through: SBND's X-ARAPUCAs went 3e-3 of
+their light negative and `sample` refused both groups. One non-negative split for every spread was measured and
+rejected: at sigma / 4 it biases PMT and water Cherenkov timing fits by 0.3 to 1.4 statistical sigma (linear or cubic
+B-spline) and needs at least four times the nodes to match the cubic. Table nodes at one per bin left the X-ARAPUCA
+hit likelihood 15 to 550 off its value at a 64th of a bin; at a quarter bin 3.1 to 5.4, at a sixteenth within 0.8
+(events of 6,000 to 20,000 hits; light within 0.02 ns of one instant, 7,000 hits: still 5.0). The hit likelihood reads the intensity at each hit's time; light arriving within a
+fraction of a bin makes it step at each table edge, which any node grid moves by up to a node spacing, so the error
+falls as dt (a toy: 0.0037, 0.0024, 0.0007, 0.0002 per hit at 1, 1/4, 1/16, 1/64 bin). A bin-integrated density
+would be exact under the linear split with nodes on the table's edges, but a sensor's `t_offset` is a fitted value,
+so no static grid stays aligned, and the hit likelihood is not binned. At a sixteenth SBND's X-ARAPUCA time
+histograms are 0.081 GB; with the hit likelihood, its gradient and notebook 04's Fisher step the run peaks at
+4.55 GB on a 2080 Ti. In float64 the leftover
+negatives of every group are 1e-15 of the total (float32: about 1e-6), so they are rounding: the check compares them
+with the rounding bound of the convolutions (Higham's FFT bound), which a split's genuine overshoot exceeds.
+**Where.** `readout/grid.py` (`SPLITS`, `Grid.split`, `_time_weights`, `node_spacing`), `sensors/components.py`
+(each form's `split`, `TableTTS.min_width`, `delay_taps`), `sensors/value_sets.py` (`grid`), `readout/detection.py`
+(`density_rounding`, `fft_rounding`), `readout/events.py` (`sample`).
+**Revisit.** If a derivative moves photon times through the split (none does in 0.2: the arrival-time derivatives are
+pending), check the linear split's time derivative (exact for the discretised model, 0.8 % off the continuous one at
+sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).

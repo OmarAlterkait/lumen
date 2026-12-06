@@ -63,7 +63,9 @@ select = ["E", "F", "W", "I", "B", "N", "ICN", "D", "C901", "PLR0912", "PLR0913"
           "PGH004", "RUF100"]
 # N806: short uppercase math names (R, T, Es) are allowed inside a function whose docstring has a Notation line
 # (docs/dev/style.md, rule 1); ruff cannot see the Notation line, so review enforces it.
-ignore = ["N806"]
+# D205, D209: a docstring's summary may run over several lines and end with its closing quotes on the last line
+# (the house style, docs/dev/style.md rule 5)
+ignore = ["N806", "D205", "D209"]
 
 [tool.ruff.lint.per-file-ignores]
 "src/lumen/_env.py" = ["TID251"]

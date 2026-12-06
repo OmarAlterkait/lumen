@@ -27,7 +27,7 @@ CALLBACKS = ("pure_callback", "io_callback", "callback")  # host callbacks (jax.
 
 def chi2_passes(chi2_ndf, ndf, null=1.0, var=2.0) -> bool:
     """Return whether a chi2 / ndf is within three standard deviations above its null: ``null`` the mean of one term
-    and ``var`` its variance under the null (1 and 2: Pearson terms of known variance)."""  # noqa: D205, D209
+    and ``var`` its variance under the null (1 and 2: Pearson terms of known variance)."""
     return bool(ndf == 0 or chi2_ndf <= null + 3.0 * np.sqrt(var / ndf))
 
 
@@ -54,7 +54,7 @@ def no_callbacks(what, fn, *args):
 
 def check_lobe(lobe, p, what="lobe"):
     """Check a bulk lobe: at most 3 uniforms, plain JAX, its sampler against its density (chi^2 in the cosine about
-    the incoming direction, ``chi2_passes``) and the density's normalisation."""  # noqa: D205, D209
+    the incoming direction, ``chi2_passes``) and the density's normalisation."""
     import jax
     import jax.numpy as jnp
 

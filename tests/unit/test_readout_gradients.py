@@ -28,11 +28,15 @@ VARIANTS = {
 
 
 def _setup(name):
-    m = toys.model(**VARIANTS[name])
+    over = dict(VARIANTS[name])
+    # the cross-talk inside its range: a central difference about 0, the range's end, would leave it (its derivative
+    # at 0, one-sided: test_readout_charge)
+    over["charge"] = dict(over.get("charge", toys.toy_set()["charge"]), crosstalk=0.05)
+    m = toys.model(**over)
     h = toys.hist(m, n=300, n_sensors=3, t0=30.0, spread=2.0)
     p0 = toys.params(m)
     ev = rd.sample(h, p0, seed=2)
-    data = rd.Hits.from_list(ev.hits["sensor"], ev.hits["t"], ev.hits["q"], 3)
+    data = ev.hits
     rng = np.random.default_rng(1)
     wts = rng.standard_normal((2, 3, 60))
     return m, h, p0, data, wts

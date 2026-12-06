@@ -1,6 +1,7 @@
 """Convert, load, parameters and calibrations, on a small toy detector."""
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -78,7 +79,7 @@ def test_a_detector_volume_where_no_material_has_rindex_is_refused_at_convert(tm
 def test_convert_and_load(converted):
     det = lumen.load(converted)
     assert det.file.detector_volume == "TankLV"
-    assert len(det.sensor_set.ids) == 2 and det._columns["ids"] == list(det.sensor_set.ids)
+    assert len(det.sensor_set.ids) == 2
     assert "recipe" in det.file.provenance and "toy" in repr(det)
     assert det.parts.optics.n_classes >= 2
 
@@ -241,8 +242,8 @@ def test_sensor_table_follows_the_arrivals_order(converted):
     n = len(det.parts.optics.sensor_pvs)
     assert t.name == list(det.parts.optics.sensor_pvs) and t.position.shape == (n, 3)
     np.testing.assert_allclose(np.linalg.norm(t.axis, axis=1), 1.0, rtol=1e-6)
-    at = {pv: i for i, pv in enumerate(det._columns["ids"])}  # the id map's columns, in the arrivals' order
-    assert all(t.columns[k] == [v[at[pv]] for pv in t.name] for k, v in det._columns.items() if k != "ids")
+    at = {pv: i for i, pv in enumerate(det.sensor_set.ids)}  # the id map's columns, in the arrivals' order
+    assert all(t.columns[k] == [v[at[pv]] for pv in t.name] for k, v in det.sensor_set.columns.items())
 
 
 def test_params_set_and_scale_take_traced_values(converted):
@@ -255,6 +256,17 @@ def test_params_set_and_scale_take_traced_values(converted):
     np.testing.assert_allclose(np.asarray(v), 2.0 * np.asarray(p0[key].value))
     with pytest.raises(ValueError, match="outside"):
         p0.scale(key, -1.0)
+
+
+def test_a_table_property_is_set_with_lumen_table_which_its_error_names(converted):
+    """A number for a table property is refused with the remedy: ``lumen.Table`` at the key's energies (exported at
+    the top level), or ``Params.scale``."""
+    p0 = lumen.load(converted).params()
+    key = "materials/Water/ABSLENGTH"
+    with pytest.raises(ValueError, match=r"needs a lumen\.Table.*Params\.scale"):
+        p0.set(key, 80.0)
+    q = p0.set(key, lumen.Table(p0[key].energy, np.full(len(p0[key].energy), 80.0)))
+    np.testing.assert_allclose(np.asarray(q[key].value), 80.0)
 
 
 def test_the_nominal_calibration_has_one_name(converted):
@@ -337,14 +349,15 @@ def test_a_run_s_photon_counts_are_positive_whole_numbers(converted):
 
 
 def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
-    """Before launch the device's free bytes pay the readout's float32 cells (and the derivative's tangents) until
-    they are made, and must hold them twice (the histograms at the run's end); a launch's records and a readout
-    block take their share (``lumen._memory.share``: half) of what is left, the records at tallymap's stated bytes
-    (``tm.max_cells``; a jax.vmap's members' records held beside one launch), the blocks beside the records the launch
-    holds. A launch with values starts at one slot per row, then the counts' power of two; under a trace the slots
-    are the most its share holds; records= is the power of two at or above it, a MemoryError when it does not fit;
-    not one slot is RecordsUnknown."""
-    import jax.numpy as jnp
+    """One read of the free bytes plans a run (``lumen._memory.Plan``): the histograms built at the run's end (a copy
+    of the groups' cells, ``fill.histogram_cells``) must fit their share beside the readout's float32 cells; the photons
+    per launch are halved until their rows fit their share beside the cells; a launch's record slots are the most
+    whose launch (tallymap's statement, ``tm.max_cells``; a jax.vmap's members' records held beside one launch) fits
+    its share beside the cells and its rows, and whose records, held after it, leave the readout's least launch its
+    share; a readout launch takes its share beside the records held.
+    A launch with values starts at one slot per row, then the counts' power of two; under a trace the slots are the
+    most its share holds; records= is the power of two at or above it, a MemoryError when it does not fit; not one
+    slot is RecordsUnknown."""
     import tallymap as tm
 
     from lumen import _memory, api
@@ -353,48 +366,74 @@ def test_the_memory_plan_is_the_layout_s_own(converted, monkeypatch):
     from lumen.readout import grid as ro
 
     det = lumen.load(converted)
-    lay = api._layouts(det, None)
-    r = tuple(x.layout for x in lay)
-    cells = sum(c for c, _ in fill.readout(r).outputs().values())
+    r = tuple(x.layout for x in api._layouts(det, None))
     fields = runner.record_fields((), False)
-    free = [0.0]
+    floats = fill.cell_count(r) * ro.CELL_BYTES  # the run's float32 cells
+    hist = fill.histogram_cells(r) * ro.CELL_BYTES  # their histograms at the run's end
+    assert 0 < hist < floats  # (the arrivals are not histograms)
+    least = api._least_readout(r, False, "auto")
+    slot = sum(np.dtype(dt).itemsize for _, dt in fields)
+    free = [floats + 4 * least]
     monkeypatch.setattr(_memory, "free", lambda backend: free[0])
-    floats = cells * ro.CELL_BYTES  # the run's float32 cells
+
+    def start(f, kept=floats, batch=1, end=0.0):
+        free[0] = f
+        return _memory.Plan.start(
+            "auto",
+            kept=kept,
+            least=least * batch,
+            slot_bytes=slot * batch,
+            records=lambda room: runner.records_room(room, fields, False, "auto", batch),
+            end=end,
+        )
+
+    plan = start(floats + 4 * least)
+    k = plan.parts  # the host's memory (the unit tier's): no pool, a launch may take all of it
+    assert k == _memory.split("auto") == 1 and _memory.share(10.0, 4.0, 2) == 3.0 and _memory.share(1.0, 4.0) == 0.0
+    assert plan.free == floats + 4 * least and plan.readout(0.0) == 4 * least / k
+    assert plan.readout(1000.0) == (4 * least - 1000.0) / k
+    assert plan.photons(1 << 20, 1e30) == 1 and plan.photons(1 << 20, 1.0) == 1 << 20
+    assert plan.photons(1 << 20, least / 1000) == 2048  # rows within 4 least, beside a launch: 2048 of them
+    rec = tm.Records(dict(fields), capacity=1)
+    room = plan.slots(0.0)
+    assert room & (room - 1) == 0 and tm.output_memory(rec, "auto", cells=room).total(room) <= 4 * least / k
+    assert room * slot <= 4 * least - k * least  # held after it, the least readout launch fits beside
+    assert plan.slots(least) <= room  # rows beside the launch leave fewer
+    assert start(floats + 4 * least, batch=3).slots(0.0) < room  # 3 jax.vmap members: their records held
+    assert start(1e30).slots(0.0) == runner.MAX_SLOTS == 1 << 30  # tallymap's int32 slots
+    assert _memory.capacity(room, rows=100) == min(128, room)  # values: one slot per row to start
+    assert _memory.capacity(room, rows=100, counted=2) == 2  # then the counts' power of two
+    assert _memory.capacity(room) == room  # traced: the most its share holds
+    assert _memory.capacity(room, records=3) == 4  # given: the power of two at or above it
+    with pytest.raises(runner.RecordsUnknown, match="not one deposit record"):
+        _memory.capacity(0)
+    tiny = start(floats + (k - 0.1) * least)  # the least readout launch does not fit beside one record
+    stated = r"free .* GB \(.*\); the run keeps .* GB of cells .* least launch of .* GB: 0 slots fit"
+    with pytest.raises(runner.RecordsUnknown, match=stated):  # the numbers it decided on
+        _memory.capacity(tiny.slots(0.0), why=tiny.note)
+    with pytest.raises(MemoryError, match="records="):
+        _memory.capacity(room, records=2 * room + 1)
+    assert fill.plan(r, plan.readout(8000.0), False, "auto") == (fill.full(r),)  # one launch
     n_all = r[0].n_sensors if r[0].index is None else len(r[0].index)
     exact = runner.readout_bytes(sum(fill.sensor_cells(x) * x.n_sensors for x in r) + len(fill.ARRIVALS) * n_all,
                                  False, "auto")  # fmt: skip
-    free[0] = floats + 4 * exact
-    assert api._free(lay, False, "auto", made=False) == 4 * exact  # the cells, not made yet
-    assert api._free(lay, False, "auto", made=True) == free[0]  # made: the free bytes count them
-    assert api._free(lay, True, "auto", made=False) == 4 * exact - floats  # tangents
-    assert _memory.share(10.0, 4.0) == 3.0 and _memory.share(1.0, 4.0) == 0.0
-    rec = tm.Records(dict(fields), capacity=1)
-    room = runner.records_room(exact, fields, False, "auto")
-    assert room & (room - 1) == 0 and tm.output_memory(rec, "auto", cells=room).total(room) <= exact
-    assert tm.output_memory(rec, "auto", cells=2 * room).total(2 * room) > exact
-    assert runner.records_room(exact, fields, False, "auto", 3) < room  # 3 jax.vmap members: their records held
-    assert runner.records_room(1e30, fields, False, "auto") == runner.MAX_SLOTS == 1 << 30  # tallymap's int32 slots
-    assert runner.capacity(room, rows=100) == min(128, room)  # values: one slot per row to start
-    assert runner.capacity(room, rows=100, counted=2) == 2  # then the counts' power of two
-    assert runner.capacity(room) == room  # traced: the most its share holds
-    assert runner.capacity(room, records=3) == 4  # given: the power of two at or above it
-    with pytest.raises(runner.RecordsUnknown, match="not one deposit record"):
-        runner.capacity(0)
-    stated = r"free 0\.001 GB \(.*MemAvailable.*\); kept .* fixed \+ .* per record"  # the numbers it decided on
-    with pytest.raises(runner.RecordsUnknown, match=stated):
-        runner.capacity(0, why=lambda: runner.room_note(1e6, 0.0, fields, False, "cpu"))
-    with pytest.raises(MemoryError, match="records="):
-        runner.capacity(room, records=2 * room + 1)
-    held = {"sensor": jnp.zeros(1000, jnp.int32), "q": jnp.zeros(1000, jnp.float32)}
-    assert api._block_budget(4 * exact, held, False) == (4 * exact - 8000) / 2  # its share beside the records
-    assert fill.plan(r, api._block_budget(4 * exact, held, False), False, "auto") == (fill.full(r),)  # one launch
     blocks = fill.plan(r, exact, True, "auto")  # the exact cells' room, with tangents: twice the cells
     spans = [sp for b in blocks for sp in b.spans if sp is not None]
     assert len(blocks) > 1 and sum(b - a for a, b in spans) == sum(x.n_sensors for x in r)
     assert [b.arrivals for b in blocks] == [True] + [False] * (len(blocks) - 1)
-    free[0] = 2 * floats
-    with pytest.raises(MemoryError, match="twice at the run's end"):
-        api._free(lay, False, "auto", made=False)
+    assert start(floats + k * hist, end=hist).end == hist  # the histograms fit their share beside the cells
+    with pytest.raises(MemoryError, match="histograms built from them at the run's end") as e:
+        start(floats + k * hist - 1.0, end=hist)
+    # the bytes it compares (the end against one launch's share) and remedies that act on them: neither the samples
+    # nor the chunk does (0.2.4 advised "a smaller chunk", which failed the same way)
+    assert f"over the {(hist - 1.0) / 1e9:.2f} GB that one launch may take" in str(e.value)
+    assert "do not change these bytes" in str(e.value) and "smaller chunk" not in str(e.value)
+    monkeypatch.setattr(_memory, "_pool", lambda backend: {"bytes_limit": 1.0})  # a GPU's pool
+    with pytest.raises(MemoryError, match="XLA_PYTHON_CLIENT_MEM_FRACTION"):
+        start(floats + k * hist - 1.0, end=hist)
+    pieces = [_memory.pieces(n, m) for n, m in ((10, 10), (10, 9), (10, 5), (10, 4), (10, 1), (3, 1))]
+    assert pieces == [1, 2, 2, 4, 10, 3]  # a power of two, or one unit each
+    assert [_memory.floor2(x) for x in (0.5, 1, 3, 4, 1000.0)] == [0, 1, 2, 4, 512]
 
 
 def test_readout_blocks_are_planned_within_their_share_and_change_no_bit(converted, monkeypatch):
@@ -418,13 +457,13 @@ def test_readout_blocks_are_planned_within_their_share_and_change_no_bit(convert
         ran.append(runner.readout_bytes(sum(c for c, _ in readout.outputs().values()), False, "xla"))
         return rebuild(readout, *a, **k)
 
-    def block_budget(*a):
-        budgets.append(min(real(*a), small))
+    def readout(plan, held):
+        budgets.append(min(real(plan, held), small))
         return budgets[-1]
 
-    real = api._block_budget
+    real = _memory.Plan.readout
     monkeypatch.setattr(runner, "rebuild", launched)
-    monkeypatch.setattr(api, "_block_budget", block_budget)
+    monkeypatch.setattr(_memory.Plan, "readout", readout)
     got = lumen.simulate(det, src, samples=256, seed=4, backend="xla")
     assert budgets and len(ran) >= 2 and max(ran) <= small  # several blocks, each within the budget
     for k in ("arrivals", "arrivals_error", "mean_arrival_time"):
@@ -432,8 +471,7 @@ def test_readout_blocks_are_planned_within_their_share_and_change_no_bit(convert
     for name, h in (want.groups or {}).items():
         for x, y in zip(jax.tree_util.tree_leaves(h), jax.tree_util.tree_leaves(got.groups[name]), strict=True):
             assert np.array_equal(np.asarray(x), np.asarray(y)), name
-    free = _memory.free("xla")
-    assert free > 0 and _memory.share(free) == free / _memory.SHARE
+    assert _memory.free("xla") > 0 and _memory.split("xla") == 1  # the host's memory: no pool
 
 
 def test_record_counts_and_readout_cells_never_wrap_int32():
@@ -461,15 +499,15 @@ def test_record_counts_and_readout_cells_never_wrap_int32():
 
 def test_the_default_chunk_fits_the_records_and_a_given_chunk_is_refused_when_they_do_not(converted, monkeypatch):
     """A launch whose count (tallymap's ``appended``) is more deposit records than fit beside the readout
-    (``_record_room``): the default chunk runs those photons again in smaller launches (the run of that chunk given,
-    to the launches' float32 sum), a given chunk raises a MemoryError naming the counts."""
-    from lumen import api, sources
+    (``lumen._memory.Plan.slots``): the default chunk runs those photons again in smaller launches (the run of that
+    chunk given, to the launches' float32 sum), a given chunk raises a MemoryError naming the counts."""
+    from lumen import _memory, sources
 
     det, n = lumen.load(converted), 512
     src = sources.Point(INSIDE, n_photons=1e3, lam=400.0)
     want = lumen.simulate(det, src, samples=n, seed=2, backend="xla")
     assert dict(want.provenance)["chunk"] == n and int(want.health.records) > 64
-    monkeypatch.setattr(api, "_record_room", lambda *a, **k: 64)
+    monkeypatch.setattr(_memory.Plan, "slots", lambda plan, rows: 64)
     got = lumen.simulate(det, src, samples=n, seed=2, backend="xla")
     size = dict(got.provenance)["chunk"]
     assert size < n
@@ -871,15 +909,14 @@ def test_an_eager_derivative_sizes_its_records_from_the_count(converted, monkeyp
     from tallymap's count (one slot per row to start), never the memory budget of a traced run."""
     import jax
 
-    from lumen import run as runner
-    from lumen import sources
+    from lumen import _memory, sources
 
     det = lumen.load(converted)
     p = det.params()
     key = next(k for k in p if k.endswith("/ABSLENGTH"))
     src = sources.Point(INSIDE, n_photons=1e3, lam=400.0)
-    calls, capacity = [], runner.capacity
-    monkeypatch.setattr(runner, "capacity", lambda room, **k: calls.append(k) or capacity(room, **k))
+    calls, capacity = [], _memory.capacity
+    monkeypatch.setattr(_memory, "capacity", lambda room, **k: calls.append(k) or capacity(room, **k))
     jax.jvp(lambda s: lumen.simulate(det, src, p.scale(key, s), samples=512, seed=1).arrivals.sum(), (1.0,), (1.0,))
     assert calls and all(k.get("rows") is not None for k in calls), calls
 
@@ -924,6 +961,59 @@ def test_a_run_fits_a_ci_runner_s_memory(converted, monkeypatch, tmp_path, backe
     det = lumen.load(converted)
     light = lumen.simulate(det, sources.Point(INSIDE, n_photons=1e3, lam=400.0), samples=256, seed=1, backend=backend)
     assert np.isfinite(np.asarray(light.arrivals)).all() and float(np.asarray(light.arrivals).sum()) > 0
+
+
+@pytest.mark.parametrize("backend", ["cpu", "xla"])
+def test_a_run_at_the_edge_of_its_memory_runs_within_it(tmp_path, monkeypatch, backend):
+    """With the host's available memory pinned at the edge of what a run needs (lumen._env's /proc files), the plan
+    runs the photons in several launches and the readout in several blocks of sensors, and the run's measured peak
+    memory (the process's VmHWM, reset after a first run compiled everything, its end's histograms included) is within
+    the bytes it was given. The light is the one-launch run's, to the launches' float32 sums. Below the cells and
+    their histograms (the run's end, ``fill.histogram_cells``) the run is refused before it starts: a MemoryError."""
+    import jax
+    from test_env import _host
+
+    from lumen import _memory, api, sources
+    from lumen import run as runner
+    from lumen.readout import fill
+    from lumen.run import _jax_on_cpu
+
+    if not _jax_on_cpu():
+        pytest.skip("the host's memory is the run's when JAX runs on the CPU (the unit tier's setting)")
+    det, gate, n = lumen.load(_two_groups(tmp_path)), (0.0, 100.0), 4096
+    src = sources.Point(INSIDE, n_photons=1e3, lam=400.0)
+    want = lumen.simulate(det, src, samples=n, seed=3, gate=gate, backend=backend)
+    r = tuple(x.layout for x in api._layouts(det, gate))
+    n_all = r[0].n_sensors if r[0].index is None else len(r[0].index)  # the least readout launch: the arrivals and
+    least = runner.readout_bytes(len(fill.ARRIVALS) * n_all + max(fill.sensor_cells(x) for x in r), False, backend)
+    one = runner.readout_bytes(fill.cell_count(r), False, backend) - least  # (the largest sensor); the rest of them
+    free = fill.cell_count(r) * 4 + _memory.split(backend) * least + one  # the readout in two blocks, a few slots
+    _host(monkeypatch, tmp_path / "host", "0::/user.slice\n", {}, free / 1e9, resident_gb=0.0)
+    assert _memory.free(backend) == pytest.approx(free, abs=2048)  # (/proc/meminfo's kB)
+    free = _memory.free(backend)
+    launches, blocks = [], []
+    trace, rebuild = runner.trace, runner.rebuild
+    monkeypatch.setattr(runner, "trace", lambda *a, **k: launches.append(k["capacity"]) or trace(*a, **k))
+    monkeypatch.setattr(runner, "rebuild", lambda ro, *a, **k: blocks.append(ro) or rebuild(ro, *a, **k))
+    lumen.simulate(det, src, samples=n, seed=3, gate=gate, backend=backend)  # (compiles every launch's program)
+    launches.clear(), blocks.clear()
+    Path("/proc/self/clear_refs").write_text("5")  # VmHWM := VmRSS
+    rss = lambda k: next(int(x.split()[1]) * 1024 for x in Path("/proc/self/status").read_text().splitlines()  # noqa: E731
+                         if x.startswith(k))  # fmt: skip
+    before = rss("VmRSS:")
+    got = lumen.simulate(det, src, samples=n, seed=3, gate=gate, backend=backend)
+    jax.block_until_ready(got.arrivals)
+    peak = rss("VmHWM:") - before
+    assert len(launches) > 1 and len(blocks) > len(launches), (launches, len(blocks))
+    assert peak <= free, f"{peak / 1e6:.1f} MB measured, {free / 1e6:.1f} MB given"
+    assert dict(got.provenance)["chunk"] < n and int(got.health.records) == int(want.health.records)
+    np.testing.assert_allclose(np.asarray(got.arrivals), np.asarray(want.arrivals), rtol=1e-6)
+    for name, h in want.groups.items():
+        np.testing.assert_allclose(np.asarray(got.groups[name].time), np.asarray(h.time), rtol=1e-5, atol=1e-6)
+    end = (fill.cell_count(r) + fill.histogram_cells(r)) * 4  # the cells and their histograms, at the run's end
+    _host(monkeypatch, tmp_path / "host2", "0::/user.slice\n", {}, (end - 8192) / 1e9, resident_gb=0.0)
+    with pytest.raises(MemoryError, match="histograms built from them at the run's end"):
+        lumen.simulate(det, src, samples=n, seed=3, gate=gate, backend=backend)
 
 
 def test_a_run_s_first_launch_starts_at_the_slots_an_earlier_launch_needed(converted):

@@ -6,8 +6,7 @@
 Pure: returns a new detector file. The keys are those of ``lumen.Params``: ``materials/<M>/<KEY>`` and
 ``surfaces/<S>/<KEY>`` replace a property (a ``Table`` replaces a table, a number a constant),
 ``surfaces/<S>/sigma_alpha`` or ``surfaces/<S>/polish`` the opticalsurface's value (``rules.value_key``).
-``sensors/<group>/<setting>`` keys are values after tracking: they leave the detector file as it is (``sensor_set``
-applies them to a sensor set's settings).
+``sensors/<group>/<setting>`` keys are values after tracking: they leave the detector file as it is.
 
 A table keeps its knot count: a new knot count is a new detector file. One property may be added: a surface property
 the file omits whose Geant4 default the model reads (``lumen.rules.optics.surface_defaults``: TRANSMITTANCE on a
@@ -50,9 +49,12 @@ class ValueRules(NamedTuple):
 def check(key: str, old, new) -> None:
     """Refuse a value ``new`` that changes the structure of ``old`` (a Property, a Table or a number)."""
     old_e = getattr(old, "energy", None)
-    if isinstance(new, Table) != (old_e is not None):
-        raise ValueError(f"{key}: a {'table' if old_e is not None else 'constant'} property needs a "
-                         f"{'Table' if old_e is not None else 'number'}")  # fmt: skip
+    if old_e is not None and not isinstance(new, Table):
+        raise ValueError(f"{key}: a table property needs a lumen.Table(energy, value): new values at its "
+                         "energies are lumen.Table(params[key].energy, values); Params.scale(key, factor) scales "
+                         "them")  # fmt: skip
+    if old_e is None and isinstance(new, Table):
+        raise ValueError(f"{key}: a constant property needs a number")
     if old_e is not None:
         es, vs = np.shape(new.energy), np.shape(new.value)
         if es != np.shape(old_e) or vs != es:
@@ -132,12 +134,3 @@ def apply(df: schema.DetectorFile, values, rules: ValueRules) -> schema.Detector
             recs[name] = dataclasses.replace(rec, properties={**rec.properties, **reps}, **extra)
         out[section] = recs
     return dataclasses.replace(df, materials=out["materials"], surfaces=out["surfaces"])
-
-
-def sensor_set(sset, values):
-    """Return the sensor set with each group setting that ``values`` holds (``sensors/<group>/<setting>``) replaced."""
-    groups = tuple(dataclasses.replace(g, settings={k: float(values[f"{SENSOR_PREFIX}{g.name}/{k}"])
-                                                    if f"{SENSOR_PREFIX}{g.name}/{k}" in values else v
-                                                    for k, v in g.settings.items()})
-                   for g in sset.groups)  # fmt: skip
-    return dataclasses.replace(sset, groups=groups)

@@ -132,7 +132,7 @@ class _Solids:
 
 def _paths(scene, nav):
     """Return per navigator id (a volume, n: none, then each mesh at n + 1 + k) its detector-file placement path (the
-    lowering's ``Placement.source``s), in the navigator's order (``scene.instances``)."""  # noqa: D205, D209
+    lowering's ``Placement.source``s), in the navigator's order (``scene.instances``)."""
     T = sc.instances(scene)
     path: list = []
     vols, meshes = [], []
@@ -175,7 +175,7 @@ def _cuts(nav, real):
     """Return the cuts of the pairs and protrusions found (``real``, from ``found``): (volume, owner or ancestor,
     non-owner it stems from, op) -- the non-owner of an overlapping pair and each volume below it its owner may reach,
     less the owner ("subtraction"); a protruding volume, within its mother, and each volume below it not proved inside
-    that mother, within it alike ("intersection")."""  # noqa: D205, D209
+    that mother, within it alike ("intersection")."""
     n = nav.n
     size = np.asarray(nav.host["size"])
     cmesh = np.asarray(nav.host["cmesh"])
@@ -224,7 +224,7 @@ class _Plan:
 
 def _plan(df, nav, paths, real):
     """Return per logical volume its _Plan: the cuts of the overlaps found (``_cuts``: a subtraction per owner, an
-    intersection per ancestor reached out of), and a volume proved inside its owner left out ("drop")."""  # noqa: D205, D209
+    intersection per ancestor reached out of), and a volume proved inside its owner left out ("drop")."""
     sol = _Solids(df)
     plans: dict[str, _Plan] = {}
     by_pair, clips = {}, []
@@ -277,7 +277,7 @@ def _dropped(cuts):
 
 class _Writer:
     """The detector file being rewritten: new solids, volumes and placements, named once; per new volume the original
-    it is a variant of (``base``), per new placement the original it copies (``orig``)."""  # noqa: D205, D209
+    it is a variant of (``base``), per new placement the original it copies (``orig``)."""
 
     def __init__(self, df):
         self.df = df
@@ -320,7 +320,7 @@ class _Writer:
 
     def variant(self, lv, mods):
         """Return the name of lv's variant: its solid cut by mods[()] (owners, ancestors), its daughters' variants,
-        a daughter whose mods[(p,)] drop it left out."""  # noqa: D205, D209
+        a daughter whose mods[(p,)] drop it left out."""
         key = (lv, repr(sorted((k, [(op, q, np.asarray(L).tolist(), np.asarray(t).tolist()) for op, q, L, t in c])
                                for k, c in mods.items())))  # fmt: skip
         if not mods:
@@ -397,7 +397,7 @@ def _post_order(df):
 def _tidy(df, w):
     """Return the rewritten detector file: placements renumbered, an original no placement uses any more dropped, a
     variant that replaced every use of its original under the original's name, the skins and borders on every
-    variant and copy (``_surfaces``)."""  # noqa: D205, D209
+    variant and copy (``_surfaces``)."""
     lvs = _post_lvs(w)  # each volume after those below it: the order a GDML file holds its placements in
     live = [p for lv in lvs for p in w.volumes[lv].daughters]
     used = {w.placements[p].volume for p in live} | {df.world}

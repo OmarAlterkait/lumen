@@ -3,8 +3,8 @@
 A ``Medium`` is static: an index law (None for an opaque medium, in which no photon travels: Geant4 kills a photon
 entering a material without RINDEX), an absorption-length law (absorption acts as a weight exp(-s / L_abs), never as
 an event) and event channels, each a (name, lobe, length law): Rayleigh scattering, re-emission by a wavelength
-shifter, and so on. Geant4's channels come in a fixed order, ``CHANNEL_ORDER`` (Rayleigh, Mie, WLS), so a medium's
-channel indices and its use of random numbers do not depend on which others it has.
+shifter, and so on. Geant4's channels come in a fixed order (Rayleigh, Mie, WLS: ``lumen.rules.optics.medium``), so a
+medium's channel indices and its use of random numbers do not depend on which others it has.
 
 Parameters of one medium: ``{"index": {...}, "absorption": {...}, "<channel>": {"length": {...}, "lobe": {...}}}``.
 """
@@ -17,8 +17,6 @@ from lumen._core.rng import REEMIT_UNIFORMS
 from lumen.lobes import Lobe
 from lumen.media import laws, phase
 from lumen.media.emission import EmissionRecord
-
-CHANNEL_ORDER = ("rayleigh", "mie", "wls")
 
 
 @dataclass(frozen=True, eq=False)
@@ -117,7 +115,7 @@ def validate(medium, p, domain=None):
     A scattering length (a channel without emission: Rayleigh, Mie) of 0 there is refused: Geant4 scatters such a photon
     where it stands, step after step of length 0, and never ends it. A WLS length of 0 is a value (the photon is
     shifted at once), as is an absorption length of 0.
-    """  # noqa: D205
+    """
     if medium.index is not None:
         laws.validate(medium.index, p["index"], name=f"{medium.name}.index", domain=domain)
     if medium.absorption is not None:

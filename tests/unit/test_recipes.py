@@ -3,6 +3,7 @@ tool of a package (its REFERENCE_TOOLS), with no Geant4."""
 
 import json
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -80,9 +81,28 @@ def test_defaults_apply_and_chunks_are_events_of_a_thousand_photons(manifest):
     assert recipes.nchunks(d / "sources.cfg") == 2  # 150 + 50 events, 100 per chunk
 
 
+def test_a_check_on_a_reference_not_built_is_skipped_with_the_command_that_builds_it(manifest, tmp_path, capsys):
+    """A recipe not built yet is a reference its user makes and has not made, as a missing user-supplied product is:
+    its check is skipped, with the build command (lumen 0.2.3 ended the events check with a traceback)."""
+    import types
+
+    from lumen.compare import cli
+
+    extra, _ = manifest
+    m = json.loads(Path(extra[0]).read_text())
+    m["checks"] = {
+        "events": [dict(name="toy_ev", detector="toy.lumen", reference="toy-events", lights=["scint"], samples=1024)]
+    }
+    Path(extra[0]).write_text(json.dumps(m))
+    a = types.SimpleNamespace(check="events", names=["toy_ev"], all=False, references=extra, out=str(tmp_path / "v"),
+                              detector_file=None, samples=None)  # fmt: skip
+    assert cli.validate(a) == 0
+    assert "events toy_ev: skipped: reference toy-events is not built" in capsys.readouterr().out
+
+
 def test_a_partial_build_is_usable_and_the_full_one_is_read_only(manifest):
     extra, _ = manifest
-    with pytest.raises(references.ReferenceStoreError, match="reference build toy-ref --package toyrefs"):
+    with pytest.raises(references.ReferenceUnavailableError, match="reference build toy-ref --package toyrefs"):
         references.product("toy-ref", {}, extra)
     out = recipes.build("toy-ref", extra, chunks=range(0, 1), log=lambda s: None)
     m = json.loads((out / "MANIFEST.json").read_text())
@@ -147,3 +167,15 @@ def test_an_edited_events_table_writes_the_inputs_again_and_makes_a_new_key(mani
     (d.parents[3] / "pkgs" / "toyrefs" / "events.json").write_text(json.dumps({"rows": table[:2]}))
     d = recipes.prepare("toy-events", extra)
     assert recipes.chunks_of(d) == 2 and recipes.key("toy-events", extra) != k
+
+
+@pytest.mark.parametrize("name", sorted({r["convert"]: n for n, r in sorted(recipes.recipes().items(), reverse=True)
+                                          if "convert" in r}.values()))  # fmt: skip
+def test_every_manifest_convert_writes_its_recipe_s_export(name, tmp_path):
+    """A recipe's ``convert`` (a "module:function" string; here each one the manifest names, on its first recipe) is
+    called as ``recipes`` calls it, (gdml, recipe): a signature that drifts from that breaks the reference's build,
+    which no other test runs (0.2.4's toy_detector took a third argument: no overlap reference could be built)."""
+    recipes._geometry(name, recipes.recipe(name), tmp_path)
+    assert (tmp_path / "geometry.gdml").stat().st_size and json.loads((tmp_path / "export.json").read_text())[
+        "lossless"
+    ]

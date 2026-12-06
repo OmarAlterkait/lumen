@@ -48,13 +48,3 @@ def amplitudes(cos_i, n1, n2):
 def reflectance(fs, fp, rs, rp):
     """Return |r_s|^2 f_s + |r_p|^2 f_p: the reflectance of a state with (s, p) fractions (f_s, f_p)."""
     return jnp.abs(rs) ** 2 * fs + jnp.abs(rp) ** 2 * fp
-
-
-def unpolarised_absorbing_reflectance(cos_i, n1, nr, nk):
-    """Return the unpolarised reflectance from a real medium n1 into an absorbing one nr + i nk (nk >= 0).
-
-    The amplitudes' (``amplitudes``: q with Im q >= 0, the decaying wave), so nk = 0 is the dielectric's, its total
-    reflection included, with its derivative in nk.
-    """
-    rs, rp, _, _ = amplitudes(cos_i, n1, nr + 1j * nk)
-    return jnp.clip(0.5 * (jnp.abs(rs) ** 2 + jnp.abs(rp) ** 2), 0.0, 1.0)

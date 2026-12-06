@@ -56,7 +56,7 @@ def cone(rand, index, start, axis, length, beta, charge, lam_min, lam_max, sampl
 def bounds(index):
     """Return (lam_min, lam_max) nm: the span of the RINDEX table ``index`` (energies eV, values), the range G4Cerenkov
     emits over (G4Cerenkov 10.7.4 PostStepDoIt: Pmin = Rindex->GetMinLowEdgeEnergy(), Pmax = GetMaxLowEdgeEnergy();
-    one knot: Pmin = Pmax, no light)."""  # noqa: D205, D209
+    one knot: Pmin = Pmax, no light)."""
     e = jnp.atleast_1d(jax.lax.stop_gradient(jnp.asarray(index[0])))
     return HC / jnp.max(e), HC / jnp.min(e)
 
@@ -64,7 +64,7 @@ def bounds(index):
 @dataclasses.dataclass(frozen=True)
 class CherenkovSegment(Source):
     """A charge ``charge`` (e) from ``start`` (m) along the unit ``direction`` for ``length`` (m) at ``beta``, at
-    ``start`` at ``time`` (ns), in ``material``; its light over the RINDEX table's span."""  # noqa: D205, D209
+    ``start`` at ``time`` (ns), in ``material``; its light over the RINDEX table's span."""
 
     material: str
     start: Any = (0.0, 0.0, 0.0)
@@ -96,7 +96,7 @@ def photons_per_length(index, beta):
     """Return G4Cerenkov's mean photon number per length at ``beta`` (GetAverageNumberOfPhotons, Geant4 10.7.4), but
     for the constant 369.81 / (eV cm) z^2: dp - CAI / beta^2 over the energies where beta n > 1, CAI the trapezoid
     integral of 1 / n^2 on the RINDEX knots (BuildPhysicsTable), the threshold energy the table's inverse
-    interpolation (G4PhysicsVector::GetEnergy, n ascending in energy). Values only (stop-gradient)."""  # noqa: D205, D209
+    interpolation (G4PhysicsVector::GetEnergy, n ascending in energy). Values only (stop-gradient)."""
     e, n = (jnp.atleast_1d(jax.lax.stop_gradient(jnp.asarray(x))) for x in index)
     inv2 = 1.0 / (n * n)
     cai = jnp.concatenate([jnp.zeros(1, e.dtype), jnp.cumsum(jnp.diff(e) * 0.5 * (inv2[1:] + inv2[:-1]))])
@@ -110,6 +110,6 @@ def photons_per_length(index, beta):
 
 def along_step(u, n1, n2):
     """Return the fraction along a step at uniform ``u`` drawn from the density linear between the pre-step and
-    post-step photon numbers ``n1``, ``n2`` (G4Cerenkov's rejection sampling, by its inverse CDF)."""  # noqa: D205, D209
+    post-step photon numbers ``n1``, ``n2`` (G4Cerenkov's rejection sampling, by its inverse CDF)."""
     den = n1 + jnp.sqrt(n1 * n1 + u * (n2 * n2 - n1 * n1))
     return jnp.where(den > 0.0, u * (n1 + n2) / jnp.where(den > 0.0, den, 1.0), u)

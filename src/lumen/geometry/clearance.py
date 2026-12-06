@@ -54,7 +54,7 @@ def grid(nav, volumes, h):
 def mesh_boxes(nav):
     """Return (lo, hi) (n_mesh, 3) float64: each mesh's world box over the float32 world triangles the device tests
     (``host`` V0, V1, V2, by chunk), padded as the navigator pads its boxes. A mesh's surface lies in it.
-    """  # noqa: D205
+    """
     A = nav.arrays
     nm = int(A.n_mesh)
     lo, hi = np.full((nm, 3), np.inf), np.full((nm, 3), -np.inf)
@@ -95,7 +95,7 @@ def _leaf_tables(T):  # noqa: N803 -- T the CSG tables
 def _leaf_eval(L, g, xl):  # noqa: N803 -- L the leaf tables
     """Return (K, N) lower bounds of the distance from points xl (K, N, 3; each row in its volume's frame) to the
     surfaces of leaves g (K,) (the rule of the module docstring, vectorised; ``L`` the leaf tables on the device).
-    """  # noqa: D205
+    """
     import jax.numpy as jnp
 
     y0 = xl - L["O"][g][:, None, :]
@@ -129,7 +129,7 @@ def _planes(L, l0, nl):  # noqa: N803 -- L the leaf tables
     plane table (each row a plane of a leaf, its leaf's origin; the leaf tables' own values), the planes of a kind's
     leaves l0[k] .. l0[k] + nl[k] - 1 consecutive. Flat where that is under half the slots of the leaves padded to
     the most planes (speed only: either way the same terms).
-    """  # noqa: D205
+    """
     npl = L["PM"].sum(1)
     pk = np.array([max(1, int(npl[a : a + b].max(initial=1))) for a, b in zip(l0, nl, strict=True)], np.int64)
     g, j = np.nonzero(L["PM"])  # by leaf, then plane: a leaf's planes, then the next leaf's
@@ -147,7 +147,7 @@ def _kernels():
     evaluates a chunk of E flat evaluations e0 + arange(E) of the concatenated per-item node ranges (item k:
     ``start[k]`` its first evaluation, ``i0[k]`` its first node index, ``dim[k]`` its range) and min-reduces them into
     the flat grid; pass A (``boxes``) a chunk of pieces, each within one block of the grid by blocks.
-    """  # noqa: D205, D401
+    """  # noqa: D401
     import jax
     import jax.numpy as jnp
 
@@ -208,7 +208,7 @@ def _kernels():
 def _ranges(blo, bhi, lo, h, n, pad):
     """Return (first node index, range dims) per box of the nodes within ``pad`` of it, plus one node each side
     (a superset: whatever rounding gives the node coordinates).
-    """  # noqa: D205
+    """
     a = np.floor((blo - pad - lo) / h).astype(np.int64) - 1
     b = np.ceil((bhi + pad - lo) / h).astype(np.int64) + 1
     a, b = np.clip(a, 0, n - 1), np.clip(b, 0, n - 1)
@@ -216,10 +216,13 @@ def _ranges(blo, bhi, lo, h, n, pad):
 
 
 BLOCK = 8  # nodes along each axis of the blocks pass A's ranges are cut into (speed only: the result is the same)
+PIECES = 1 << 22  # pass A's pieces held on the host at once, at most about (memory only: the result is the same)
 
 
 def _near(U, it, i0, dim, blo, bhi, lo, h, n):  # noqa: N803, PLR0913 -- U the bound so far
-    """Return (box, first node index, range dims) of the pieces of pass A's ranges worth evaluating.
+    """Yield (box, first node index, range dims) of the pieces of pass A's ranges worth evaluating, a slice of the boxes
+    at a time (at most ``PIECES`` pieces each, or one box's: a geometry of many thin boxes, wires, has hundreds of
+    millions in all).
 
     Pass A's ranges (boxes ``it``, ranges i0, dim) are cut into ``BLOCK``-node blocks; a block is kept where the
     distance between the box and the block's nodes' box is at most the largest bound so far there (U, at the nodes)
@@ -241,8 +244,7 @@ def _near(U, it, i0, dim, blo, bhi, lo, h, n):  # noqa: N803, PLR0913 -- U the b
         )
         gap.append(g)
         over.append((b0[ax] < (i0[:, ax] + dim[:, ax])[:, None]) & (b1[ax] >= i0[:, ax, None]))
-    out = [(it[:0], i0[:0], dim[:0])]
-    step = max(1, (1 << 22) // int(np.prod(nb)))
+    step = max(1, PIECES // int(np.prod(nb)))  # boxes per slice: at most PIECES (box, block) pairs, kept or not
     for s0 in range(0, len(it), step):
         sl = slice(s0, s0 + step)
         d2 = gap[0][sl, :, None, None] ** 2 + gap[1][sl, None, :, None] ** 2 + gap[2][sl, None, None, :] ** 2
@@ -253,14 +255,13 @@ def _near(U, it, i0, dim, blo, bhi, lo, h, n):  # noqa: N803, PLR0913 -- U the b
         r = r + s0
         a0 = np.stack([np.maximum(i0[r, ax], b0[ax][bk[ax]]) for ax in range(3)], -1)
         a1 = np.stack([np.minimum(i0[r, ax] + dim[r, ax] - 1, b1[ax][bk[ax]]) for ax in range(3)], -1)
-        out.append((it[r], a0, a1 - a0 + 1))
-    return tuple(np.concatenate([o[k] for o in out]) for k in range(3))
+        yield it[r], a0, a1 - a0 + 1
 
 
 def _pieces(i0, dim, B, nb):  # noqa: N803 -- B the block size
     """Return the ranges (first node i0, dims dim >= 1) cut at the ``B``-node blocks: per piece (its range, its flat
     block index in the (nb) blocks, the block's first node, the piece's first node in the block, its dims).
-    """  # noqa: D205
+    """
     a = i0 // B
     nk = (i0 + dim - 1) // B - a + 1
     tot = np.prod(nk, -1)
@@ -277,30 +278,45 @@ def _pieces(i0, dim, B, nb):  # noqa: N803 -- B the block size
     return rep, (blk[:, 0] * nb[1] + blk[:, 1]) * nb[2] + blk[:, 2], org, p0 - org, p1 - p0
 
 
-def _pass_a(boxes, U, vol, i0, dim, cap, dev):  # noqa: N803, PLR0913 -- U the bound so far
-    """Return the bound U (shape n) lowered by pass A's pieces (boxes vol, ranges i0, dim), on the grid by blocks."""
+def _pass_a(boxes, U, chunks, cap, dev):  # noqa: N803 -- U the bound so far
+    """Return the bound U (shape n) lowered by pass A's pieces (``chunks`` of boxes vol, ranges i0, dim), on the grid
+    by blocks, about ``PIECES`` pieces at a time: each node's value is the minimum of its terms, so the order and the
+    grouping of the pieces leave the result unchanged, bit for bit."""
     import jax.numpy as jnp
 
     B, n = BLOCK, np.asarray(U.shape)
     nb = -(-n // B)
-    rep, f, org, s, d = _pieces(i0, dim, B, nb)  # each piece in one block
-    vol = vol[rep]
     Ub = np.pad(U, [(0, int(x)) for x in nb * B - n], constant_values=cap)
     Ub = jnp.asarray(Ub.reshape(nb[0], B, nb[1], B, nb[2], B).transpose(0, 2, 4, 1, 3, 5).reshape(-1, B, B, B))
     K = max(1, (1 << 22) // B**3)  # pieces per call (2^22 nodes)
-    pad = -len(f) % K
-    f = np.concatenate([f, np.full(pad, Ub.shape[0], np.int64)])  # padding pieces: dropped
-    org, s, d, vol = (np.concatenate([a, np.zeros((pad, *a.shape[1:]), a.dtype)]) for a in (org, s, d, vol))
-    for k0 in range(0, len(f), K):
-        sl = slice(k0, k0 + K)
-        Ub = boxes(Ub, f[sl], org[sl], s[sl], d[sl], vol[sl], dev["lo"], dev["h"], dev["VLO"], dev["VHI"])
+
+    def run(Ub, held):  # noqa: N803
+        vol, i0, dim = (np.concatenate([c[k] for c in held]) for k in range(3))
+        rep, f, org, s, d = _pieces(i0, dim, B, nb)  # each piece in one block
+        vol = vol[rep]
+        pad = -len(f) % K
+        f = np.concatenate([f, np.full(pad, Ub.shape[0], np.int64)])  # padding pieces: dropped
+        org, s, d, vol = (np.concatenate([a, np.zeros((pad, *a.shape[1:]), a.dtype)]) for a in (org, s, d, vol))
+        for k0 in range(0, len(f), K):
+            sl = slice(k0, k0 + K)
+            Ub = boxes(Ub, f[sl], org[sl], s[sl], d[sl], vol[sl], dev["lo"], dev["h"], dev["VLO"], dev["VHI"])
+        return Ub
+
+    held, size = [], 0
+    for c in chunks:
+        held.append(c)
+        size += len(c[0])
+        if size >= PIECES:
+            Ub, held, size = run(Ub, held), [], 0
+    if size:
+        Ub = run(Ub, held)
     out = np.asarray(Ub).reshape(nb[0], nb[1], nb[2], B, B, B).transpose(0, 3, 1, 4, 2, 5)
     return out.reshape(nb * B)[: n[0], : n[1], : n[2]]
 
 
 def _items(dim, seen):
     """Return the boxes with nodes in their ranges (dims dim), but the volumes the navigator cannot be in (``seen``
-    false: such a volume bounds nothing a photon meets); the meshes' boxes follow the volumes'."""  # noqa: D205, D209
+    false: such a volume bounds nothing a photon meets); the meshes' boxes follow the volumes'."""
     cnt = np.prod(dim, -1)
     cnt[: len(seen)] = np.where(seen, cnt[: len(seen)], 0)
     return np.flatnonzero(cnt > 0)
@@ -365,8 +381,7 @@ def bound(nav, lo, h, n, cap):
         U = np.asarray(out[:-1]).reshape(tuple(n))
         i0, dim = _ranges(lo_w, hi_w, lo, h, n, cap)  # pass A: the pieces of its ranges that may lower the bound so far
         items = _items(dim, seen)
-        vol, i0, dim = _near(U, items, i0[items], dim[items], lo_w, hi_w, lo, h, n)
-        out = _pass_a(boxes, U, vol, i0, dim, cap, dev)
+        out = _pass_a(boxes, U, _near(U, items, i0[items], dim[items], lo_w, hi_w, lo, h, n), cap, dev)
     scale = float(np.max(np.abs(np.concatenate([lo, lo + h * (n - 1)])))) + float(cap)
     c = np.maximum(out - float(rules.band(scale)), 0.0)
     c32 = c.astype(np.float32)

@@ -25,6 +25,7 @@ The entry page for developers. Read this first, then the page you need:
 | `examples/` | the scripts the tutorial and how-to guides follow | no |
 | `tools/ci/gpu.sh` | the GPU part of the checks (GitHub has no GPU) | no |
 | `tools/ci/local.sh` | GitHub's CPU checks (`.github/workflows/ci.yml`, as written) on a commit, before it is pushed | no |
+| `tools/validation/` | the families' validation reports from clean trees, in one command (`reports.sh`; docs/explanation/validation.md, "How to regenerate the reports") | no |
 | `tools/release_assets.py` | packs a manifest's reference products into release assets and records their URL and sha256 | no |
 | `tools/images/` | the image Dockerfiles: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim, compiled in `lumen-sim-toolchain`), published by `.github/workflows/images.yml` (docs/howto/images.md) | no |
 | `tools/g4ref/` | g4ref's stand-alone build (its source is `src/lumen/compare/g4ref.cc`, compiled by `python -m lumen.compare reference` in lumen-sim), the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
@@ -77,15 +78,16 @@ What runs where:
 
 | Where | Runs |
 |---|---|
-| before every push, on the commit to be pushed: `tools/ci/local.sh [REV]` | every job of `.github/workflows/ci.yml` as the workflow writes it (its matrix, pins, shards, pytest flags and `-n` read from the file), each in a fresh clone and virtual environment on a machine sized like GitHub's runner (4 CPUs, 16 GB, the limit visible to lumen); one Slurm job per cell with `LUMEN_CI_SBATCH` set to the site's sbatch options |
+| before every push, on the commit to be pushed: `tools/ci/local.sh [REV]` | every job of `.github/workflows/ci.yml` as the workflow writes it (its matrix, pins, shards, pytest flags and `-n` read from the file), each in a fresh clone and virtual environment on a machine sized like GitHub's runner (4 CPUs, 16 GB, the limit visible to lumen); one Slurm job per cell with `LUMEN_CI_SBATCH` set to the site's sbatch options. Run from a family checkout (`cd ../lumen-wc && ../lumen/tools/ci/local.sh`), the same for that family's workflow |
 | GitHub, every push and pull request (`.github/workflows/ci.yml`) | lint (ruff, mypy, the site-path check); the unit tier without the tests marked `slow`, in 4 shards on Python 3.10 and 3.13; the photon loop's CPU target |
+| GitHub, every push and pull request to a family (its `.github/workflows/ci.yml`) | lint (its pre-commit hooks); its tests without those marked `slow`, against the lumen it pins, on Python 3.10 and 3.13 (the notebooks skip themselves without a GPU) |
 | a GPU host, before a merge to main and before a tag: `tools/ci/gpu.sh ../lumen-wc ../lumen-tpc` | the physics tier, the `slow` unit tests, the examples, each family's tests and notebooks and its MC gate (bitwise) |
 | the families, before a release | the gradient gates on 64 seeds; the comparisons with Geant4, WCSim and LArSoft |
 
 Results are bitwise reproducible on one GPU model only (architecture.md, "Engineering"); a change meant to keep outputs
 identical is checked bitwise by the MC gate, which runs the base and the change on the same GPU.
 
-**Nothing goes to GitHub unless `tools/ci/local.sh` passes on that exact commit.** GitHub's CI is the record, not
+**Nothing goes to GitHub, in lumen or a family, unless `tools/ci/local.sh` passes on that exact commit.** GitHub's CI is the record, not
 the test: run the gate on the commit you will push (a branch, a pull request's head or a tag alike), and push
 only when it prints PASS for every cell. A change after the run is a new commit and needs a new run.
 
@@ -117,8 +119,8 @@ content, commit messages and every pushed commit. The guard reads its patterns f
 3. `CHANGELOG.md`: the new version's heading, with the date; `CITATION.cff`: version and `date-released`; the README's
    status and install.md's pin (`tests/unit/test_release.py` checks that they agree).
 4. Re-baseline in this order, when results move: the tallymap tag first, then the families' MC-gate records and
-   validation reports, then the tutorial's outputs. Pack each manifest's products (`tools/release_assets.py`) and
-   upload them to the release named in their URLs.
+   validation reports (`tools/validation/reports.sh`), then the tutorial's outputs. Pack each manifest's products
+   (`tools/release_assets.py`) and upload them to the release named in their URLs.
 5. The printed outputs in the tutorial and the how-to guides match a run of the examples on this version.
 6. The validation report regenerated on the released software stack, if the physics changed.
 7. `docs/reference/errors.md`: its generated section is current (the unit test), and its hand-written rows still name

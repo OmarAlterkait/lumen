@@ -16,45 +16,42 @@ What that is for:
 
 lumen is built for water Cherenkov detectors (Super-Kamiokande, WCTE, ANNIE) and liquid-argon TPCs (SBND,
 MicroBooNE). It also works with any other detector you can describe in GDML. The experiments' recipes, PMT value sets
-and comparisons live in their own packages, which depend on lumen: [lumen-wc](https://github.com/OmarAlterkait/lumen-wc)
-(the WCSim detectors) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc) (the LArSoft ones). There, lumen's results are checked against Geant4, WCSim and LArSoft, each package with its own
-validation report; lumen's own checks are in [its report](docs/validation/report.md).
+and comparisons with Geant4, WCSim and LArSoft live in two packages that depend on lumen, each with its own validation
+report: [lumen-wc](https://github.com/OmarAlterkait/lumen-wc) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc).
+lumen's own checks are in [its report](docs/validation/report.md).
 
-**Status: 0.2.3.** The interfaces can still change. lumen is not on PyPI: `pip install lumen` installs an unrelated
-package; install from GitHub as below. `simulate` differentiates optical
-values (absorption and scattering lengths, reflectivities, surface roughness) and, through the readout, the PMT
-values; refractive indices and the source position are calibrated by value only. What changed between releases is in the
-[changelog](CHANGELOG.md).
+**Status: 0.2.4.** The interfaces can still change; what changed between releases is in the [changelog](CHANGELOG.md).
+lumen is not on PyPI (`pip install lumen` installs an unrelated package): install from GitHub as below.
+
+## Start here
+
+| You want to | Go to |
+|---|---|
+| simulate Super-K, WCTE, ANNIE, Hyper-K or IWCD | [lumen-wc](https://github.com/OmarAlterkait/lumen-wc): install, an event in Super-K compared with Geant4, notebooks |
+| simulate SBND, ICARUS, MicroBooNE or DUNE | [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc): install, an event in SBND compared with Geant4, notebooks |
+| learn lumen itself, or simulate your own GDML | this repository: install and the quick start below, then [the first hour](docs/tutorial/first-hour.md) and [your own detector](docs/howto/your-own-detector.md) |
 
 ## Install
 
-lumen needs Linux, Python 3.10 to 3.13 and, for full speed, an NVIDIA GPU with a CUDA 12 driver. In a fresh
-environment:
+Linux, Python 3.10 to 3.13 and, for full speed, an NVIDIA GPU with a CUDA 12 driver. In a fresh environment:
 
 ```bash
-python -m venv /path/to/envs/lumen && source /path/to/envs/lumen/bin/activate
-pip install "lumen[cuda] @ git+https://github.com/OmarAlterkait/lumen.git"
-python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
-export LUMEN_CACHE=/path/with/space/lumen-cache         # compiled kernels and navigator arrays
-export LUMEN_DETECTORS=/path/to/your/calibrations       # where your calibrations are saved
+python -m venv lumen-env && source lumen-env/bin/activate
+pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"   # no GPU: lumen[plot]
+python -c "import jax, lumen; print(lumen.__version__, jax.devices())"                  # a CudaDevice on a GPU
+export LUMEN_CACHE=/path/with/space/lumen-cache    # converted detectors and compiled kernels, kept between runs
 ```
 
-This also installs lumen's photon-loop engine, tallymap, from its repository at a fixed tag (`tallymap @
-git+https://github.com/OmarAlterkait/tallymap.git@v0.9.3`). The last Python line should list a
-`CudaDevice`. Without a GPU, lumen compiles the photon loop for the CPU, which needs a C++ compiler with OpenMP (g++). [Installing
-lumen](docs/howto/install.md) has the details: the pinned versions, running without a GPU, every cache variable
-(`TALLYMAP_CACHE` holds tallymap's compiled kernels), compile times and a fixed-version install.
+[Installing lumen](docs/howto/install.md) covers running without a GPU, the caches and what to do when this fails.
 
 ## Quick start
 
-The repository ships a toy detector: a 1 m cube of water with 8 small PMTs (`examples/data/example_tank.gdml`); the
-quick start needs nothing else, no download. Clone the repository for it:
+The repository ships a toy detector, a 1 m cube of water with 8 small PMTs (`examples/data/example_tank.gdml`). Clone
+the repository for it and run this from its top directory:
 
 ```bash
-git clone https://github.com/OmarAlterkait/lumen.git && cd lumen
+git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git && cd lumen
 ```
-
-Then, from that directory:
 
 ```python
 import sys; sys.path.insert(0, "examples")
@@ -70,26 +67,9 @@ print(light.arrivals_error)                               # their Monte Carlo st
 print(lumen.readout.pe(light, det.params()))              # expected photoelectrons per PMT
 ```
 
-Then follow the tutorial.
-
-## Documentation
-
-- [Installing lumen](docs/howto/install.md): GPU or CPU, the pinned versions, the caches and their variables.
-- [The first hour](docs/tutorial/first-hour.md): the toy detector, what the numbers mean, a hit map, derivatives,
-  a fit and a waveform.
-- [Your own detector](docs/howto/your-own-detector.md): import your GDML, read what lumen refuses and the repair
-  step, simulate, calibrate, export, and check against Geant4.
-- [Light sources](docs/howto/sources.md).
-- [Extending lumen](docs/howto/extending.md): your own source, sensor response, medium or surface model.
-- [A detector written in YAML](docs/howto/yaml-detector.md): write one by hand.
-- [The GDML viewer](docs/howto/viewer.md): a GDML file in your browser, with lumen's reading of every material and
-  surface.
-- Reference: [the API](docs/reference/api.md), [sensor value sets](docs/reference/value-sets.md),
-  [the detector file](docs/reference/format.md).
-- [Errors](docs/reference/errors.md): the errors lumen raises, what each means, and the fix.
-- [Vocabulary](docs/reference/vocabulary.md): the words lumen uses.
-- Background: [parameters](docs/explanation/parameters.md), [known limits](docs/explanation/known-limits.md) and
-  [how the checks decide](docs/explanation/validation.md).
+[The first hour](docs/tutorial/first-hour.md) explains these numbers and goes on to derivatives, a fit and a waveform.
+Every page is listed in [the documentation index](docs/index.md); every command-line tool in
+[the CLI page](docs/reference/cli.md).
 
 ## Citing
 

@@ -45,7 +45,7 @@ COLUMNS = ("photon", "label", "sensor", "time", "detected")
 @dataclass(frozen=True, kw_only=True)
 class Truth:
     """What truth rows a run keeps: ``keep`` "detected" (default) or "absorbed" (every cathode absorption, with its
-    ``detected`` flag); ``angle``, ``position``: the hit angle and the hit point columns."""  # noqa: D205, D209
+    ``detected`` flag); ``angle``, ``position``: the hit angle and the hit point columns."""
 
     keep: str = "detected"
     angle: bool = False
@@ -108,7 +108,7 @@ class TruthHits:
 
 def tables(det) -> tuple:
     """Return (group names, group of each sensor (S,), position in its group (S,), [(group index, model, name)] of the
-    modelled groups) of a detector: what the detection draw reads."""  # noqa: D205, D209
+    modelled groups) of a detector: what the detection draw reads."""
     from lumen.build import build
     from lumen.sensors import group_model
 
@@ -133,7 +133,7 @@ def detection_values(modelled, params) -> tuple:
 
 def local_fields(det, truth, grid_reads) -> tuple:
     """Return the deposit fields a run carries (``Model.local``): what its grids' features read, and with truth rows
-    what the modelled groups' acceptance reads and the asked columns (``angle``, ``position``: the point)."""  # noqa: D205, D209
+    what the modelled groups' acceptance reads and the asked columns (``angle``, ``position``: the point)."""
     need = set(grid_reads)
     if truth is not None:
         need |= {f for _, m, _ in tables(det)[3] for f in m.detection_reads}
@@ -180,7 +180,7 @@ _GATHER = jax.jit(_gather, static_argnums=2)
 
 def chunk_rows(spec: Truth, tabs, values, rec, labels, key, first: int, count: int) -> dict:  # noqa: PLR0913
     """Return one chunk's truth rows as numpy columns: its photons' analog records (``rec``, ``RunResult.per_item``)
-    thinned by detection and compacted on the device, in photon order, the labels gathered from the rows."""  # noqa: D205, D209
+    thinned by detection and compacted on the device, in photon order, the labels gathered from the rows."""
     _, group_of, local, modelled = tabs
     mask, detected = _MASK(Static(tuple(modelled)), values, jnp.asarray(group_of), jnp.asarray(local), rec, key,
                            jnp.asarray(first, jnp.int32), jnp.asarray(count, jnp.int32), spec.keep)  # fmt: skip

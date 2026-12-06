@@ -145,30 +145,24 @@ def files(s: SensorSet) -> dict[str, bytes]:
 
 def save(s: SensorSet, root) -> Path:
     """Write the sensor set into ``root`` (beside a detector file's content), each file atomically and the id map
-    first, so a reader that finds the set finds its id map."""  # noqa: D205, D209
+    first, so a reader that finds the set finds its id map."""
     head, ids = to_json(s)
     atomic.write_bytes(Path(root) / IDS, ids.encode())
     atomic.write_bytes(Path(root) / HEAD, head.encode())
     return Path(root) / HEAD
 
 
-def from_json(head: dict, ids, columns: dict | None = None) -> SensorSet:
-    """Return the sensor set of its JSON (``to_json``'s first part, parsed), its id map's paths and columns."""
-    check_format(head.get("schema"), SCHEMA, "the sensor set", "convert the detector again")
-    try:
-        groups = [SensorGroup(**g) for g in head["groups"]]
-    except TypeError as err:
-        raise FormatError(f"the sensor set: {err}: convert the detector again") from None
-    return SensorSet(tuple(groups), tuple(ids), dict(columns or {}))
-
-
 def read(root) -> SensorSet:
-    """Read the sensor set of a detector file."""
+    """Read the sensor set of a detector file (``to_json``'s two files: its head, its id map's paths and columns)."""
     root = Path(root)
     head = json.loads((root / HEAD).read_text())
     check_format(head.get("schema"), SCHEMA, root / HEAD, "convert the detector again")
     idmap = json.loads((root / IDS).read_text())
-    return from_json(head, idmap.pop("ids"), idmap)
+    try:
+        groups = [SensorGroup(**g) for g in head["groups"]]
+    except TypeError as err:
+        raise FormatError(f"the sensor set: {err}: convert the detector again") from None
+    return SensorSet(tuple(groups), tuple(idmap.pop("ids")), idmap)
 
 
 __all__ = ["SensorGroup", "SensorSet"]

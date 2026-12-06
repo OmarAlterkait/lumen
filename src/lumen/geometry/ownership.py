@@ -67,7 +67,7 @@ def box_of(node):
 # ------------------------------------------------------------------------------------------------ boxes in solids
 def _leaf_consts(lf):
     """Return what ``_leaf_boxes`` reads of a leaf beside the box: |N|, the quadric's own frame (``quad_frame``), its
-    symmetric A and the bounds of A's eigenvalues taken with 0 (None for a torus)."""  # noqa: D205, D209
+    symmetric A and the bounds of A's eigenvalues taken with 0 (None for a torus)."""
     if lf.kind != "q":
         return None
     if not lf.has_q:
@@ -81,7 +81,7 @@ def _leaf_boxes(lf, c, Q, h, k=None):  # noqa: N803 -- Q the boxes' axes
     """Return per oriented box (centres c (m, 3), axes Q (m, 3, 3) as columns -- None: the solid's axes --, half h
     (m, 3), in the solid's frame) whether the leaf may hold a point of it and whether it surely holds all of it
     (first-order bounds of its plane and quadric functions over the box, the quadric's curvature bounding the rest; a
-    torus: never sure); ``k`` the leaf's ``_leaf_consts`` (None: computed here)."""  # noqa: D205, D209
+    torus: never sure); ``k`` the leaf's ``_leaf_consts`` (None: computed here)."""
     m = len(c)
     if lf.kind != "q":
         return np.ones(m, bool), np.zeros(m, bool)
@@ -119,7 +119,7 @@ def _expr_boxes(e, leaves):
 
 def boxes_inside(node, c, Q, h, may=False):  # noqa: N803 -- Q the boxes' axes
     """Return per oriented box (``_leaf_boxes``) whether the CSG solid surely holds all of it (``may``: whether it may
-    hold a point of it); a mesh: never surely, always maybe."""  # noqa: D205, D209
+    hold a point of it); a mesh: never surely, always maybe."""
     if _is_mesh(node):
         return np.full(len(c), bool(may))
     expr, leaves = so.flatten(node)
@@ -131,7 +131,7 @@ _SIGNS = np.array([[x, y, z] for x in (-1.0, 1.0) for y in (-1.0, 1.0) for z in 
 
 def _corners(c, Q, h):  # noqa: N803 -- Q the boxes' axes
     """Return the eight corners (m, 8, 3) of oriented boxes (centres c, axes Q as columns -- None: the frame's --,
-    half h)."""  # noqa: D205, D209
+    half h)."""
     if Q is None:
         return c[:, None, :] + _SIGNS[None] * h[:, None, :]
     return c[:, None, :] + np.matmul(_SIGNS, np.transpose(Q * h[:, None, :], (0, 2, 1)))
@@ -139,7 +139,7 @@ def _corners(c, Q, h):  # noqa: N803 -- Q the boxes' axes
 
 def flat(node):
     """Return (expr, leaves, per leaf whether it is convex, per leaf its ``_leaf_consts``) of a CSG solid, the form
-    ``relation`` reads; None for a mesh. Convex: planes, and a quadric of non-negative curvature."""  # noqa: D205, D209
+    ``relation`` reads; None for a mesh. Convex: planes, and a quadric of non-negative curvature."""
     if _is_mesh(node):
         return None
     expr, leaves = so.flatten(node)
@@ -154,14 +154,14 @@ def relation(fl, c, Q, h):  # noqa: N803 -- Q the boxes' axes
     A leaf: the
     interval bounds of ``_leaf_boxes``, and a convex leaf holds a box exactly when it holds its eight corners; a union
     holds a box one side holds, an intersection one both hold, a difference one its first holds and its second
-    misses."""  # noqa: D205, D209
+    misses."""
     expr, leaves, convex, consts = fl
     x = _corners(c, Q, h).reshape(-1, 3) if any(convex) else None
     out = []
     for lf, cv, k in zip(leaves, convex, consts, strict=True):
         may, sure = _leaf_boxes(lf, c, Q, h, k)
         if cv:
-            sure = sure | so._leaf_inside(lf, x).reshape(len(c), 8).all(1)
+            sure = sure | so.leaf_inside(lf, x).reshape(len(c), 8).all(1)
         out.append((may, sure))
     return _expr_boxes(expr, out)
 
@@ -217,7 +217,7 @@ def _grouped(flats, ids, c, Q, h):  # noqa: N803 -- Q the boxes' axes
 
 def _relate(fis, fos, pi, po, c, h, L, t, want):  # noqa: N803, PLR0913 -- L the rotations
     """Return per pose ``relate_poses`` of the inner solid ``fis[pi[k]]`` (box c[k], h[k]) in the outer ``fos[po[k]]``
-    (never None): the poses of every pair proved together, each pose's pieces as alone."""  # noqa: D205, D209
+    (never None): the poses of every pair proved together, each pose's pieces as alone."""
     m = len(L)
     res = np.zeros(m, bool)
     live = np.ones(m, bool)
@@ -246,7 +246,7 @@ def _relate(fis, fos, pi, po, c, h, L, t, want):  # noqa: N803, PLR0913 -- L the
 
 class Proofs:
     """The containment proofs between placed units (``Units``): each solid flattened once, each (kinds, relative pose,
-    want) proved once."""  # noqa: D205, D209
+    want) proved once."""
 
     def __init__(self, u):
         self.u, self.flats, self.memo, self.chains, self.nears = u, {}, {}, {}, {}
@@ -258,7 +258,7 @@ class Proofs:
 
     def _chain(self, k):
         """Return (base, subtrahends, their boxes' lo and hi (s, 3)) of solid k's top chain of subtractions; an
-        unbounded subtrahend's box is all space."""  # noqa: D205, D209
+        unbounded subtrahend's box is all space."""
         if k not in self.chains:
             node = self.u.nodes[k]
             base, subs = (node, []) if _is_mesh(node) else _sub_chain(node)
@@ -275,7 +275,7 @@ class Proofs:
 
     def _near(self, k, kept):
         """Return solid k's ``flat`` with only the subtrahends ``kept`` (a mask) of its top chain: the solid on the
-        boxes they meet, a superset of it elsewhere."""  # noqa: D205, D209
+        boxes they meet, a superset of it elsewhere."""
         if kept.all():
             return self._flat(k)
         key = (k, kept.tobytes())
@@ -290,7 +290,7 @@ class Proofs:
     def _jobs(self, a, b, L, t):  # noqa: N803 -- L the rotations
         """Return [(fi, fo, poses)] for the poses of solid a in solid b's frame (``x = L[k] y + t[k]``): each solid
         without the subtrahends of its top chain that miss the other's box at that pose, the poses keeping the same
-        ones together."""  # noqa: D205, D209
+        ones together."""
         box_a, box_b = self.u.box[a], self.u.box[b]
         ko = self._kept(b, *_regions(box_a, L, t))
         if box_b is None:
@@ -307,7 +307,7 @@ class Proofs:
 
     def _prove(self, ka, kb, L, t, want):  # noqa: N803 -- L the rotations
         """Return per pose of solid ka[k] in solid kb[k]'s frame (``x = L[k] y + t[k]``) whether it is proved apart
-        from / inside it: the poses of every pair of solids proved together, ``PROOF_BATCH`` at a time (``_relate``)."""  # noqa: D205, D209
+        from / inside it: the poses of every pair of solids proved together, ``PROOF_BATCH`` at a time (``_relate``)."""
         got = np.zeros(len(L), bool)
         flats, fid, poses = [], {}, []  # the distinct flats, by identity; per job (inner's, outer's, its poses)
         for a, b in {(int(x), int(y)) for x, y in zip(ka, kb, strict=True)}:
@@ -412,7 +412,7 @@ def sibling_order(place, before, forced):
 
 def _source_cycles(waiting, nxt) -> np.ndarray:
     """Return the units of the source components among ``waiting``'s strongly connected components (Tarjan's, without
-    recursion): those no edge from another waiting component enters."""  # noqa: D205, D209
+    recursion): those no edge from another waiting component enters."""
     wait = set(int(w) for w in waiting)
     index, low, comp, stack, on, k = {}, {}, {}, [], set(), 0
     for root in sorted(wait):
@@ -452,7 +452,7 @@ def _source_cycles(waiting, nxt) -> np.ndarray:
 def owners_of(proofs, pairs, forced):
     """Return (per unit its place in the rule's order among its siblings, the pairs (non-owner, owner)) of linked
     sibling pairs (``pairs`` (m, 2), the lowered holes' ``forced`` pairs (holed, filler) apart): a solid proved inside
-    its sibling owns, else the one placed first (``sibling_order``)."""  # noqa: D205, D209
+    its sibling owns, else the one placed first (``sibling_order``)."""
     P = np.asarray(pairs, np.int64).reshape(-1, 2)
     ab, ba = proofs(P[:, 0], P[:, 1], "inside"), proofs(P[:, 1], P[:, 0], "inside")
     before = np.concatenate([P[ab & ~ba], P[ba & ~ab][:, ::-1]])
@@ -471,7 +471,7 @@ class Units:
     ``box`` per kind (centre, half) in its frame (m); ``R``, ``t`` the world poses (``x_world = R x + t``); ``place``
     per unit its place in the placement order (the scene's walk: siblings as placed); ``forced`` (m, 2) pairs
     (non-owner, owner) decided by construction (a lowered hole and the sibling filling it).
-    """  # noqa: D205
+    """
 
     parent: np.ndarray
     kind: np.ndarray
@@ -595,15 +595,14 @@ def _tolerance(cw, hw, zero=False, prec=rules.FLOAT32):
     return POSE_ULPS * np.finfo(float).eps * scale if zero else rules.contact(scale, prec)
 
 
-def _meet(boxes, a, b, u=None, zero=False):
+def _meet(boxes, a, b, u, zero=False):
     """Return per pair (a[k], b[k]) whether they may share a point deeper than the contact tolerance: their oriented
-    boxes overlap that deep, and (``u`` given) each solid may hold a point of the common box (b's box in a's frame
-    met with a's, shrunk by the tolerance)."""  # noqa: D205, D209
+    boxes overlap that deep, and each solid may hold a point of the common box (b's box in a's frame met with a's,
+    shrunk by the tolerance)."""
     c, h, cw, hw, R = boxes
-    prec = rules.FLOAT32 if u is None else u.prec
-    tol = np.maximum(_tolerance(cw[a], hw[a], zero, prec), _tolerance(cw[b], hw[b], zero, prec))
+    tol = np.maximum(_tolerance(cw[a], hw[a], zero, u.prec), _tolerance(cw[b], hw[b], zero, u.prec))
     ok = _obb_depth(cw[a], h[a], R[a], cw[b], h[b], R[b]) > tol
-    if u is None or not ok.any():
+    if not ok.any():
         return ok
     k = np.flatnonzero(ok)
     a, b, tol = a[k], b[k], tol[k]
@@ -628,7 +627,7 @@ def _meet(boxes, a, b, u=None, zero=False):
 
 def _box_pairs(u, boxes):
     """Return the sibling pairs (i < j) whose boxes may overlap: per mother, its daughters' boxes swept in the frame
-    most of them share (the wires of one plane); two daughters, the pair (what the sweep drops, ``_meet`` drops)."""  # noqa: D205, D209
+    most of them share (the wires of one plane); two daughters, the pair (what the sweep drops, ``_meet`` drops)."""
     c, h, _, _, _ = boxes
     par = np.asarray(u.parent)
     out = []
@@ -658,14 +657,14 @@ def _box_pairs(u, boxes):
 
 def _sibling_pairs(u, boxes, zero=False, cand=None):
     """Return the sibling pairs (i < j) whose oriented boxes overlap deeper than the contact tolerance (``zero``: any):
-    of the pairs ``_box_pairs`` gives (``cand``: already given), those ``_meet`` keeps."""  # noqa: D205, D209
+    of the pairs ``_box_pairs`` gives (``cand``: already given), those ``_meet`` keeps."""
     P = _box_pairs(u, boxes) if cand is None else cand
     return P[_meet(boxes, P[:, 0], P[:, 1], u, zero)] if len(P) else P
 
 
 def hole_kinds(scene, defs):
     """Return per definition name of ``defs`` (whether it is holed, whether it fills a hole): ``Definition.holed``, and
-    its logical volume among ``Scene.hole_fillers``."""  # noqa: D205, D209
+    its logical volume among ``Scene.hole_fillers``."""
     fill = set(scene.hole_fillers)
     d_ = [scene.definitions[k] for k in defs]
     holed = np.array([x.holed for x in d_], bool)
@@ -675,7 +674,7 @@ def hole_kinds(scene, defs):
 
 def hole_pairs(holed, flag, parent, lo, hi):
     """Return the (holed solid, filler) unit pairs of the lowered holes: per ``holed`` unit, its siblings placed after
-    it that fill a hole (``flag``, ``hole_kinds``) whose world box (lo, hi) meets its own."""  # noqa: D205, D209
+    it that fill a hole (``flag``, ``hole_kinds``) whose world box (lo, hi) meets its own."""
     n = len(holed)
     holed, flag = np.asarray(holed, bool), np.asarray(flag, bool)
     par = np.asarray(parent)
@@ -718,7 +717,7 @@ def _below(u):
 
 def _clips(u, boxes, proofs):
     """Return per unit the ancestors it is not proved inside: its mother and those its mother is not proved inside,
-    each tested on the unit's box shrunk by the contact tolerance, then by the containment proof (``Proofs``)."""  # noqa: D205, D209
+    each tested on the unit's box shrunk by the contact tolerance, then by the containment proof (``Proofs``)."""
     c, h, cw, hw, R = boxes
     n = len(u.parent)
     tol = _tolerance(cw, hw, prec=u.prec)
@@ -759,7 +758,7 @@ def _code(pairs, n):
 def _linked(u, boxes, proofs, cand=None):
     """Return (the linked sibling pairs (i < j), the pairs deeper than the contact tolerance, by ``_code``): boxes
     meeting deeper than the tolerance (``_sibling_pairs``), the lowered holes' ``forced`` pairs apart, the pairs proved
-    apart out."""  # noqa: D205, D209
+    apart out."""
     forced = np.asarray(u.forced, np.int64).reshape(-1, 2)
     n = len(u.parent)
     P = _sibling_pairs(u, boxes, cand=cand)
@@ -776,7 +775,7 @@ def _boxes(u):
 
 def sibling_rank(u):
     """Return per unit its place in the rule's order among its siblings (lower first), as ``resolve`` orders them:
-    the proofs run on the linked pairs only."""  # noqa: D205, D209
+    the proofs run on the linked pairs only."""
     proofs = Proofs(u)
     return owners_of(proofs, _linked(u, _boxes(u), proofs)[0], np.asarray(u.forced, np.int64).reshape(-1, 2))[0]
 

@@ -6,7 +6,7 @@ class GradientNotAvailable(ValueError):  # noqa: N818 -- the documented error ca
 
 
 class ModelError(ValueError):
-    """A registered optics model whose output breaks the rules of model code (``lumen.models``)."""
+    """An optics model or phase function of your own whose output breaks the rules of model code (``lumen.models``)."""
 
 
 class LibraryError(ValueError):

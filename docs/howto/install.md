@@ -2,58 +2,61 @@
 
 ## Requirements
 
-- Linux with an **NVIDIA GPU** and a **CUDA 12** driver, for full speed. lumen runs its photon loop through
-  [tallymap](https://github.com/OmarAlterkait/tallymap), which compiles it into a CUDA kernel on a GPU and into
-  C++ with OpenMP on the CPU.
-- Python 3.10 to 3.13.
-- Without a GPU, lumen compiles the photon loop for the CPU (`backend="auto"`, the default, or `backend="cpu"`).
-  That needs a C++ compiler with OpenMP on the PATH (install g++; set `CXX` to use another); without one, `simulate`
-  raises tallymap's `UnsupportedError` saying so. `backend="xla"` runs tallymap's plain-JAX backend instead, which
-  needs no compiler but compiles and runs slowly (tests and small photon counts only); it sums exactly too. On a GPU machine,
-  `backend="cpu"` still runs on the CPU, and its results come back to the GPU. How fast a full detector runs on the CPU:
-  [known limits](../explanation/known-limits.md#a-full-detector-on-the-cpu).
+- Linux and Python 3.10 to 3.13 (`python3 --version`; where the system's Python is older, `uv python install 3.12` or a
+  conda environment gives one).
+- For full speed, an NVIDIA GPU with a CUDA 12 driver. Without one, lumen runs on the CPU, which needs a C++ compiler
+  with OpenMP on the PATH (g++; set `CXX` for another).
 
 ## Install
 
-lumen pins exact versions of JAX and tallymap. Other versions change the photon loop's results bit for bit, or break
-its reverse-mode derivatives. One line installs lumen with both, in a fresh environment:
+lumen pins exact versions of JAX and tallymap (its photon-loop engine): other versions change results bit for bit or
+break derivatives. One line installs all three, in a fresh environment:
 
 ```bash
-python -m venv /path/to/envs/lumen && source /path/to/envs/lumen/bin/activate
-pip install "lumen[cuda] @ git+https://github.com/OmarAlterkait/lumen.git"
+python -m venv lumen-env && source lumen-env/bin/activate
+pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"
 python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
 ```
 
-That is the latest release: the repository's `main` moves only at releases. For a fixed version, name its tag:
-`pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.3"`. The `plot` extra
-(matplotlib) adds `lumen.tools.plot` and the tutorial's figures. lumen is not on PyPI: `pip install lumen` installs an
-unrelated package.
+- `cuda` installs JAX's CUDA 12 plugin. On a machine without a GPU, leave it out:
+  `pip install "lumen[plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"`.
+- `plot` (matplotlib) adds `lumen.tools.plot` and the tutorial's figures.
+- lumen and tallymap are not on PyPI; pip fetches them from GitHub (`pip install lumen` installs an unrelated package).
+- The detector packages install the same way and bring lumen with them: see
+  [lumen-wc](https://github.com/OmarAlterkait/lumen-wc) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc).
 
-`jax[cuda12]` (the `cuda` extra) provides everything tallymap needs on a GPU. tallymap is not on PyPI; lumen's
-dependency names its tag on GitHub: `tallymap @ git+https://github.com/OmarAlterkait/tallymap.git@v0.9.3`. The first GPU run also builds a
-small C++ launch shim, so a C++17 compiler must be on the PATH once.
-Without `[cuda]` (plain `jax`), lumen runs on the CPU only.
+The last line prints `0.2.4` and, on a GPU machine, a `CudaDevice`. Only `CpuDevice` means JAX did not find the CUDA
+driver; lumen then runs on the CPU, except in a job that expects a GPU (a Slurm GPU allocation, or
+`JAX_PLATFORMS=cuda,cpu`), where it raises `DeviceError` instead ([errors](../reference/errors.md)). With
+`JAX_PLATFORMS=cuda` alone JAX has no backend to fall back to and fails at its first operation, with an
+`AssertionError` after its plugin's `cuInit` error, which lumen then keeps in the log.
 
-The last line should list a `CudaDevice`. If it lists only `CpuDevice`, JAX did not find the CUDA driver. lumen still
-runs in that case, on the CPU. A job that expects a GPU and does not get one raises `DeviceError` instead
-([errors](../reference/errors.md)).
+To work on lumen itself, see [`docs/dev/README.md`](../dev/README.md) (an editable install with the families).
 
-On a machine without a GPU, install without `[cuda]`. With `[cuda]` there, JAX's CUDA plugin fails (`cuInit`) at
-JAX's first use of a device and logs a "Jax plugin configuration error" traceback; it is harmless, and lumen drops it
-once imported (import lumen before your first `jax.devices()`). `JAX_LOGGING_LEVEL=CRITICAL` silences it in any
-case, with every other JAX message.
+### When it fails
 
-To work on lumen itself, install a clone editable (see `docs/dev/README.md`):
+| What you see | Cause and fix |
+|---|---|
+| `OSError: [Errno 28] No space left on device` during `pip install` | pip builds in `TMPDIR`, which needs about 6 GB free: `export TMPDIR=/a/disk/with/space` |
+| your HOME quota fills | pip's cache, `~/.cache/pip`, holds about 3 GB after the `[cuda]` install: set `PIP_CACHE_DIR` or add `--no-cache-dir` |
+| `Jax plugin configuration error ... cuInit` traceback on a machine without a GPU | `[cuda]` is installed there. Harmless where no GPU is expected; lumen drops it once imported (import lumen before your first `jax.devices()`); `JAX_LOGGING_LEVEL=CRITICAL` silences it with every other JAX message. Or install without `[cuda]` |
+| `UnsupportedError` from tallymap on the CPU | no C++ compiler with OpenMP: install g++ (or set `CXX`) |
+| a traced run fails under `JAX_PLATFORMS=cuda` | keep the CPU too: `JAX_PLATFORMS=cuda,cpu` (lumen's overflow check is a host callback, which JAX 0.6.2 places on a CPU device) |
 
-```bash
-git clone https://github.com/OmarAlterkait/lumen.git
-pip install -e "lumen[cuda,dev]"
-```
+The environment is about 6 GB with `[cuda]`, 1 GB without.
+
+## CPU or GPU
+
+`lumen.simulate(..., backend=)` picks where the photon loop runs: `"auto"` (the default) uses the GPU when there is
+one, else the CPU; `"cpu"` compiles it into C++ with OpenMP (on a GPU machine too); `"xla"` runs it in plain JAX, with
+no compiler, slowly (tests and small photon counts only). How fast a full detector runs on the CPU:
+[known limits](../explanation/known-limits.md#a-full-detector-on-the-cpu).
 
 ## Caches and directories
 
-lumen keeps compiled kernels and converted detectors in a cache, by default in the system's temporary directory (gone
-after a reboot). Point the cache at a disk with some space to keep it, and name a directory for your calibrations:
+lumen keeps compiled kernels and converted detectors in a cache, by default in the system's temporary directory, which
+is gone after a reboot and, on a cluster, is often a node's local disk emptied after each job. Point it at a disk with
+space, and name a directory for your calibrations:
 
 ```bash
 export LUMEN_CACHE=/path/with/space/lumen-cache
@@ -63,25 +66,27 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 | Variable | What | Default |
 |---|---|---|
 | `LUMEN_CACHE` | lumen's cache root | `lumen-<user>` in the system's temporary directory (never under HOME) |
-| `TALLYMAP_CACHE` | tallymap's compiled kernels, CUDA and CPU | `$LUMEN_CACHE/tallymap` (lumen sets it before it compiles a kernel; tallymap's own default is `~/.cache/tallymap`) |
-| `JAX_COMPILATION_CACHE_DIR` | JAX's persistent compilation cache (JAX's own setting; lumen sets nothing). Set it, with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0` (lumen's programs each compile in under JAX's 1 s threshold), to reuse compiled programs in new processes | none (JAX's: no persistent cache) |
-| `CUDA_CACHE_PATH` | the NVIDIA driver's own cache | `~/.nv/ComputeCache` (set it if HOME is small) |
-| `LUMEN_DETECTORS` | where calibrations are saved and found (a search path; a detector file is loaded by its path) | none |
-| `LUMEN_DATA` | reference data of the validation checks and the families' notebooks: fetched there on first use from the release assets, each file checked by its sha256 | `$LUMEN_CACHE/data` |
-| `LUMEN_ASSETS` | a mirror of the release assets (a base URL, `file://` too, holding the archives under their own names): reference data is fetched from it instead of GitHub, still checked by its sha256 | none (GitHub) |
+| `LUMEN_DETECTORS` | where calibrations are saved and found (a search path) | none |
+| `LUMEN_DATA` | the reference data of the checks and the families' notebooks: Geant4 events fetched from the release assets (each checked by its sha256) and the references you build ([references](references.md)) | `$LUMEN_CACHE/data` |
+| `LUMEN_ASSETS` | a mirror of the release assets (a base URL, `file://` too), fetched from instead of GitHub | none (GitHub) |
+| `TALLYMAP_CACHE` | tallymap's compiled kernels | `$LUMEN_CACHE/tallymap` |
+| `JAX_COMPILATION_CACHE_DIR` | JAX's own persistent compilation cache: set it, with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`, to reuse compiled programs in new processes | none |
+| `CUDA_CACHE_PATH` | the NVIDIA driver's cache | `~/.nv/ComputeCache` (set it if HOME is small) |
 
 ## Compile time and photon counts
 
-The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 79 s with an empty cache
-and 40 s with a full one, on an A100-40GB. Later runs reuse the cache, in new
-processes too when JAX's persistent cache is set (`JAX_COMPILATION_CACHE_DIR`, above). Converting a detector with
-tens of thousands of sensors takes minutes, once. How many photons you need depends on the light per sensor; see [choosing the photon count](../tutorial/first-hour.md) in the tutorial, and check
-`Light.arrivals_error`.
+The first run of a detector compiles its photon loop: the tutorial's whole first hour takes 83 s with an empty cache
+and 46 s with a full one, on an A100-40GB. Converting a detector with tens of thousands of sensors takes minutes, once.
+How many photons you need: [choosing the photon count](../tutorial/first-hour.md#2-simulate-and-what-the-numbers-mean),
+and check `Light.arrivals_error`.
 
-## GPU memory
+## Memory
 
-JAX takes a fixed share of the GPU's memory at its first use (`XLA_PYTHON_CLIENT_MEM_FRACTION`, 0.75 by default), and
-lumen's runs must fit in it. Derivatives take the most: several tangents batched with `jax.vmap` over one `jax.jvp`
-keep the photon state once per tangent. lumen checks a run's memory before the launch and raises `MemoryError` when it
-does not fit; on a small card, raise `XLA_PYTHON_CLIENT_MEM_FRACTION` (for example to 0.8) or use fewer samples per
-run.
+- **GPU.** JAX takes a fixed share of the GPU's memory at its first use (`XLA_PYTHON_CLIENT_MEM_FRACTION`, 0.75 by
+  default). lumen checks a run's memory before the launch, splits a run that does not fit into smaller launches, and
+  raises `MemoryError` when even one does not fit, naming what does not: free what other arrays hold on the device
+  (an earlier run's outputs count against it), raise the fraction (for example to 0.9), or do what the message lists.
+  Derivatives take the most: each tangent keeps its own copy of the photon state.
+- **CPU.** lumen plans for the machine's available memory, or a batch job's or container's limit (read from the cgroup,
+  else from Slurm's `SLURM_MEM_PER_*` variables). Inside `apptainer exec --cleanenv` under Slurm it sees neither:
+  bind the host's cgroup (`-B /sys/fs/cgroup`) so it does not plan beyond the job's limit.

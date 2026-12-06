@@ -70,7 +70,7 @@ def _cell_mass(logpdf):
 
 def check_source(src, logpdf, *, n: int = 1 << 16, params=None, seed: int = 0) -> SourceReport:
     """Return the SourceReport of a source function (see the module docstring); ``logpdf`` of one direction (3,), the
-    density the draws are compared with (required: with nothing to compare, nothing passes)."""  # noqa: D205, D209
+    density the draws are compared with (required: with nothing to compare, nothing passes)."""
     src.check(params)
     ph = src(src.values(params), jax.random.PRNGKey(seed), int(n))
     d, w = np.asarray(ph.d, np.float64), np.asarray(ph.w, np.float64)

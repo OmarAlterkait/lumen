@@ -78,7 +78,8 @@ def test_a_metal_s_complex_index_below_one_is_read_and_its_fresnel_kept():
         p.set("s/C/REALRINDEX", 0.0)
     for nr, nk in ((0.13, 2.0), (0.49, 4.86), (0.5, 0.0)):
         exact = abs((1.33 - complex(nr, nk)) / (1.33 + complex(nr, nk))) ** 2
-        got = float(fresnel.unpolarised_absorbing_reflectance(jnp.float32(1.0), 1.33, nr, nk))
+        rs, rp, _, _ = fresnel.amplitudes(jnp.float32(1.0), 1.33, nr + 1j * nk)
+        got = float(0.5 * (abs(rs) ** 2 + abs(rp) ** 2))
         assert abs(got - exact) < 1e-5
 
 
@@ -177,10 +178,11 @@ def test_a_datasheet_qe_above_the_cathodes_normal_absorptance_is_refused_whereve
         return lumen.convert(tmp_path / f"tank{r}.gdml", tmp_path / f"tank{r}.lumen", recipe=example_tank.RECIPE)
 
     det = lumen.load(tank(0.7))
-    from lumen.build.lookup import normal_absorptance
+    from lumen.build.lookup import detection_margins
 
-    a_n = normal_absorptance(det.parts.library, det.parts.optics, [380.0, 450.0])  # (sensors, wavelengths)
-    assert a_n.shape == (8, 2) and np.allclose(a_n, 0.3, rtol=1e-6)
+    readout = {e: (np.zeros_like, [380.0, 450.0]) for e in det.parts.optics.sensor_entries}
+    a_n = [a for *_, a in detection_margins(det.parts.library, det.parts.optics, readout)]
+    assert a_n and all(np.allclose(a, 0.3, rtol=1e-6) for a in a_n)
     message = r"its sensor model's QE 0\.\d* at normal incidence .* absorptance there 0\.\d*:"
     with pytest.raises(values.InvalidValue, match=message):
         lumen.load(tank(0.8))

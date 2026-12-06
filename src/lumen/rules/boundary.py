@@ -128,9 +128,9 @@ def coincident(inside_pb, inside_qb, rp, rq):
 def through(leg_pb, leg_bq, b_name, names):
     """Return (type, origin, reason, side) of p -> q via b when one leg is a Pass: the other leg's interface.
 
-    ``leg_pb`` / ``leg_bq``: the resolved legs (type, origin, reasons, ..., side), ``names`` the two class names of
-    the leg used.
+    ``leg_pb`` / ``leg_bq``: the resolved legs (``lumen.build.lookup._Found``), ``names`` the two class names of the
+    leg used.
     """
-    use = leg_bq if leg_pb[0] is types.PASS else leg_pb
-    reason = f"pass via {b_name}: as {names[0]} -> {names[1]} ({use[2][0]})"
-    return use[0], use[1], reason, use[5]
+    use = leg_bq if leg_pb.surface_type is types.PASS else leg_pb
+    reason = f"pass via {b_name}: as {names[0]} -> {names[1]} ({use.reasons[0]})"
+    return use.surface_type, use.origin, reason, use.side

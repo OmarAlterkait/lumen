@@ -19,7 +19,7 @@ from lumen.readout.custom import Response, response
 from lumen.readout.detection import pe, pe_error
 from lumen.readout.events import SampledEvent, electronics, sample
 from lumen.readout.grid import Grid, Histograms  # the binned deposit records (their cells: lumen.readout.grid)
-from lumen.readout.hits import ExpectedHits, Hits, expected_hits, hits_nll
+from lumen.readout.hits import ExpectedHits, Hits, expected_hits, hits_charge_error, hits_nll
 from lumen.readout.truth import Truth, TruthHits
 from lumen.readout.waveform import PEDensity, Waveform, expected_waveform, pe_density, waveform_nll
 
@@ -37,6 +37,7 @@ __all__ = [
     "electronics",
     "expected_hits",
     "expected_waveform",
+    "hits_charge_error",
     "hits_nll",
     "pe",
     "pe_density",

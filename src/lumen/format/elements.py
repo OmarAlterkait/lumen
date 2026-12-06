@@ -36,7 +36,7 @@ def with_elements(df: schema.DetectorFile) -> schema.DetectorFile:
     """Return the detector file with an Element for every material component that names a symbol of ``ELEMENTS`` and
     no element or material of the detector (in the order the materials name them), and each component's kind as
     Geant4 resolves a GDML ``fraction``: an element of that name first, else a material (G4GDMLReadMaterials::
-    MixtureRead); an element's components are isotopes."""  # noqa: D205, D209
+    MixtureRead); an element's components are isotopes."""
     known = set(df.elements) | set(df.materials)
     new = {c.ref: element(c.ref) for m in df.materials.values() for c in m.composition.components
            if c.ref not in known and c.ref in ELEMENTS}  # fmt: skip

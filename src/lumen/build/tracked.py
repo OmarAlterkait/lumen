@@ -8,7 +8,6 @@ the class of every navigator volume by its placed-volume name, and the query in 
 
     geom = from_parts(parts)                   # parts: lumen.build.build.build(...); or from_scene(scene, optics)
     q = geom.query(x, d, t_max, vol=vol, last=srf, sn=sn)                 # dict, the step's contract
-    t, n = geom.surface(q, x, d)               # the winner's (t, normal), live in (x, d)
 """
 
 from __future__ import annotations
@@ -54,7 +53,7 @@ def vertices(optics):
 def interchangeable(optics, vertex):
     """Return per class the least class it is interchangeable with: a pair crossed without a vertex both ways
     (``vertices``) whose two classes cross every other class alike (surface row, both ways, the deposit's
-    side), neither a sensor's -- a photon in one may be carried as the other, exactly."""  # noqa: D205, D209
+    side), neither a sensor's -- a photon in one may be carried as the other, exactly."""
     n = optics.n_classes
     pass_tab = ~vertex & ~np.eye(n, dtype=bool)
     R = np.asarray(optics.row_of)
@@ -70,7 +69,7 @@ def interchangeable(optics, vertex):
 
 class TrackedGeometry:
     """The navigator with a class per volume, a sensor index per volume (-1 none) and the vertex table (``vertices``;
-    None: a crossing is a vertex where the class changes)."""  # noqa: D205, D209
+    None: a crossing is a vertex where the class changes)."""
 
     def __init__(self, nav, n_classes, sensor_of_vol, vertex_tab=None):
         self.nav = nav
@@ -91,7 +90,7 @@ class TrackedGeometry:
         ``vol`` < 0: not known (a source's photon), located here, once; ``last``: the srf the photon sits on;
         ``sn``: the normal of the event that left it; ``s_at``: a bulk event's distance (``vol_at``, the volume the ray
         is in there, and ``cls_at`` its class). ``sensor``: the sensor index of the volume entered (-1 none);
-        ``item``: the srf met; ``win``: the winner (item, leaf, face, zero) for ``surface``.
+        ``item``: the srf met.
         """
         nav = self.nav
         vol = jnp.asarray(vol, jnp.int32)
@@ -104,16 +103,11 @@ class TrackedGeometry:
                     cls_before=r["cls_before"], cls_start=r["cls_start"], t_pass0=r["t_pass0"],
                     t_pass1=r["t_pass1"], vol_after=r["vol_after"], vol_before=r["vol_before"], vol_start=v0,
                     item=r["srf"], cont=r["cont"], vol_at=r["vol_at"],
-                    cls_at=nav.dev()["cls"][r["vol_at"]],
-                    win=jnp.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(jnp.int32)]))  # fmt: skip
+                    cls_at=nav.dev()["cls"][r["vol_at"]])  # fmt: skip
 
     def bind(self, ops):
         """Return this geometry with its navigator reading the operands ``ops`` (``Navigator.operands``)."""
         return TrackedGeometry(self.nav.bind(ops), self.n_classes, self.sensor_of_vol, self.vertex_tab)
-
-    def surface(self, q, x, d):
-        """Return (t, normal) of the surface query q met, live in the ray (x, d) (``navigate.surface_at``)."""
-        return navigate.surface_at(self.nav, q, x, d)
 
 
 def classes(nav, scene, optics, T=None):  # noqa: N803 -- T: the scene's instances
@@ -180,5 +174,5 @@ def from_scene(scene, optics, cache=False, precision="float32"):
 
 def from_parts(parts, cache=False, precision="float32"):
     """Return the TrackedGeometry of a built detector (``lumen.build.build.Parts``): its navigator scene and optics,
-    the navigator in ``precision``."""  # noqa: D205, D209
+    the navigator in ``precision``."""
     return from_scene(parts.nav_scene, parts.optics, cache=cache, precision=precision)

@@ -17,7 +17,6 @@ resolved as Geant4 resolves it: a zero-length exit to the mother, or a zero-leng
     nav = Navigator.from_scene(scene)                      # host: build (or read the build cache)
     vol = nav.locate(x)                                     # jnp, one thread (or a jax.vmap batch)
     r = nav.query(o, d, vol, t_max=t_max, last=-1)          # the first visible crossing (t_max: m), a dict
-    t, n = surface_at(nav, cx, o, d)  # cx: r's t, hit and win (item, leaf, face, zero): the winner's (t, normal), live
 
 A query starts at its origin. ``t`` is the distance along the ray (m) throughout this module.
 """
@@ -42,7 +41,42 @@ I32 = jnp.int32
 STACK = navigator_build.STACK
 sg = lax.stop_gradient
 
-__all__ = ["Navigator", "surface_at"]
+__all__ = ["Navigator"]
+
+
+class _Side(NamedTuple):
+    """The face a round starts on (``Navigator._side``): the photon sits on item ``last``'s face (leaf, face)."""
+
+    known: object  # the face is known (a srf with its face)
+    leaf: object
+    face: object
+    s: object  # d . n_out there
+    entry: object  # d . grad < 0 there
+
+
+class _Event(NamedTuple):
+    """A volume visit's best event so far (``Navigator.enter``)."""
+
+    t: object
+    item: object
+    leaf: object
+    face: object
+    zero: object  # a zero-length event at t_lo
+    own: object  # the volume's own exit (item 0)
+
+
+class _Pass(NamedTuple):
+    """The invisible crossings of a query so far (``Navigator._round``): the step places a bulk event past them."""
+
+    t_first: object  # the first one's t (HUGE: none)
+    t_last: object  # the last one's t
+    count: object
+    vol: object  # the volume the run ends in
+    hit: object  # the last round met a crossing
+    vol_at: object  # the volume the ray is in at s_at
+    zeros: object  # zero-length ones in a row (Geant4's zero steps)
+    v_in: object  # the volume the last crossing entered (the one before it, where it was only touched)
+    t_in: object  # that crossing's t
 
 
 class _Enter(NamedTuple):
@@ -55,7 +89,7 @@ class _Enter(NamedTuple):
     t_bound: object
     last: object
     band: object
-    sd: tuple
+    sd: _Side
     shear: tuple | None
 
 
@@ -89,7 +123,8 @@ def _shear(dd):
 
 
 def _choose(better, new, old):
-    return tuple(jnp.where(better, a_, b_) for a_, b_ in zip(new, old, strict=False))
+    """Return the event ``new`` where ``better``, else ``old`` (an ``_Event``)."""
+    return _Event(*(jnp.where(better, a_, b_) for a_, b_ in zip(new, old, strict=True)))
 
 
 class Navigator:
@@ -208,14 +243,14 @@ class Navigator:
 
     def rank(self, i):
         """Return the rank of candidate item i: minus its place in the rule's order (``prio``; a mesh chunk its mesh's),
-        so the volume a point belongs to ranks highest among the candidates holding it."""  # noqa: D205, D209
+        so the volume a point belongs to ranks highest among the candidates holding it."""
         D = self.dev()
         j = jnp.where(i >= self.CH0, self.n + 1 + D["cmesh"][jnp.clip(i - self.CH0, 0, D["cmesh"].shape[0] - 1)], i)
         return jnp.where(i >= 0, -D["prio"][jnp.clip(j, 0, D["prio"].shape[0] - 1)], I32(0))
 
     def _find(self, v, x):
         """Return the daughter (or owner) of v whose solid holds the point x, or -1 (Geant4's LevelLocate: the first in
-        the rule's order)."""  # noqa: D205, D209
+        the rule's order)."""
         n = self.n
 
         def visit(i, g):
@@ -315,7 +350,7 @@ class Navigator:
         front = ok & (nd < 0) & (s0 > -tol) & (t_lo - t_k <= band)
         back = ok & (nd > 0) & (s0 < -tol) & (t_k > t_lo)
         t_c = jnp.maximum(t_k, t_lo)
-        better = (front | back) & (t_c < hi_t) & ((t_c < bb[0]) | ((t_c == bb[0]) & bb[5]))
+        better = (front | back) & (t_c < hi_t) & ((t_c < bb.t) | ((t_c == bb.t) & bb.own))
         return _choose(better, (t_c, i, k, I32(-1), t_k <= t_lo, jnp.bool_(False)), bb)
 
     def _mesh_visit(self, ctx, i, b):
@@ -324,12 +359,12 @@ class Navigator:
         sd = ctx.sd
         c = jnp.clip(i - self.CH0, 0, D["cstart"].shape[0] - 1)
         k0, kn = D["cstart"][c], D["cn"][c]
-        hi_t = jnp.minimum(b[0], ctx.t_bound)
+        hi_t = jnp.minimum(b.t, ctx.t_bound)
         # the triangle the photon sits on (srf): heading into it, a zero-length re-hit (its boundary process again);
         # else it is no crossing -- a plane is never met twice
-        on_k = sd[0] & (i == ctx.last)
-        re = on_k & (sd[3] < 0) & ((ctx.t_lo < b[0]) | ((ctx.t_lo == b[0]) & b[5]))
-        b = _choose(re, (ctx.t_lo, i, sd[1], I32(-1), jnp.bool_(True), jnp.bool_(False)), b)
+        on_k = sd.known & (i == ctx.last)
+        re = on_k & (sd.s < 0) & ((ctx.t_lo < b.t) | ((ctx.t_lo == b.t) & b.own))
+        b = _choose(re, (ctx.t_lo, i, sd.leaf, I32(-1), jnp.bool_(True), jnp.bool_(False)), b)
         return lax.fori_loop(0, self.chunk, lambda q, bb: self._triangle(ctx, i, k0, kn, (q, bb, hi_t)), b)
 
     def _on_face(self, ctx, i, fr, kn_i):
@@ -358,20 +393,20 @@ class Navigator:
     def _unit_change(self, ctx, i, b, is_own):
         """Return (the first_change result, whether the item is the one sat on) of volume i in this visit."""
         sd = ctx.sd
-        bnd = jnp.minimum(b[0], ctx.t_bound) + ctx.band
+        bnd = jnp.minimum(b.t, ctx.t_bound) + ctx.band
         k, ol, dl = self.frame(i, ctx.od, ctx.dd)
-        kn_i = sd[0] & (i == ctx.last)
+        kn_i = sd.known & (i == ctx.last)
         # the face sat on: its root of the start's kind -- a plane or a quadric has no other; a torus (two of each
         # kind), only within the band along the ray
         ED = self.E.dev()
-        tor = ED["T"]["typ"][ED["K"]["l0"][k] + jnp.maximum(sd[1], 0)] == 2
-        t_on = ctx.t_lo + rules.K_ON * ctx.band / jnp.maximum(jnp.abs(sd[3]), 1.0 / rules.GRAZE)
+        tor = ED["T"]["typ"][ED["K"]["l0"][k] + jnp.maximum(sd.leaf, 0)] == 2
+        t_on = ctx.t_lo + rules.K_ON * ctx.band / jnp.maximum(jnp.abs(sd.s), 1.0 / rules.GRAZE)
         t_hi = jnp.where(tor, t_on, self.F(HUGE))
         # while the ray is within that face's band its leaf is on the side the photon crossed to, whatever a float32
         # probe there says (Geant4: within kCarTolerance the direction decides)
-        lf_on = jnp.where(kn_i, sd[1], I32(-2))
+        lf_on = jnp.where(kn_i, sd.leaf, I32(-2))
         r = self.E.first_change(k, ol, dl, ctx.t_lo, bnd, want=~is_own, init=(kn_i, is_own),
-                                skip=(lf_on, sd[2], sd[4], t_hi), on_face=(lf_on, sd[4], t_on))  # fmt: skip
+                                skip=(lf_on, sd.face, sd.entry, t_hi), on_face=(lf_on, sd.entry, t_on))  # fmt: skip
         return r, kn_i
 
     def _unit_visit(self, ctx, i, b, is_own):
@@ -395,18 +430,18 @@ class Navigator:
         on = self._on_face(ctx, i, fr, kn_i)
         # the item sat on: in own unless heading out (s > 0) -- or its float32 ray has no exit from it at all; in a
         # daughter only heading in
-        by_s = kn_i & jnp.where(is_own, sd[3] > 0, sd[3] < 0)
-        ins = jnp.where(kn_i, jnp.where(is_own, (sd[3] <= 0) & h, sd[3] < 0), jnp.where(on, fr["inside"], in0))
+        by_s = kn_i & jnp.where(is_own, sd.s > 0, sd.s < 0)
+        ins = jnp.where(kn_i, jnp.where(is_own, (sd.s <= 0) & h, sd.s < 0), jnp.where(on, fr["inside"], in0))
         h = h & (is_own | ~ins) & (~clip | ins)  # a daughter the start is in: its zero-length entry or none
         zero = jnp.where(is_own, ~ins & ~clip, ins & ((i != ctx.last) | kn_i))
         # a zero-length event's face: the face sat on when s decided it, the face at the start when the on-face rule
         # did; else none
-        lf = jnp.where(zero, jnp.where(by_s, sd[1], jnp.where(on, fr["leaf"], I32(-1))), lf)
-        f = jnp.where(zero, jnp.where(by_s, sd[2], jnp.where(on, fr["face"], I32(-1))), f)
+        lf = jnp.where(zero, jnp.where(by_s, sd.leaf, jnp.where(on, fr["leaf"], I32(-1))), lf)
+        f = jnp.where(zero, jnp.where(by_s, sd.face, jnp.where(on, fr["face"], I32(-1))), f)
         te = jnp.where(zero, ctx.t_lo, jnp.where(h, t, self.F(HUGE)))
         # own is item 0: it sets the best (its exit, HUGE if none); a daughter beats it on a tie (the entry-tie rule)
-        wins = rules.entry_wins(te, self.rank(i), b, self.rank(b[1]))
-        better = own | (clip & h & (te < b[0])) | (~is_own & (zero | h) & wins)
+        wins = rules.entry_wins(te, self.rank(i), b, self.rank(b.item))
+        better = own | (clip & h & (te < b.t)) | (~is_own & (zero | h) & wins)
         return _choose(better, (te, i, lf, f, zero, own), b)
 
     def _visit(self, ctx, i, b, is_own):
@@ -419,14 +454,14 @@ class Navigator:
         """Return (whether the ray meets node n_'s box after t_lo and within the best event so far, its entry t)."""
         D = self.dev()
         tin, tout = bvh.slab(D["lo"][n_], D["hi"][n_], odg, invg)
-        return (tin <= tout) & (tout >= ctx.t_lo) & (tin <= jnp.minimum(best[0], ctx.t_bound) + ctx.band), tin
+        return (tin <= tout) & (tout >= ctx.t_lo) & (tin <= jnp.minimum(best.t, ctx.t_bound) + ctx.band), tin
 
     def _node(self, ctx, vi_, c):
         """One step of a group's BVH traversal from a node whose box the ray meets (node -2: the volume's own solid,
         item 0): a leaf visits its items; an inner node goes on to the children whose boxes the ray meets, the nearer
         first, the farther onto the stack with its entry t; then the stack's top, its entries past the best event
         dropped. The items are visited in the order, and against the best events, of a walk that tests each node's box
-        when it reaches it."""  # noqa: D205, D209
+        when it reaches it."""
         D = self.dev()
         node, stack, tins, sp, best, odg, invg, gend = c
         ps = node == -2
@@ -448,7 +483,7 @@ class Navigator:
         stack = jnp.where(push, stack.at[top].set(far), stack)
         tins = jnp.where(push, tins.at[top].set(jnp.where(first, tr, tl)), tins)
         sp = jnp.where(push, jnp.minimum(sp + 1, STACK), sp)
-        lim = jnp.minimum(best[0], ctx.t_bound) + ctx.band
+        lim = jnp.minimum(best.t, ctx.t_bound) + ctx.band
         sp_c = lax.while_loop(lambda s: (s > 0) & (tins[jnp.maximum(s - 1, 0)] > lim), lambda s: s - 1, sp)
         down = h_near | h_far
         popped = jnp.where(sp_c > 0, stack[jnp.maximum(sp_c - 1, 0)], I32(-1))
@@ -477,19 +512,18 @@ class Navigator:
         """Return the photon's next event in volume v: (t, item, leaf, face, zero, is_own).
 
         Its own exit (``own``: item 0, before the daughters' BVHs) and the first entry into a daughter after t_lo
-        (before t_bound); zero: a zero-length event at t_lo. ``ctx.sd`` = (known, leaf, face, s, entry): the photon
-        sits on item ``last``'s face (leaf, face), s = d . n_out there, entry: d . grad < 0.
+        (before t_bound); zero: a zero-length event at t_lo. ``ctx.sd``: the face the photon sits on (``_Side``).
         """
         D = self.dev()
         ctx = ctx._replace(shear=_shear(ctx.dd) if self.n_mesh else None)
-        none = (self.F(HUGE), I32(-1), I32(-1), I32(-1), jnp.bool_(False), jnp.bool_(False))
+        none = _Event(self.F(HUGE), I32(-1), I32(-1), I32(-1), jnp.bool_(False), jnp.bool_(False))
         vi_ = I32(0) if vi is None else jnp.asarray(vi, I32)
         g_lo = D["vg0"][v] - jnp.asarray(own, I32)  # one pseudo-group first: the own volume (item 0)
         return lax.fori_loop(g_lo, D["vg1"][v], lambda g, c: self._group(ctx, v, vi_, g, c), none)
 
     # ---------------------------------------------------------------------------------------- the query
     def _side(self, q, last_, t_lo):
-        """Return the side state (known, leaf, face, s, entry) of the srf a round starts on (s = d . n_out)."""
+        """Return (the item, the ``_Side``) of the srf a round starts on."""
         l_it, l_lf, l_fc, l_o, l_kn, l_e = surface_id.srf_decode(self, last_)
         od, dd = q.od, q.dd
         if q.snv is None:
@@ -504,7 +538,7 @@ class Navigator:
             # the event's own normal (against the way in): n_out = +normal for an entry, -normal for an exit
             s_ = jnp.where(l_kn, jnp.dot(q.snv, dd) * jnp.where(l_e, self.F(1.0), self.F(-1.0)), self.F(0.0))
             en_ = l_kn & (s_ * jnp.where(l_o, self.F(1.0), self.F(-1.0)) < 0)
-        return l_it, (l_kn, l_lf, l_fc, s_, en_)
+        return l_it, _Side(l_kn, l_lf, l_fc, s_, en_)
 
     def _next_volume(self, q, ev, v, vi, step):
         """Return (the volume after the round's event, whether it was relocated).
@@ -572,7 +606,7 @@ class Navigator:
         # ray up to this event -- a zero-length stay (a zero-length event at the round's start, which is t_in or the
         # relocation's step past it; or this event within a zero-length step of t_in), or its midpoint outside it --
         # so the crossing is from the volume before it (v_in: itself the one before a touched volume)
-        t_in, v_in = pz[8], pz[7]
+        t_in, v_in = pz.t_in, pz.v_in
         zl = hit & (it > 0) & (z_in | (t_c - t_in <= rules.ZERO_STEP_BANDS * band))
         touched = zl | pick(
             hit & ~zl & (it > 0) & (v < OUT) & (after != cur),
@@ -597,10 +631,11 @@ class Navigator:
         inv = hit & ~vis
         # zero-length invisible crossings in a row (Geant4's zero steps): at ZERO_STEPS_BEFORE_PUSH the step's stuck
         # rule takes over (a straight continue event); every other invisible crossing is followed, however many
-        zc = jnp.where(inv & (t_c - t_lo <= rules.ZERO_STEP_BANDS * band), pz[6] + 1, I32(0))
-        pz = (jnp.where(inv & (pz[0] == self.F(HUGE)), t_c, pz[0]), jnp.where(inv, t_c, pz[1]), pz[2] + inv.astype(I32),
-              jnp.where(inv, nxt, pz[3]), hit, jnp.where(inv & (t_c <= q.s_at), nxt, pz[5]), zc,
-              jnp.where(hit, v_b, v_in), jnp.where(hit, t_c, t_in))  # fmt: skip
+        zc = jnp.where(inv & (t_c - t_lo <= rules.ZERO_STEP_BANDS * band), pz.zeros + 1, I32(0))
+        pz = _Pass(jnp.where(inv & (pz.t_first == self.F(HUGE)), t_c, pz.t_first), jnp.where(inv, t_c, pz.t_last),
+                   pz.count + inv.astype(I32), jnp.where(inv, nxt, pz.vol), hit,
+                   jnp.where(inv & (t_c <= q.s_at), nxt, pz.vol_at), zc, jnp.where(hit, v_b, v_in),
+                   jnp.where(hit, t_c, t_in))  # fmt: skip
         done = (~hit) | vis | (zc >= rules.ZERO_STEPS_BEFORE_PUSH)
         # the record: t's bits in the integer of the navigator's width, then the event's integers
         rec = jnp.where(hit, jnp.stack([lax.bitcast_convert_type(t_c, self.I)] + [a.astype(self.I) for a in (
@@ -618,7 +653,7 @@ class Navigator:
         # hit = a visible crossing, or (cont) zero-length invisible crossings in a row: a straight event at the last
         # crossing; a scan that ends on invisible crossings and then nothing is no hit
         vis_end = rec[6] == 1
-        cont = ~vis_end & pz[4] & (pz[6] >= rules.ZERO_STEPS_BEFORE_PUSH)
+        cont = ~vis_end & pz.hit & (pz.zeros >= rules.ZERO_STEPS_BEFORE_PUSH)
         hit = (vis_end | cont) & (bt < q.tmax)
         live = hit & ~zero & (bl >= 0)
         if self.n_mesh:
@@ -644,15 +679,15 @@ class Navigator:
                         I32(-1))  # fmt: skip
         nrm = jnp.where(jnp.sum(nrm * d) > 0, -nrm, nrm)
         # vol_before: the volume just before the visible crossing; without a hit, where the invisible run ends
-        vb = jnp.where(hit, vb, pz[3])
+        vb = jnp.where(hit, vb, pz.vol)
         cls_b = D["cls"][vb]
         cls_a = jnp.where(hit, cls_after, D["cls"][vb])
         return dict(t=jnp.where(hit, bt_live, q.tmax), hit=hit, cont=cont,
                     vol_after=jnp.where(hit, v_after, vol), vol_before=vb,
                     vol_start=vol, cls_before=cls_b, cls_start=cls0,
                     cls_after=cls_a, normal=nrm,
-                    item=jnp.where(hit, bi, -1), leaf=bl, face=bf, zero=hit & zero, t_pass0=pz[0], t_pass1=pz[1],
-                    n_pass=pz[2], vol_at=pz[5], srf=srf)  # fmt: skip
+                    item=jnp.where(hit, bi, -1), leaf=bl, face=bf, zero=hit & zero, t_pass0=pz.t_first,
+                    t_pass1=pz.t_last, n_pass=pz.count, vol_at=pz.vol_at, srf=srf)  # fmt: skip
 
     def query(  # noqa: PLR0913 -- the step's query
         self, o, d, vol, *, t_max, last=-1, vertex_tab=None, sn=None, s_at=None
@@ -680,27 +715,8 @@ class Navigator:
         q = _Query(od, dd, self.F(t_max), jnp.max(jnp.abs(od)), snv, kn0, V, s_q)
         rec0 = jnp.stack([lax.bitcast_convert_type(self.F(HUGE), self.I)] + [jnp.asarray(a, self.I) for a in (
             -1, -1, -1, 0, vol, 0)])  # fmt: skip
-        c0 = (self.F(0.0), vol, jnp.asarray(last, I32), jnp.bool_(False), I32(0), rec0, cls0,
-              (self.F(HUGE), self.F(HUGE), I32(0), vol, jnp.bool_(False), vol, I32(0), vol, self.F(0.0)))  # fmt: skip
+        pz0 = _Pass(self.F(HUGE), self.F(HUGE), I32(0), vol, jnp.bool_(False), vol, I32(0), vol, self.F(0.0))
+        c0 = (self.F(0.0), vol, jnp.asarray(last, I32), jnp.bool_(False), I32(0), rec0, cls0, pz0)
         _, v_after, _, _, rounds, rec, cls_after, pz = lax.while_loop(lambda c: ~c[3], lambda c: self._round(q, c), c0)
         out = self._finish(q, o, d, (vol, cls0, v_after, rounds, rec, cls_after, pz))
         return dict(out, rounds=rounds)
-
-
-def surface_at(nav, cx, x, d):
-    """Return (t, normal) of the surface crossing cx met, as functions of the ray (x, d), the winner held.
-
-    The values and derivatives the query itself gives (its traversal is detached; only the winner's live t and normal
-    carry derivatives), without walking again. ``cx`` is a mapping with the query's ``t`` and ``hit`` and ``win``, the
-    winner (item, leaf, face, zero).
-    """
-    t_q, hit, win = cx["t"], cx["hit"], cx["win"]
-    it, lf, fc = win[0], win[1], win[2]
-    x, d = jnp.asarray(x, nav.F), jnp.asarray(d, nav.F)
-    live = hit & (lf >= 0)  # a zero-length event on a known face too (the query's)
-    t0 = sg(t_q)
-    t = jnp.where(live, surface_id.live_t(nav, it, lf, fc, x, d, jnp.where(live, t0, HUGE)), t0)
-    g = surface_id.hit_grad(nav, it, jnp.maximum(lf, 0), fc, x + jnp.where(t < HUGE, t, 0.0) * d)
-    n = g / safe_norm(g)
-    n = jnp.where(hit & (lf >= 0), n, -d)
-    return t, jnp.where(jnp.sum(n * d) > 0, -n, n)

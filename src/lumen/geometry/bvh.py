@@ -214,19 +214,17 @@ def _surface_terms(h):
     return h[:, 0] * h[:, 1] + h[:, 1] * h[:, 2] + h[:, 2] * h[:, 0]
 
 
-def frame_groups_all(R, hb, vm, km, min_group=MIN_GROUP, gain=GROUP_GAIN):  # noqa: N803 -- R: the Notation line
-    """Return every volume's daughters grouped by rotation: (gkey, G, the groups' rotations (G, 3, 3), accepted).
+def frame_groups_all(R, hb, vm, km):  # noqa: N803 -- R: the Notation line
+    """Return every volume's daughters grouped by rotation: (gkey, G, the groups' rotations (G, 3, 3)).
 
     ``vm``, ``km``: each daughter's mother and itself (a mother's in its daughters' order); ``gkey`` per daughter: its
     group's key (a rotation group's index, or G + vm for its mother's world-frame group: sorting by (vm, gkey) gives
-    the groups in order). Per mother: a rotation (equal entries) shared by at least min_group daughters (or by all)
-    whose world boxes are at least gain times their own boxes (summed surface areas: what a BVH pays for) is a group
-    of its own, in the order of the rotations' keys; the rest one world-frame group, last. Notation: R the volumes'
-    rotations, G the number of rotation keys.
+    the groups in order). Per mother: a rotation (equal entries) shared by at least MIN_GROUP daughters (or by all)
+    whose world boxes are at least GROUP_GAIN times their own boxes (summed surface areas: what a BVH pays for) is a
+    group of its own, in the order of the rotations' keys; the rest one world-frame group, last. Notation: R the
+    volumes' rotations, G the number of rotation keys.
     """
-    N = len(km)
-    if not N:
-        return np.zeros(0, np.int64), 0, np.zeros((0, 3, 3)), np.zeros(0, bool)
+    N = len(km)  # >= 1: the world is the outside's daughter
     rows = np.column_stack([vm.astype(np.float64), R[km].reshape(N, 9)])  # equal rotations (each box is its own)
     _, inv, cnt = np.unique(rows, axis=0, return_inverse=True, return_counts=True)
     inv = inv.ravel()
@@ -237,7 +235,7 @@ def frame_groups_all(R, hb, vm, km, min_group=MIN_GROUP, gain=GROUP_GAIN):  # no
     Rg = R[km[first]]
     eye = np.eye(3)
     ident = np.all(np.abs(Rg - eye) <= IDENT_ATOL + IDENT_RTOL * eye, axis=(1, 2))  # np.allclose(Rg, I, atol=1e-9)
-    cand = ((cnt >= min_group) | (cnt == nk[vm[first]])) & ~ident
+    cand = ((cnt >= MIN_GROUP) | (cnt == nk[vm[first]])) & ~ident
     acc = np.zeros(G, bool)
     if cand.any():
         hw = np.einsum("nij,nj->ni", np.abs(R[km]), hb[km])
@@ -250,7 +248,7 @@ def frame_groups_all(R, hb, vm, km, min_group=MIN_GROUP, gain=GROUP_GAIN):  # no
         for g in np.flatnonzero(cand & (cnt > 1)):  # np.sum's own order (pairwise beyond 8 terms)
             m = order[st[g] : st[g] + cnt[g]]
             aw[g], ab[g] = np.sum(tw[m]), np.sum(tb[m])
-        acc = cand & ~(aw < gain * ab)
+        acc = cand & ~(aw < GROUP_GAIN * ab)
     gkey = np.where(acc[inv], inv, G + vm)
     return gkey, G, Rg
 

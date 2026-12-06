@@ -28,12 +28,14 @@ import math
 
 import jax
 import jax.numpy as jnp
+import numpy as np
 
 from lumen.readout.grid import CELL_BYTES, Histograms
 from lumen.sources._base import bucket
 from lumen.units import S_PER_NS
 
 FFT_ARRAYS = 8  # float32 arrays of an FFT's length one sensor's convolution holds (padded input, transforms, product)
+DERIVATIVE = 2  # copies of a stage's arrays a derivative holds: each with its tangent or its cotangent (``rows_map``)
 
 
 def histograms(light) -> Histograms:
@@ -64,7 +66,7 @@ def _group(light) -> Histograms:
 
 def values(h: Histograms, params) -> dict:
     """Return the group's values split by component ({"tts": {"sigma": ...}, "qe": ..., ...}) as float arrays: float32,
-    or float64 where a value is float64 under jax_enable_x64 (a float64 derivative check, ``lumen.tools``)."""  # noqa: D205, D209
+    or float64 where a value is float64 under jax_enable_x64 (a float64 derivative check, ``lumen.tools``)."""
     v = h.model.split(params, h.group)
 
     def flt(x):
@@ -97,7 +99,7 @@ def expected_pe(h: Histograms, v: dict):
 def pe(light, params):
     """Return the expected photoelectrons per sensor: of a group's Histograms (its sensors), or of a Light (every
     sensor of the detector, in ``Light.arrivals``' order: each modelled group's at its sensors, 0 at a sensor of no
-    modelled group)."""  # noqa: D205, D209
+    modelled group)."""
     if isinstance(light, Histograms):
         h = histograms(light)
         return expected_pe(h, values(h, params))
@@ -116,7 +118,7 @@ def pe_error(light):
 
     From each sensor's per-photon second moment of its pe at those values (``lumen.readout.grid.moment_error``,
     unbiased for i.i.d. photons); the error of the pe at other values is not kept: run at them, or compare seeds.
-    """  # noqa: D205
+    """
     if isinstance(light, Histograms):
         return _group(light).pe_error
     n = jnp.shape(light.arrivals)[-1]
@@ -131,7 +133,7 @@ def pe_moment_error(h: Histograms, v: dict, pe2, n):
     """Return the pe error per sensor of a group's histograms ``h`` at its split values ``v`` (those its pe moment
     was weighted by, ``lumen.readout.fill.readout``'s "pe2") from that moment ``pe2`` (per detector sensor, the
     detector's order; per event first with events) over ``n`` photons (``moment_error``'s: an int or per event):
-    the efficiency times ``moment_error``."""  # noqa: D205, D209
+    the efficiency times ``moment_error``."""
     from lumen.readout.grid import moment_error
 
     ids = slice(None) if h.sensors is None else jnp.asarray(h.sensors, jnp.int32)
@@ -150,26 +152,30 @@ def _einsum_events(h: Histograms, v: dict):
 def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
     """Return ``f(0, n)``: the arrays (each of leading axis n, one row per sensor or hit) of n independent rows,
     computed over blocks of rows. ``f(start, size)`` returns the rows [start, start + size) (``start`` an int when
-    the whole fits, else traced); ``row_bytes``: a row's working memory, ``out_row_bytes``: its output's.
+    the whole fits, else traced); ``row_bytes``: a row's working memory in a value (the arrays its forward computation
+    holds, an upper bound: ``tests/unit/test_memory.py``), ``out_row_bytes``: its output's.
 
+    A stage cannot see whether a derivative follows (``jax.grad`` of a ``jax.jit`` traces it as a value), so a row is
+    planned as a derivative's: every array with its tangent or cotangent beside it, twice a value's (``DERIVATIVE``).
     A block is as many rows as fit in their share (``lumen._memory.share``) of the device's free bytes
-    (``lumen._memory.free``) beside the output; all of them fit: one call ``f(0, n)``. Otherwise a power of two of equal
-    blocks (so one block size serves free bytes within a factor of two: no new compile) run in turn (``lax.scan``, the
-    last one ending at row n), each written into the output in place (``dynamic_update_slice``) and rematerialised in
-    reverse mode (``jax.checkpoint``), so neither a value nor a derivative holds more than one block's intermediates.
-    MemoryError when one row does not fit.
-    """  # noqa: D205
+    (``lumen._memory.free`` of JAX's default device, where the stage runs) beside the output; all of them fit: one call
+    ``f(0, n)``. Otherwise a power of two of equal blocks (``lumen._memory.pieces``: one block size serves free bytes
+    within a factor of two, no new compile) run in turn (``lax.scan``, the last one ending at row n), each written into
+    the output in place (``dynamic_update_slice``) and rematerialised in reverse mode (``jax.checkpoint``), so neither a
+    value nor a derivative holds more than one block's intermediates. MemoryError when one row does not fit. A
+    jax.vmap of a stage holds each member's rows: its members are not seen here.
+    """
     from lumen import _memory
 
-    budget = _memory.share(_memory.free("auto"), n * out_row_bytes)
-    b = int(budget // max(row_bytes, 1.0))
+    budget = _memory.share(_memory.free("auto"), n * out_row_bytes * DERIVATIVE, _memory.split("auto"))
+    b = int(budget // max(row_bytes * DERIVATIVE, 1.0))
     if b >= n:
         return f(0, n)
     if b < 1:
-        raise MemoryError(f"the readout of one sensor needs {row_bytes / 1e9:.2f} GB, over the {budget / 1e9:.2f} GB "
-                          "free for it: shorten the readout gates, widen the time spreads' declared lower ranges "
-                          "(coarser nodes)")  # fmt: skip
-    nb = min(1 << (-(-n // b) - 1).bit_length(), n)  # a power of two of blocks: one size for free bytes within 2x
+        raise MemoryError(f"the readout of one sensor needs {row_bytes * DERIVATIVE / 1e9:.2f} GB, over the "
+                          f"{budget / 1e9:.2f} GB free for it: shorten the readout gates, widen the time spreads' "
+                          "declared lower ranges (coarser nodes)")  # fmt: skip
+    nb = _memory.pieces(n, b)
     b = -(-n // nb)  # equal blocks
     starts = jnp.minimum(jnp.arange(nb, dtype=jnp.int32) * b, n - b)
     block = jax.checkpoint(lambda s: f(s, b))
@@ -185,7 +191,7 @@ def rows_map(f, n: int, row_bytes: float, out_row_bytes: float = 0.0):
 
 def sensors(h: Histograms, v: dict, start, size: int):
     """Return (histograms, values) of the group's sensors [start, start + size): the histograms' sensor axis and the
-    per-sensor values (``lumen.sensors.value_sets.PER_SENSOR``, when given per sensor) cut; the whole group itself."""  # noqa: D205, D209
+    per-sensor values (``lumen.sensors.value_sets.PER_SENSOR``, when given per sensor) cut; the whole group itself."""
     from lumen.sensors.value_sets import PER_SENSOR
 
     n = h.charge.shape[0]
@@ -205,7 +211,7 @@ def masses_row_bytes(h: Histograms) -> float:
     g, m = h.grid, h.model
     work = 4 * g.n_delay * g.nt
     if m.delay is not None:
-        off0, ntap = m.delay.taps(g.dt)[:2]
+        off0, ntap = m.delay.taps(g.dt, g.split)[:2]
         work += FFT_ARRAYS * g.n_delay * bucket(g.nt + ntap + abs(off0))
     return CELL_BYTES * work
 
@@ -219,7 +225,7 @@ def density_row_bytes(h: Histograms) -> float:
 
 def masses(h: Histograms, v: dict):
     """Return the time histogram as photoelectrons after the delay: (node masses (S, nt), late (S, 2), early (S, 2)),
-    per block of sensors (``rows_map``: ``block_masses`` of each)."""  # noqa: D205, D209
+    per block of sensors (``rows_map``: ``block_masses`` of each)."""
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
     g = h.grid
@@ -247,7 +253,7 @@ def block_masses(h: Histograms, v: dict):
     scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
     m = h.model
     if m.delay is not None:
-        H = m.delay.apply(v["delay"], H, h.grid.dt)
+        H = m.delay.apply(v["delay"], H, h.grid.dt, h.grid.split)
         shift = m.delay.mean(v["delay"])
         late, early = late.at[..., 1].add(late[..., 0] * shift), early.at[..., 1].add(early[..., 0] * shift)
         late, early = late.sum(red), early.sum(red)
@@ -278,7 +284,7 @@ def _f32_grid(i0: int, i1: int, dt: float, t0: float, dtype):
     """Return the float32 times t0 + i dt, i in [i0, i1), formed on the host in float32 (the device's own float32
     product and sum), as ``dtype`` (the histograms': float32, or float64 in 64-bit mode, where the times' sums with
     other values are then formed in float64 whether or not XLA keeps a float32 intermediate at a higher precision,
-    as it may inside the loop over blocks)."""  # noqa: D205, D209
+    as it may inside the loop over blocks)."""
     import numpy as np
 
     return jnp.asarray(np.arange(i0, i1, dtype=np.float32) * np.float32(dt) + np.float32(t0), dtype)
@@ -287,7 +293,7 @@ def _f32_grid(i0: int, i1: int, dt: float, t0: float, dtype):
 def density(h: Histograms, v: dict, dark: bool = False):
     """Return the expected photoelectrons per bin (S, nf) over the gate, bin k [g0 + k dt, g0 + (k + 1) dt): the delayed
     node masses (``masses``) through the spread (``spread``) and the transit offset, plus with ``dark`` the dark
-    counts. Per block of sensors (``rows_map``: ``block_density`` of each)."""  # noqa: D205, D209
+    counts. Per block of sensors (``rows_map``: ``block_density`` of each)."""
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
     nf, _ = n_bins(h)
@@ -311,3 +317,51 @@ def block_density(h: Histograms, v: dict, dark: bool = False):
         tm = (cell[:, 1] / jnp.where(cell[:, 0] != 0.0, cell[:, 0], 1.0))[:, None]
         out = out + cell[:, :1] * jnp.diff(F(e[None, :] - tm - T0), axis=-1)
     return out + jnp.reshape(v["dark_rate"], (-1, 1)) * S_PER_NS * g.dt if dark else out
+
+
+def fft_rounding(n: int, dtype) -> float:
+    """Return the relative rounding of a convolution by FFTs of length n in ``dtype``: 3 log2(n) eta + u.
+
+    u the unit roundoff, eta = mu + gamma_4 (sqrt(2) + mu) one radix-2 stage's (Higham, Accuracy and Stability of
+    Numerical Algorithms, 2nd ed., Thm 24.2; gamma_4 = 4u / (1 - 4u), mu = u the twiddle factors' own rounding):
+    each of the three transforms (two forward, one inverse) is off by at most log2(n) eta of its operand's l2 norm, the
+    product by u. For a >= 0 and a kernel k of l1 norm at most 1 the computed a * k is then off by at most this times
+    sum(a), in l2 norm (the transforms' norms bounded by ||a||_1 ||k||_1).
+    """
+    u = float(jnp.finfo(dtype).eps) / 2.0
+    eta = u + 4.0 * u / (1.0 - 4.0 * u) * (math.sqrt(2.0) + u)
+    return 3.0 * math.log2(n) * eta + u
+
+
+def density_rounding(h: Histograms, v: dict):
+    """Return per sensor (S,) a bound on the l2 norm of ``density``'s floating-point rounding (its precision, the
+    histograms' dtype), from the computation's own inputs: the convolutions' lengths and the node masses.
+
+    ``density`` is the node masses (each sensor's time histogram times its scale, ``block_masses``) through the delay
+    (``DelayTable.apply``: an FFT convolution with taps of l1 norm at most T, the largest column sum of the taps'
+    absolute weights, 1 without a delay) and then the time spread (``fft_conv``: an FFT convolution with CDF
+    differences, of l1 norm at most 1), plus the overflow cells and dark counts, added bin by bin as differences of
+    a non-decreasing CDF. With A = |scale| sum |node masses|, the delay's rounding is at most ``fft_rounding``(n_d) T A
+    and the spread's fold carries it at most unchanged (Young: ||e * k||_2 <= ||e||_2 ||k||_1); the fold's own rounding
+    is at most ``fft_rounding``(n_f) T A. Where the exact density is >= 0, a negative computed bin is no larger than
+    its error, so the l2 norm of the negative bins is at most this bound: more is not rounding (``sample`` refuses it).
+    Under either split (``lumen.readout.grid.SPLITS``) the exact density of its own spread is >= 0 at the precision:
+    the linear split's masses and every fold are non-negative; the cubic's signed weights on a smooth spread leave
+    negatives below float64's rounding (measured on SBND's PMTs: 1e-15 of the total, as the linear split's).
+    """
+    g, m = h.grid, h.model
+    nf, _ = n_bins(h)
+    H = h.time
+    s = H.shape[0]
+    red = tuple(range(1, H.ndim))
+    over = sum(c[..., 0].reshape(s, -1).sum(-1) for c in (h.late, h.early) if c is not None)
+    total = H.sum(red) + over
+    scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
+    a = jnp.abs(scale) * jnp.abs(H).sum(red)
+    t1, err = 1.0, 0.0
+    if m.delay is not None:
+        off0, ntap, _, cols, wts = m.delay.taps(g.dt, g.split)
+        t1 = float(np.max(np.bincount(cols, np.abs(wts))))
+        err = fft_rounding(bucket(g.nt + ntap + abs(off0)), H.dtype)
+    err += fft_rounding(bucket(2 * g.nt + nf), H.dtype)
+    return err * t1 * a

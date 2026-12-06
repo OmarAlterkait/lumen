@@ -16,8 +16,9 @@
 
 A check's name is a manifest entry (``lumen.compare.references``): lumen's own detectors, or a manifest given with
 ``--references`` or by a detector package (``--package PKG``: its ``REFERENCES``). Every check takes its own
-flags only (``--help`` per check). Records go to ``--out`` (default
-``./validation``), never into a reference store. The exit status is 0 when some row passes and none fails
+flags only (``--help`` per check) and runs the entries named, or every entry of the check with ``--all`` (never by
+default: an entry is a detector's run). Records go to ``--out`` (default ``./validation``), never into a reference
+store. The exit status is 0 when some row passes and none fails
 (``lumen.tools.stats.gate``: a check with nothing gated fails).
 """
 
@@ -29,6 +30,7 @@ import time
 from pathlib import Path
 
 from lumen.compare import charge, event, geometry, gradients, mc, overlaps, ownership, records, references, report
+from lumen.compare.recipes import RecipeError
 from lumen.tools import stats
 
 CHECKS = ("charge", "events", "gradients", "geometry", "overlaps")
@@ -42,7 +44,8 @@ def _parser() -> argparse.ArgumentParser:
 
     def check(name, help_):
         c = sub.add_parser(name, help=help_)
-        c.add_argument("names", nargs="*", help="manifest entries (default: every entry of the check)")
+        c.add_argument("names", nargs="*", help="manifest entries (`python -m lumen.compare list` lists them)")
+        c.add_argument("--all", action="store_true", help="every entry of the check, in place of names")
         c.add_argument("--references", action="append", default=[], help="another reference manifest (JSON)")
         c.add_argument("--package", action="append", default=[],
                        help="a detector package whose manifest (REFERENCES) to read")  # fmt: skip
@@ -114,19 +117,32 @@ def validate(a) -> int:
         sys.stdout.write(f"{path}\n")
         return 0
     ok = True
-    for name in a.names or references.names(a.check, a.references):
+    for name in references.names(a.check, a.references) if a.all else a.names:
         t0 = time.time()
         out, tag = a.out or "validation", f"{a.check}_{name}"
         if getattr(a, "merge", False):
-            from lumen.compare import gradients
-
             files = sorted(Path(out).glob(f"{tag}_shard*.json"))
             rows = gradients.merge(name, [records.read([f]) for f in files])
         else:
             try:
                 rows = _run(a, name)
-            except references.ReferenceUnavailableError as e:  # a user-supplied reference not made here: not a failure
+            except FileNotFoundError as e:  # no --detector-file and the entry's detector is not a file here
+                if getattr(a, "detector_file", "") is not None:
+                    raise
+                det = references.spec(a.check, name, a.references)["detector"]
+                pkg = (getattr(a, "package", None) or ["PACKAGE"])[0]
+                fix = f'python -c \'import lumen; lumen.convert("{pkg}:{det}", out="{det}.lumen")\''
+                raise SystemExit(
+                    f"{a.check} {name}: {e}; convert it once, {fix}, and give --detector-file {det}.lumen"
+                ) from None
+            except references.ReferenceUnavailableError as e:  # a reference its user makes, not made: not a failure
                 sys.stdout.write(f"{a.check} {name}: skipped: {e}\n")
+                continue
+            except (references.ReferenceStoreError, RecipeError) as e:  # an unknown name, a product missing
+                # or changed, a Geant4 run outside lumen-sim's tool chain: a failure, stated in one line
+                hint = " (or give --g4ref, a g4ref binary: tools/g4ref/build.sh)" if a.check == "geometry" else ""
+                sys.stdout.write(f"{a.check} {name}: FAIL: {e}{hint}\n")
+                ok = False
                 continue
             if getattr(a, "shard", None):
                 tag += "_shard{}of{}".format(*a.shard.split("/"))
@@ -144,7 +160,14 @@ def package_references(packages) -> list:
     """Return the reference manifests of detector packages (each package's ``REFERENCES``), as paths."""
     import importlib
 
-    return [str(importlib.import_module(p).REFERENCES) for p in packages]
+    out = []
+    for p in packages:
+        try:
+            out.append(str(importlib.import_module(p).REFERENCES))
+        except ModuleNotFoundError as e:
+            raise SystemExit(f"--package {p}: {e}: install the package (its README), or put its src on "
+                             "PYTHONPATH") from e  # fmt: skip
+    return out
 
 
 def _gate(argv) -> int:
@@ -159,13 +182,18 @@ def _gate(argv) -> int:
     g = argparse.ArgumentParser(prog="python -m lumen.compare gate", description=mc.__doc__.splitlines()[0])
     g.add_argument("names", nargs="*", help="the package's mc entries (default: all)")
     g.add_argument("--package", required=True, help="the detector package (its REFERENCES and DETECTORS)")
-    g.add_argument("--base", help="the base ref of lumen's checkout (default: its latest release tag)")
+    g.add_argument("--base", help="the base release, a ref of both lumen's and the package's clones "
+                   "(default: lumen's latest release tag)")  # fmt: skip
     g.add_argument("--out", default="validation/mc", help="the photons, records and detector files (base/, work/)")
     g.add_argument("--envs", help="where the base's environment is installed (default: LUMEN_GATE_ENVS, else lumen's "
                    "cache root); a few GB, kept per commit")  # fmt: skip
     g.add_argument("--data", help="the package's data directory (default: LUMEN_DATA)")
     a = g.parse_args(argv)
-    return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
+    try:
+        return mc.gate(a.package, a.names, base=a.base, out=a.out, envs=a.envs, data=a.data)
+    except RuntimeError as e:  # the gate's own refusals ("gate: ..."): the message, not a traceback
+        sys.stderr.write(f"{e}\n")
+        return 1
 
 
 def main(argv=None) -> int:
@@ -184,6 +212,9 @@ def main(argv=None) -> int:
         return ownership.main(argv[1:])
     if head == ["geometry-file"]:  # the check on a detector file and its GDML, not a manifest entry
         return geometry.main(argv[1:])
-    a = _parser().parse_args(argv)
+    v = _parser()
+    a = v.parse_args(argv)
+    if a.check in CHECKS and bool(a.names) == a.all:
+        v.error(f"{a.check}: give the manifest entries to run (python -m lumen.compare list), or --all for every one")
     a.references = [*a.references, *package_references(a.package)]
     return validate(a)

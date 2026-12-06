@@ -39,7 +39,7 @@ def theta(dep):
 
 def cos_incidence(dep):
     """Return |cos| of the angle between the photon's direction and the surface normal at the crossing (Geant4's
-    angle of incidence, G4OpBoundaryProcess)."""  # noqa: D205, D209
+    angle of incidence, G4OpBoundaryProcess)."""
     return jnp.abs(jnp.sum(dep.dir * dep.normal))
 
 
