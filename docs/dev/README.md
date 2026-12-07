@@ -26,7 +26,6 @@ The entry page for developers. Read this first, then the page you need:
 | `tools/ci/gpu.sh` | the GPU part of the checks (GitHub has no GPU) | no |
 | `tools/ci/local.sh` | GitHub's CPU checks (`.github/workflows/ci.yml`, as written) on a commit, before it is pushed | no |
 | `tools/validation/` | the families' validation reports from clean trees, in one command (`reports.sh`; docs/explanation/validation.md, "How to regenerate the reports") | no |
-| `tools/release_assets.py` | packs a manifest's reference products into release assets and records their URL and sha256 | no |
 | `tools/images/` | the image Dockerfiles: `lumen` (JAX, CUDA, tallymap) and `lumen-sim` (with Geant4, ROOT, WCSim, compiled in `lumen-sim-toolchain`), published by `.github/workflows/images.yml` (docs/howto/images.md) | no |
 | `tools/g4ref/` | g4ref's stand-alone build (its source is `src/lumen/compare/g4ref.cc`, compiled by `python -m lumen.compare reference` in lumen-sim), the MC-gate store script; boundary, the one-interface program of the facet-path references (`tests/data/g4_boundary`) | no |
 | `tools/docs/`, `tools/hooks/` | the generated pages' writers; the pre-commit hooks | no |
@@ -72,7 +71,7 @@ Keep caches off a small HOME: set `LUMEN_CACHE` (see `docs/howto/install.md`) an
 | physics | `pytest tests/physics` (or one file at a time); every test is marked `gpu` and skipped without one, except `test_cpu_target.py` | one GPU | 5-10 min per file |
 | examples | `python examples/<script>.py` from the repository root | one GPU; `examples/compare_with_geant4.py` also needs a g4ref build (`G4REF`, `tools/g4ref`) | a few minutes each |
 | MC gate | `python -m lumen.compare gate --package PKG [NAME ...] [--base REF]` on each family's detectors: the base ref (default the latest release tag, installed with its own pinned dependencies in an isolated environment) and the working tree, each converting the detectors and running the same photons and seeds, compared bit for bit (validation.md, "The MC gate") | one GPU; network access for the base's first install | minutes per detector, plus the base's install once per commit |
-| comparisons | `python -m lumen.compare overlaps coinc_sib`; the families' `python -m lumen.compare charge|gradients|geometry <names> --package lumen_wc` (and lumen_tpc) | the reference products (fetched into `LUMEN_DATA` on first use), a GPU | per check |
+| comparisons | `python -m lumen.compare overlaps coinc_sib`; the families' `python -m lumen.compare charge|gradients|geometry <names> --package lumen_wc` (and lumen_tpc) | the references, built in lumen-sim into `LUMEN_DATA` (docs/howto/references.md), a GPU | per check |
 
 What runs where:
 
@@ -119,8 +118,8 @@ content, commit messages and every pushed commit. The guard reads its patterns f
 3. `CHANGELOG.md`: the new version's heading, with the date; `CITATION.cff`: version and `date-released`; the README's
    status and install.md's pin (`tests/unit/test_release.py` checks that they agree).
 4. Re-baseline in this order, when results move: the tallymap tag first, then the families' MC-gate records and
-   validation reports (`tools/validation/reports.sh`), then the tutorial's outputs. Pack each manifest's products
-   (`tools/release_assets.py`) and upload them to the release named in their URLs.
+   validation reports (`tools/validation/reports.sh`), then the tutorial's outputs. A release ships no reference data:
+   the references are built from the recipes.
 5. The printed outputs in the tutorial and the how-to guides match a run of the examples on this version.
 6. The validation report regenerated on the released software stack, if the physics changed.
 7. `docs/reference/errors.md`: its generated section is current (the unit test), and its hand-written rows still name

@@ -148,7 +148,7 @@ def convert(source, out, *, recipe=None, data=None, inputs: dict | None = None,
       ``data``, default ``LUMEN_DATA``, else ``data`` under lumen's cache root). A package that ships or checks files
       defines ``prepare(recipe, gdml, inputs)``, a context manager yielding the three as converted (a shipped
       compressed GDML decompressed and its sha256 checked, a recipe made from its checked inputs): lumen's one pipeline,
-      ``prepare, expected = lumen.inputs.package(REFERENCES, GDML_DIR)``.
+      ``prepare, expected = lumen.inputs.package(GDML_DIR)``.
 
     YAML carries its own decisions: leave ``recipe`` out. Their structure is finished as every source is:
     the general import rules, the structural checks, the sensor ids (``lumen.recipe.import_structure``).

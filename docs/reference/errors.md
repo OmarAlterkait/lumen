@@ -312,8 +312,7 @@ both, and the lost light comes from an overlap of an opaque volume and a transpa
 
 | Message | Error | Meaning and fix |
 |---|---|---|
-| `<url>: cannot fetch the release asset (<reason>)` | `ReferenceStoreError` | the reference data is fetched on first use from its release asset: check the network, set `LUMEN_ASSETS` to a mirror of the release assets, or set `LUMEN_DATA` to a directory that already holds the products |
-| `no <check> check named <name>; the manifests list <names>` · `no reference product <id> in the manifests` · `<path>: missing from the store` · `<path>: sha256 differs from the manifest (<digest>)` · `<url>: sha256 differs from the manifest (<digest>)` · `<path>: schema <schema>, this lumen reads <schema>` | `ReferenceStoreError` | the reference data is missing, or not the one the manifest names |
+| `no <check> check named <name>; the manifests list <names>` · `no reference product <id> in the manifests` · `<path>: schema <schema>, this lumen reads <schema>` | `ReferenceStoreError` | a check or reference the manifests do not name, a manifest of another lumen, or a manifest product that names a `url` or is not `user_supplied` (references are built, never downloaded) |
 | `<path> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | outputs never go into the reference store |
 | `the geometry check probes two GDMLs (the export and the original): give the g4ref binary` · `<gdml> is not the GDML <path> was converted from (<sha256>)` | `ValueError` | the geometry check compares against the GDML the detector was converted from |
 | `g4ref failed (<code>): <output>` · `<csv>: <n> answers for <m> points (probed on other points?)` | `RuntimeError` | g4ref did not run, or answered for other points |
@@ -529,13 +528,9 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `two manifests name a recipe <name>: rename one` | `RecipeError` | `lumen.compare.recipes` |
 | `<out> is inside a reference store: write check outputs elsewhere (--out)` | `PermissionError` | `lumen.compare.records` |
 | `(a message built at run time)` | `ReferenceStoreError` | `lumen.compare.references` |
-| `<d>: missing from the store` | `ReferenceStoreError` | `lumen.compare.references` |
-| `<d>: sha256 differs from the manifest (<digest>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<found> manifests name a <check> check <name>: rename one` | `ReferenceStoreError` | `lumen.compare.references` |
+| `<path>: product <pid> names a url or is not marked "user_supplied": references are built from recipes in the lumen-sim image (python -m lumen.compare reference build) or made by their user, never downloaded` | `ReferenceStoreError` | `lumen.compare.references` |
 | `<pid>: a user-supplied reference, not in <d> (missing <missing>); <entry>` | `ReferenceUnavailableError` | `lumen.compare.references` |
-| `<url>: <name> missing from the release asset` | `ReferenceStoreError` | `lumen.compare.references` |
-| `<url>: cannot fetch the release asset (<e>)` | `ReferenceStoreError` | `lumen.compare.references` |
-| `<url>: sha256 differs from the manifest (<entry>)` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no <check> check named <name>; the manifests list <known>` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no reference product <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |
 | `no reference product or recipe <pid> in the manifests` | `ReferenceStoreError` | `lumen.compare.references` |

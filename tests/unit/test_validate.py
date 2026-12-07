@@ -1,7 +1,6 @@
 """The validation machinery without a photon loop: manifests and the store, records, the report, the statistics, the
 charge check's reference reading and sensor matching, and the gradient check's parameter families."""
 
-import hashlib
 import json
 import types
 
@@ -15,11 +14,12 @@ from lumen.tools import stats
 
 
 def product(store, pid, files):
+    """Make a user-supplied product in ``store``; return its manifest entry."""
     d = store / pid
     d.mkdir(parents=True)
     for name, text in files.items():
         (d / name).write_bytes(text)
-    return {n: "sha256:" + hashlib.sha256(t).hexdigest() for n, t in files.items()}
+    return dict(files=sorted(files), user_supplied="made by the test")
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def manifest(tmp_path):
              "sensors.csv": b"sensor,path,lv,cx_mm,cy_mm,cz_mm\n0,a,pmt,0,0,1000\n1,b,pmt,0,1000,0\n"}  # fmt: skip
     charge_entry = dict(name="toydet", detector="toydet", reference="toyref", dt=1.0, nt=10)
     doc = dict(schema=references.SCHEMA, store=str(store), checks={"charge": [charge_entry]},
-               products={"toyref": dict(files=product(store, "toyref", files))})  # fmt: skip
+               products={"toyref": product(store, "toyref", files)})  # fmt: skip
     path = tmp_path / "references.json"
     path.write_text(json.dumps(doc))
     return store, path
@@ -57,52 +57,17 @@ def test_a_check_name_is_one_entry_across_the_manifests(manifest, tmp_path):
         references.spec("charge", "toydet", [path, again])
 
 
-def test_a_product_whose_file_changed_is_refused(manifest):
-    store, path = manifest
-    spec = references.spec("charge", "toydet", (path,))
-    f = store / "toyref" / "launched.json"
-    f.write_bytes(b"[101]")
-    references._VERIFIED.clear()
-    with pytest.raises(references.ReferenceStoreError, match="sha256"):
-        references.product("toyref", spec, (path,))
-
-
-def test_a_missing_product_is_fetched_from_its_release_asset_and_checked(tmp_path, monkeypatch):
-    """A product the store lacks comes from its entry's url, or from the same file name under the LUMEN_ASSETS mirror;
-    the archive's sha256 is checked and the product placed whole."""
-    import tarfile
-
-    files = {"a.txt": b"alpha", "b.npz": b"beta"}
-    digests = product(tmp_path / "src", "p", files)
-    asset = tmp_path / "assets" / "p.tar.gz"
-    asset.parent.mkdir()
-    with tarfile.open(asset, "w:gz") as t:
-        for name in files:
-            t.add(tmp_path / "src" / "p" / name, arcname=name)
-    entry = dict(files=digests, url=asset.as_uri(), sha256="sha256:" + hashlib.sha256(asset.read_bytes()).hexdigest())
-    store = tmp_path / "store"
+def test_a_product_with_a_url_is_refused_at_load(tmp_path):
+    """References are built, never downloaded: a manifest naming a release asset (``url``) is refused, not ignored."""
     path = tmp_path / "references.json"
-    path.write_text(json.dumps(dict(schema=references.SCHEMA, store=str(store), checks={}, products={"p": entry})))
-    d = references.product("p", {"_store": str(store)}, (path,))
-    assert d == store / "p" and (d / "b.npz").read_bytes() == b"beta"
-    assert sorted(q.name for q in store.iterdir()) == ["p"]  # placed whole, nothing left beside it
-    bad = dict(entry, sha256="sha256:" + "0" * 64)
-    path.write_text(json.dumps(dict(schema=references.SCHEMA, checks={}, products={"p": bad})))
-    with pytest.raises(references.ReferenceStoreError, match="sha256 differs"):
-        references.product("p", {"_store": str(tmp_path / "s2")}, (path,))
-    assert not (tmp_path / "s2" / "p").exists()
-    mirror = tmp_path / "mirror"
-    mirror.mkdir()
-    (mirror / "p.tar.gz").write_bytes(asset.read_bytes())
-    asset.unlink()  # the entry's own url is gone: only the mirror has it
-    monkeypatch.setenv("LUMEN_ASSETS", mirror.as_uri())
+    entry = dict(files=["hits.npz"], url="https://example.org/p.tar.gz", sha256="sha256:" + "0" * 64)
     path.write_text(json.dumps(dict(schema=references.SCHEMA, checks={}, products={"p": entry})))
-    d = references.product("p", {"_store": str(tmp_path / "s3")}, (path,))
-    assert (d / "a.txt").read_bytes() == b"alpha"
+    with pytest.raises(references.ReferenceStoreError, match="'p' names a url.*never downloaded"):
+        references.manifests((path,))
 
 
 def test_a_user_supplied_product_is_read_from_the_store_unchecked_and_its_check_skipped_without_it(tmp_path, capsys):
-    """A product its user makes (``user_supplied``): no asset, no sha256; missing, its check is skipped, not failed."""
+    """A product its user makes (``user_supplied``): no sha256; missing, its check is skipped, not failed."""
     path, store = tmp_path / "references.json", tmp_path / "store"
     entry = dict(files=["hits.npz"], user_supplied="see the package's refs/README.md")
     path.write_text(json.dumps(dict(schema=references.SCHEMA, store=str(store),
@@ -124,13 +89,13 @@ def test_geant4_on_the_overlap_free_export_gates_and_on_the_original_gdml_is_rep
     """One rule for every detector: g4ref on the export (its producer's ``export``, naming the run on the original GDML,
     or none where the export rewrote nothing) gates; g4ref on the original GDML is reported; another simulation gates
     only where its detector has no export reference (an original-GDML g4ref run alone does not demote it)."""
-    g4 = dict(binary=references.REFERENCE_ENGINE)
-    products = {"g4-a": dict(files={}, producer=g4), "g4-a-owned": dict(files={}, producer=dict(g4, export=dict(
+    g4, u = dict(binary=references.REFERENCE_ENGINE), dict(files=[], user_supplied="made by the test")
+    products = {"g4-a": dict(u, producer=g4), "g4-a-owned": dict(u, producer=dict(g4, export=dict(
                 tool="lumen.compare.ownership", sha256="sha256:0", original="g4-a"))),
-                "sim-a": dict(files={}, producer=dict(tool="WCSim")), "g4-b": dict(files={}, producer=g4),
-                "sim-b": dict(files={}, producer=dict(tool="WCSim")),
-                "sim-c": dict(files={}, producer=dict(tool="WCSim")),
-                "g4-c-owned": dict(files={}, producer=dict(g4, export=dict(tool="lumen.compare.ownership",
+                "sim-a": dict(u, producer=dict(tool="WCSim")), "g4-b": dict(u, producer=g4),
+                "sim-b": dict(u, producer=dict(tool="WCSim")),
+                "sim-c": dict(u, producer=dict(tool="WCSim")),
+                "g4-c-owned": dict(u, producer=dict(g4, export=dict(tool="lumen.compare.ownership",
                                                                            sha256="sha256:1")))}  # fmt: skip
     named = (("a_g4", "a", "g4-a-owned"), ("a_g4_original", "a", "g4-a"), ("a", "a", "sim-a"), ("b_g4", "b", "g4-b"),
              ("b", "b", "sim-b"), ("c_g4", "c", "g4-c-owned"), ("c", "c", "sim-c"))  # fmt: skip

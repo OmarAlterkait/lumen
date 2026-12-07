@@ -656,8 +656,9 @@ branches in Python on a parameter value, never closes over a parameter array and
 References are built by whoever runs the checks, from the recipes of `lumen/compare/references.json` (a detector
 package passes its own): `python -m lumen.compare reference build` in the lumen-sim image (`lumen/compare/recipes.py`:
 the key, the chunks, the reduction; g4ref's source is `lumen/compare/g4ref.cc`), read-only in the store under
-`LUMEN_DATA` once complete. A few fixed products (release assets, sha256-checked) remain where no recipe can run
-(ANNIE's WCSim on Geant4 10.1.3, the MC gate's records). Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
+`LUMEN_DATA` once complete. Nothing is downloaded: the one reference no recipe makes is a product marked
+`"user_supplied"` (lumen-tpc's LArSoft cross-check), which its user makes into the store; a manifest product that is
+not user-supplied (one naming a `url`) is refused at load. Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
 
 ## Engineering
 

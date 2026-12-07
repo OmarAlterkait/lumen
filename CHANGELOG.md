@@ -3,6 +3,28 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Removed
+
+- **Downloaded reference data.** lumen and its detector packages download nothing: every Geant4 and WCSim reference
+  is built locally from its recipe in the lumen-sim image (`python -m lumen.compare reference build`,
+  docs/howto/references.md), and the one reference no recipe makes is a product marked `"user_supplied"`, which its
+  user makes into `<store>/<id>/`. Removed with the download path:
+  - `lumen.compare.references.fetch` (a product's release asset fetched into the store) and the sha256 check of a
+    product's files in the store (`references.product` now returns a recipe's build or a user-supplied product's
+    directory, raising `ReferenceUnavailableError` when it is not there);
+  - the `LUMEN_ASSETS` environment variable and `lumen._env.assets_url` (a mirror of the release assets);
+  - `tools/release_assets.py` (packed a manifest's products into release assets);
+  - the `references` argument of `lumen.inputs.package`: a conversion's inputs are the files a package ships or
+    records, never a file of a reference product. Write `inputs.package(GDML_DIR)` (was
+    `inputs.package(REFERENCES, GDML_DIR)`);
+  - a geometry check entry's `reference` and `gdml` keys (the GDML of a product): the check probes the GDML the
+    package converts.
+
+  A manifest whose product names a `url` (a release asset) or is not marked `"user_supplied"` is now refused at load
+  (`ReferenceStoreError`), not ignored: build that reference from a recipe instead.
+
 ## 0.2.4 - 2026-12-04
 
 ### Results that change

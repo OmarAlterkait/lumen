@@ -48,7 +48,6 @@ Scripts in the clones, for rebuilding inputs, value sets, references and pages. 
 | lumen `tools/ci/gpu.sh [FAMILY ...]` | the GPU checks: physics tier, examples, the families' tests and MC gate (*GPU*) | `cd lumen && tools/ci/gpu.sh ../lumen-wc ../lumen-tpc` |
 | lumen `tools/docs/api_reference.py`, `errors_reference.py`, `format_reference.py` | regenerate `api.md`, the errors page's last section, `format.md` (`--check`: only compare) | `cd lumen && python tools/docs/errors_reference.py --check` |
 | lumen `tools/validation/reports.sh` | both families' validation reports from clean trees | `lumen/tools/validation/reports.sh LUMEN WC TPC STORE OUT` |
-| lumen `tools/release_assets.py` | pack a manifest's products into release assets | `python lumen/tools/release_assets.py --help` |
 | lumen `tools/g4ref/events.py table` | the events table of an events recipe | `python lumen/tools/g4ref/events.py table events --name sk --particle mu- --mev 600 --n 4 --seed 1 --region cylinder:z,14.9,-16.1,16.1` |
 | lumen-wc `tools/transcribe.py` | lumen-wc's PMT value sets from WCSim's source | `python lumen-wc/tools/transcribe.py --help` |
 | lumen-tpc `tools/transcribe.py` | lumen-tpc's value sets and LArSoft optics tables from sbndcode, larsim, LArSoft, uboone | `python lumen-tpc/tools/transcribe.py --help` |

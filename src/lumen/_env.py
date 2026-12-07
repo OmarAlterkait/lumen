@@ -2,9 +2,8 @@
 
 What it reads, and the function that reads it:
 
-- ``LUMEN_DATA`` (``data_dir``): where shared reference data lives; unset, ``data`` under the cache root.
-- ``LUMEN_ASSETS`` (``assets_url``): a mirror of the reference products' release assets, a base URL (``file://``
-  too) holding the archives under their own file names; unset, each product is fetched from its manifest's URL.
+- ``LUMEN_DATA`` (``data_dir``): where references live (built from recipes, or user-supplied); unset, ``data``
+  under the cache root.
 - ``LUMEN_DETECTORS`` (``detector_path``): a search path (``os.pathsep``-separated) of calibrations: where
   ``save_calibration`` writes and a calibration's parents are found (a detector file is loaded by its path).
 - ``LUMEN_CACHE`` (``cache_dir``): the per-user cache root; unset, ``lumen-<user>`` in the system's temporary
@@ -47,11 +46,6 @@ def data_dir() -> Path:
     """Return the shared reference-data directory: ``LUMEN_DATA``, else ``data`` under the cache root."""
     value = os.environ.get("LUMEN_DATA")
     return Path(value) if value else cache_dir() / "data"
-
-
-def assets_url() -> str | None:
-    """Return the base URL of a mirror of the reference products' release assets (``LUMEN_ASSETS``), or None."""
-    return os.environ.get("LUMEN_ASSETS") or None
 
 
 def sim_toolchain() -> Path | None:

@@ -182,7 +182,7 @@ Geant4 stores (coldim 1 a constant), on materials and surfaces alike. (0.2 conso
 import with a warning.)
 **Why.** A repair inside the reader made lumen read files Geant4 refuses, and invented values (inf as 1e27 m); a
 separate, recorded copy keeps lumen and Geant4 reading the same bytes.
-**Where.** `gdml/repair.py`, `gdml/reader.py`, `gdml/importer.py`; the public sources in the store's `gdml-repaired`.
+**Where.** `gdml/repair.py`, `gdml/reader.py`, `gdml/importer.py`; the repaired copies the families ship (each package's `gdml/SOURCES.json`).
 
 ## 18. Only `_env.py` reads the environment; no switches in the environment
 
