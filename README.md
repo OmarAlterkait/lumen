@@ -20,7 +20,7 @@ and comparisons with Geant4, WCSim and LArSoft live in two packages that depend 
 report: [lumen-wc](https://github.com/OmarAlterkait/lumen-wc) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc).
 lumen's own checks are in [its report](docs/validation/report.md).
 
-**Status: 0.2.4.** The interfaces can still change; what changed between releases is in the [changelog](CHANGELOG.md).
+**Status: 0.2.5.** The interfaces can still change; what changed between releases is in the [changelog](CHANGELOG.md).
 lumen is not on PyPI (`pip install lumen` installs an unrelated package): install from GitHub as below.
 
 ## Start here
@@ -37,7 +37,7 @@ Linux, Python 3.10 to 3.13 and, for full speed, an NVIDIA GPU with a CUDA 12 dri
 
 ```bash
 python -m venv lumen-env && source lumen-env/bin/activate
-pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"   # no GPU: lumen[plot]
+pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.5"   # no GPU: lumen[plot]
 python -c "import jax, lumen; print(lumen.__version__, jax.devices())"                  # a CudaDevice on a GPU
 export LUMEN_CACHE=/path/with/space/lumen-cache    # converted detectors and compiled kernels, kept between runs
 ```
@@ -53,18 +53,18 @@ from its `tools/images/`:
 
 | Image | Holds | For | Size |
 |---|---|---|---|
-| `ghcr.io/omaralterkait/lumen:0.2.4` | Python 3.10, JAX 0.6.2 with CUDA 12, tallymap v0.9.3, Jupyter | simulating, fitting, the notebooks | 3.6 GB |
-| `ghcr.io/omaralterkait/lumen-sim:0.2.4` | the above, plus Geant4 10.7.4, ROOT 6.26 and WCSim | building Geant4 and WCSim references | 4.9 GB |
+| `ghcr.io/omaralterkait/lumen:0.2.5` | Python 3.10, JAX 0.6.2 with CUDA 12, tallymap v0.9.3, Jupyter | simulating, fitting, the notebooks | 3.6 GB |
+| `ghcr.io/omaralterkait/lumen-sim:0.2.5` | the above, plus Geant4 10.7.4, ROOT 6.26 and WCSim | building Geant4 and WCSim references | 4.9 GB |
 
 ```bash
-apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.4          # writes lumen_0.2.4.sif (or: docker pull ...)
-git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git
+apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.5          # writes lumen_0.2.5.sif (or: docker pull ...)
+git clone --branch v0.2.5 https://github.com/OmarAlterkait/lumen.git
 export LUMEN_CACHE=/path/with/space/lumen-cache && mkdir -p $LUMEN_CACHE
-apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src \
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.5.sif env PYTHONPATH=$PWD/lumen/src \
     python -c "import lumen, jax; print(lumen.__version__, jax.devices())"      # --nv: use the GPU
 ```
 
-Every command on this page runs the same way, prefixed with `apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env
+Every command on this page runs the same way, prefixed with `apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.5.sif env
 PYTHONPATH=...`. Run it from the directory that holds the clone: apptainer sees only your home, the current directory
 and `/tmp`; bind (`-B`) every other directory a run reads or writes. [The images page](docs/howto/images.md) covers
 Docker, the notebooks and pinning an image by digest.
@@ -75,7 +75,7 @@ The repository ships a toy detector, a 1 m cube of water with 8 small PMTs (`exa
 the repository for it and run this from its top directory:
 
 ```bash
-git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git && cd lumen
+git clone --branch v0.2.5 https://github.com/OmarAlterkait/lumen.git && cd lumen
 ```
 
 ```python

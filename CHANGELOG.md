@@ -3,10 +3,10 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
-## Unreleased
+## 0.2.5 - 2026-12-07
 
 Every change marked **Breaking** removes or changes public API: code, environments or manifests that use it stop
-working and must change as each entry says. They are why this release may be numbered 0.3.0 rather than 0.2.5.
+working and must change as each entry says.
 
 ### Removed
 
