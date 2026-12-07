@@ -14,18 +14,18 @@ break derivatives. One line installs all three, in a fresh environment:
 
 ```bash
 python -m venv lumen-env && source lumen-env/bin/activate
-pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"
+pip install "lumen[cuda,plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.5"
 python -c "import jax, lumen; print(lumen.__version__, jax.devices())"
 ```
 
 - `cuda` installs JAX's CUDA 12 plugin. On a machine without a GPU, leave it out:
-  `pip install "lumen[plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.4"`.
+  `pip install "lumen[plot] @ git+https://github.com/OmarAlterkait/lumen.git@v0.2.5"`.
 - `plot` (matplotlib) adds `lumen.tools.plot` and the tutorial's figures.
 - lumen and tallymap are not on PyPI; pip fetches them from GitHub (`pip install lumen` installs an unrelated package).
 - The detector packages install the same way and bring lumen with them: see
   [lumen-wc](https://github.com/OmarAlterkait/lumen-wc) and [lumen-tpc](https://github.com/OmarAlterkait/lumen-tpc).
 
-The last line prints `0.2.4` and, on a GPU machine, a `CudaDevice`. Only `CpuDevice` means JAX did not find the CUDA
+The last line prints `0.2.5` and, on a GPU machine, a `CudaDevice`. Only `CpuDevice` means JAX did not find the CUDA
 driver; lumen then runs on the CPU, except in a job that expects a GPU (a Slurm GPU allocation, or
 `JAX_PLATFORMS=cuda,cpu`), where it raises `DeviceError` instead ([errors](../reference/errors.md)). With
 `JAX_PLATFORMS=cuda` alone JAX has no backend to fall back to and fails at its first operation, with an
@@ -67,8 +67,7 @@ export LUMEN_DETECTORS=/path/to/your/calibrations
 |---|---|---|
 | `LUMEN_CACHE` | lumen's cache root | `lumen-<user>` in the system's temporary directory (never under HOME) |
 | `LUMEN_DETECTORS` | where calibrations are saved and found (a search path) | none |
-| `LUMEN_DATA` | the reference data of the checks and the families' notebooks: Geant4 events fetched from the release assets (each checked by its sha256) and the references you build ([references](references.md)) | `$LUMEN_CACHE/data` |
-| `LUMEN_ASSETS` | a mirror of the release assets (a base URL, `file://` too), fetched from instead of GitHub | none (GitHub) |
+| `LUMEN_DATA` | the references the checks and the families' notebooks compare against: the ones you build in lumen-sim from the recipes, and any user-supplied one you make; nothing is downloaded ([references](references.md)) | `$LUMEN_CACHE/data` |
 | `TALLYMAP_CACHE` | tallymap's compiled kernels | `$LUMEN_CACHE/tallymap` |
 | `JAX_COMPILATION_CACHE_DIR` | JAX's own persistent compilation cache: set it, with `JAX_PERSISTENT_CACHE_MIN_COMPILE_TIME_SECS=0`, to reuse compiled programs in new processes | none |
 | `CUDA_CACHE_PATH` | the NVIDIA driver's cache | `~/.nv/ComputeCache` (set it if HOME is small) |

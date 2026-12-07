@@ -94,8 +94,8 @@ def test_a_package_s_prepare_gives_what_is_converted(package, tmp_path, monkeypa
 
 def test_one_input_pipeline_makes_a_recipe_from_the_gdml_as_converted(tmp_path):
     """lumen.inputs.package, every package's prepare: a shipped .gdml.xz is decompressed and checked, and a recipe made
-    from its GDML receives the decompressed file (one package once called it on the compressed path); a file of no
-    reference product and not recorded is refused."""
+    from its GDML receives the decompressed file (one package once called it on the compressed path); a file not
+    recorded is refused."""
     import hashlib
     import json
     import lzma
@@ -103,15 +103,12 @@ def test_one_input_pipeline_makes_a_recipe_from_the_gdml_as_converted(tmp_path):
     from lumen import inputs
 
     text = b"<gdml/>\n"
-    gdml_dir = tmp_path / "gdml"
-    gdml_dir.mkdir()
+    gdml_dir = tmp_path / "pkg" / "gdml"
+    gdml_dir.mkdir(parents=True)
     (gdml_dir / "d.gdml.xz").write_bytes(lzma.compress(text))
     files = {"d.gdml": {"url": "test", "sha256": hashlib.sha256(text).hexdigest()}}
     (gdml_dir / "SOURCES.json").write_text(json.dumps({"files": files}))
-    refs = tmp_path / "pkg" / "references.json"
-    refs.parent.mkdir()
-    refs.write_text(json.dumps({"products": {}}))
-    prepare, expected = inputs.package(refs, gdml_dir)
+    prepare, expected = inputs.package(gdml_dir)
     seen = []
     with prepare(lambda gdml, given: seen.append(gdml) or "recipe", gdml_dir / "d.gdml.xz", {}) as (r, source, _):
         assert r == "recipe" and source.read_bytes() == text
@@ -128,16 +125,14 @@ def test_a_package_ships_an_input_other_than_a_gdml_as_it_is(tmp_path):
 
     from lumen import inputs
 
-    gdml_dir, refs = tmp_path / "gdml", tmp_path / "pkg" / "references.json"
+    gdml_dir = tmp_path / "gdml"
     gdml_dir.mkdir()
-    refs.parent.mkdir()
-    refs.write_text(json.dumps({"products": {}}))
     (gdml_dir / "map.json").write_text("{}")
     (gdml_dir / "d.gdml").write_text("<gdml/>")
     files = {name: {"url": f"upstream {name}", "sha256": hashlib.sha256((gdml_dir / name).read_bytes()).hexdigest()}
              for name in ("map.json", "d.gdml")}  # fmt: skip
     (gdml_dir / "SOURCES.json").write_text(json.dumps({"files": files}))
-    prepare, expected = inputs.package(refs, gdml_dir)
+    prepare, expected = inputs.package(gdml_dir)
     assert expected(gdml_dir / "map.json") == (files["map.json"]["sha256"], "upstream map.json")
     with prepare("recipe", gdml_dir / "d.gdml", {"map": gdml_dir / "map.json"}) as (r, _, made):
         assert r == "recipe" and made == {"map": gdml_dir / "map.json"}

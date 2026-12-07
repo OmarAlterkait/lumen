@@ -11,15 +11,15 @@ Container Registry:
 lumen itself is not inside either image: put a checkout's `src` on `PYTHONPATH` (or `pip install -e .` into a
 writable environment), so one image serves every lumen commit, and the detector packages likewise. Every commit
 pushed to lumen's repository is published as `sha-<12 hex digits of the commit>`, a release as its version
-(`0.2.4`, built from the release tag: its own digest); a published tag is never moved, and there is no `latest`. The
+(`0.2.5`, built from the release tag: its own digest); a published tag is never moved, and there is no `latest`. The
 image's labels say which: `org.opencontainers.image.version` is that tag, `.revision` the commit, `.source` lumen's
 repository and `.licenses` the licenses of what it carries (`apptainer inspect`, `docker inspect`).
 
 ## Pull them
 
 ```bash
-docker pull ghcr.io/omaralterkait/lumen-sim:0.2.4
-apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.4         # writes lumen-sim_0.2.4.sif
+docker pull ghcr.io/omaralterkait/lumen-sim:0.2.5
+apptainer pull docker://ghcr.io/omaralterkait/lumen-sim:0.2.5         # writes lumen-sim_0.2.5.sif
 ```
 
 A tag names what was pushed under it; a digest names the bits. To be sure of the bits, refer to the image by its
@@ -37,10 +37,10 @@ $LUMEN_CACHE`), or the run stops with "Read-only file system". The environment p
 `JAX_COMPILATION_CACHE_DIR` outside those needs its `-B` too (else "ptxas ... Could not open output file"). From lumen's clone, and from a directory holding the clones of lumen and lumen-wc:
 
 ```bash
-apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
-apptainer exec -B $LUMEN_CACHE lumen-sim_0.2.4.sif env PYTHONPATH=lumen/src:lumen-wc/src \
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.5.sif env PYTHONPATH=$PWD/src python -m pytest tests/physics     # a GPU
+apptainer exec -B $LUMEN_CACHE lumen-sim_0.2.5.sif env PYTHONPATH=lumen/src:lumen-wc/src \
     python -m lumen.compare reference build sk-g4ref-export --package lumen_wc --jobs 16      # CPUs
-docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralterkait/lumen:0.2.4 \
+docker run --rm --gpus all -v $PWD:/w -w /w -e PYTHONPATH=/w/src ghcr.io/omaralterkait/lumen:0.2.5 \
     python -m pytest tests/physics
 ```
 
@@ -48,11 +48,11 @@ The families' notebooks run the same way, without pip, from clones of lumen and 
 side by side:
 
 ```bash
-apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.4          # writes lumen_0.2.4.sif (3.6 GB)
+apptainer pull docker://ghcr.io/omaralterkait/lumen:0.2.5          # writes lumen_0.2.5.sif (3.6 GB)
 mkdir -p $LUMEN_CACHE
-git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen.git
-git clone --branch v0.2.4 https://github.com/OmarAlterkait/lumen-tpc.git
-apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.4.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
+git clone --branch v0.2.5 https://github.com/OmarAlterkait/lumen.git
+git clone --branch v0.2.5 https://github.com/OmarAlterkait/lumen-tpc.git
+apptainer exec --nv -B $LUMEN_CACHE lumen_0.2.5.sif env PYTHONPATH=$PWD/lumen/src:$PWD/lumen-tpc/src \
     jupyter nbconvert --to notebook --execute --output-dir out lumen-tpc/notebooks/00_quickstart.ipynb
 ```
 
@@ -72,13 +72,9 @@ NVIDIA's licenses).
 
 ### Environments that are recipes only
 
-Two reference environments are not published, and no image here holds them:
-
-- ANNIE's WCSim reference ran ANNIEsoft's WCSim in ANNIE's own public image (`docker.io/anniesoft/wcsim`, pinned by
-  the digest in its manifest entry); the reference is a fixed product.
-- lumen-tpc's LArSoft cross-check runs in your own LArSoft install (for example from CVMFS); nothing of it ships.
-
-[references.md](references.md) says how each is made.
+One reference environment is not published, and no image here holds it: lumen-tpc's LArSoft cross-check runs in your
+own LArSoft install (for example from CVMFS); nothing of it ships. [references.md](references.md) says how it is
+made.
 
 ## Build them
 

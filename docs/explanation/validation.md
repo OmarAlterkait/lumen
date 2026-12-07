@@ -86,7 +86,8 @@ g4ref reference on the export as a cross-check, and gates where the detector has
 configurations). ANNIE's WCSim runs on Geant4 10.1.3, which loses 7 to 8 % of the light reflected off the
 inner-structure frame where g4ref and lumen agree (a navigation difference of that Geant4 build, measured with a
 minimal Geant4 application): lumen's charge is 1.076 times WCSim's there. lumen 0.1.3 reported 1.003 because its
-manifest scaled the frame's reflectivity by 0.8182 to match that loss; no reference is scaled to agree now. A
+manifest scaled the frame's reflectivity by 0.8182 to match that loss; no reference is scaled to agree now. lumen-wc
+no longer runs that cross-check: lumen-sim, where every reference is built, holds no Geant4 10.1.3. A
 detector outside lumen's families, a private one included, uses the same commands and rule with its own manifest.
 
 Every reference is built from a recipe (its tool, inputs, flags and seed) in `src/lumen/compare/references.json`, or

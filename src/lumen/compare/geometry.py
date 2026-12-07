@@ -254,7 +254,7 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
 
     One rule for every detector (``references.gated``'s): Geant4 on the overlap-free export of the detector file
     (``lumen.compare.ownership.export``, written here) gates, passing when every point in the detector volume (the
-    module docstring) outside the opaque meshes agrees (100 %); Geant4 on the original GDML, the manifest's dataset
+    module docstring) outside the opaque meshes agrees (100 %); Geant4 on the original GDML, the package's
     (refused unless its sha256 is the one the detector file was converted from), is reported: where volumes really
     overlap, Geant4 places the shared region by its own navigation, lumen by its static rule.
     """
@@ -272,13 +272,10 @@ def validate(name, *, detector=None, g4ref=None, extra=()) -> list:
     work = _env.cache_dir() / "validate" / "geometry"
     work.mkdir(parents=True, exist_ok=True)
     with contextlib.ExitStack() as stack:
-        if spec.get("reference"):  # a GDML of a fixed product
-            gdml, ref_name = references.product(spec["reference"], spec, extra) / spec["gdml"], spec["reference"]
-        else:  # the GDML the package's detector is converted from (shipped, or fetched and checked)
-            from lumen import api
+        from lumen import api
 
-            entry = stack.enter_context(api.package_detector(f"{spec['_package']}:{spec['detector']}"))
-            gdml, ref_name = Path(entry.gdml), f"{spec['_package']}:{spec['detector']}"
+        ref_name = f"{spec['_package']}:{spec['detector']}"  # the GDML the package's detector is converted from
+        gdml = Path(stack.enter_context(api.package_detector(ref_name)).gdml)
         if io.sha256_file(gdml) != want:
             raise ValueError(f"{gdml} is not the GDML {path} was converted from ({want})")
         tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=work))

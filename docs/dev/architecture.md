@@ -638,7 +638,7 @@ branches in Python on a parameter value, never closes over a parameter array and
 
 | Check | Reference | Pass |
 |---|---|---|
-| charge | through `simulate`; WCSim (SK, WCTE; ANNIE a reported cross-check with its QE, `response` "qe"); Geant4 via g4ref (WCTE, ANNIE, SBND, MicroBooNE); a reference hit an absorbed photon (lumen's deposit as it is, `charge.response`) | ratios within quoted errors, \|z\| ≤ 3, per-sensor χ²/ndf |
+| charge | through `simulate`; WCSim (SK, WCTE; `response` "qe" for a reference that kept its sensors' QE); Geant4 via g4ref (WCTE, ANNIE, SBND, MicroBooNE); a reference hit an absorbed photon (lumen's deposit as it is, `charge.response`) | ratios within quoted errors, \|z\| ≤ 3, per-sensor χ²/ndf |
 | gradients | through `simulate`: AD against the fixed-reference finite difference (exact per seed), the reweighted value against the value at its own values, AD at the default ε against ε = 1e-6 | K = 16 seeds, the (K−1)/(K−3) null, the reweighted keys the loop reads; reverse against the fixed-reference finite difference |
 | geometry import | g4ref `--probe` point location | 100 % |
 | overlaps | the 18 g4ref overlap toys through `simulate`; the placement check (with the sibling pairs closer than the contact tolerance, `thin`) | detected fraction and mean time within errors |
@@ -656,8 +656,9 @@ branches in Python on a parameter value, never closes over a parameter array and
 References are built by whoever runs the checks, from the recipes of `lumen/compare/references.json` (a detector
 package passes its own): `python -m lumen.compare reference build` in the lumen-sim image (`lumen/compare/recipes.py`:
 the key, the chunks, the reduction; g4ref's source is `lumen/compare/g4ref.cc`), read-only in the store under
-`LUMEN_DATA` once complete. A few fixed products (release assets, sha256-checked) remain where no recipe can run
-(ANNIE's WCSim on Geant4 10.1.3, the MC gate's records). Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
+`LUMEN_DATA` once complete. Nothing is downloaded: the one reference no recipe makes is a product marked
+`"user_supplied"` (lumen-tpc's LArSoft cross-check), which its user makes into the store; a manifest product that is
+not user-supplied (one naming a `url`) is refused at load. Check outputs never overwrite references. The report is generated from the JSON records every `python -m lumen.compare` run writes.
 
 ## Engineering
 
