@@ -638,7 +638,7 @@ branches in Python on a parameter value, never closes over a parameter array and
 
 | Check | Reference | Pass |
 |---|---|---|
-| charge | through `simulate`; WCSim (SK, WCTE; ANNIE a reported cross-check with its QE, `response` "qe"); Geant4 via g4ref (WCTE, ANNIE, SBND, MicroBooNE); a reference hit an absorbed photon (lumen's deposit as it is, `charge.response`) | ratios within quoted errors, \|z\| ≤ 3, per-sensor χ²/ndf |
+| charge | through `simulate`; WCSim (SK, WCTE; `response` "qe" for a reference that kept its sensors' QE); Geant4 via g4ref (WCTE, ANNIE, SBND, MicroBooNE); a reference hit an absorbed photon (lumen's deposit as it is, `charge.response`) | ratios within quoted errors, \|z\| ≤ 3, per-sensor χ²/ndf |
 | gradients | through `simulate`: AD against the fixed-reference finite difference (exact per seed), the reweighted value against the value at its own values, AD at the default ε against ε = 1e-6 | K = 16 seeds, the (K−1)/(K−3) null, the reweighted keys the loop reads; reverse against the fixed-reference finite difference |
 | geometry import | g4ref `--probe` point location | 100 % |
 | overlaps | the 18 g4ref overlap toys through `simulate`; the placement check (with the sibling pairs closer than the contact tolerance, `thin`) | detected fraction and mean time within errors |

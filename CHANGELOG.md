@@ -5,25 +5,38 @@ now, and what to do.
 
 ## Unreleased
 
+Every change marked **Breaking** removes or changes public API: code, environments or manifests that use it stop
+working and must change as each entry says. They are why this release may be numbered 0.3.0 rather than 0.2.5.
+
 ### Removed
 
 - **Downloaded reference data.** lumen and its detector packages download nothing: every Geant4 and WCSim reference
   is built locally from its recipe in the lumen-sim image (`python -m lumen.compare reference build`,
   docs/howto/references.md), and the one reference no recipe makes is a product marked `"user_supplied"`, which its
   user makes into `<store>/<id>/`. Removed with the download path:
-  - `lumen.compare.references.fetch` (a product's release asset fetched into the store) and the sha256 check of a
-    product's files in the store (`references.product` now returns a recipe's build or a user-supplied product's
-    directory, raising `ReferenceUnavailableError` when it is not there);
-  - the `LUMEN_ASSETS` environment variable and `lumen._env.assets_url` (a mirror of the release assets);
-  - `tools/release_assets.py` (packed a manifest's products into release assets);
-  - the `references` argument of `lumen.inputs.package`: a conversion's inputs are the files a package ships or
-    records, never a file of a reference product. Write `inputs.package(GDML_DIR)` (was
-    `inputs.package(REFERENCES, GDML_DIR)`);
-  - a geometry check entry's `reference` and `gdml` keys (the GDML of a product): the check probes the GDML the
-    package converts.
+  - **Breaking:** `lumen.compare.references.fetch` (a product's release asset fetched into the store) and the sha256
+    check of a product's files in the store. `references.product` stays: it now returns a recipe's build or a
+    user-supplied product's directory, raising `ReferenceUnavailableError` when it is not there. Build the reference
+    instead of fetching it;
+  - **Breaking:** the `LUMEN_ASSETS` environment variable and `lumen._env.assets_url` (a mirror of the release
+    assets). Setting `LUMEN_ASSETS` now does nothing; unset it;
+  - **Breaking:** `tools/release_assets.py` (packed a manifest's products into release assets);
+  - **Breaking:** the `references` argument of `lumen.inputs.package`: a conversion's inputs are the files a package
+    ships or records, never a file of a reference product. Write `inputs.package(GDML_DIR)` (was
+    `inputs.package(REFERENCES, GDML_DIR)`); lumen-wc and lumen-tpc 0.2.4 call the old form, so they need their own
+    release that follows this one;
+  - **Breaking:** a geometry check entry's `reference` and `gdml` keys (the GDML of a product): the check probes the
+    GDML the package converts.
 
-  A manifest whose product names a `url` (a release asset) or is not marked `"user_supplied"` is now refused at load
-  (`ReferenceStoreError`), not ignored: build that reference from a recipe instead.
+- **Breaking: a manifest product with a `url`, or not marked `"user_supplied"`, is refused at load**
+  (`ReferenceStoreError`), not ignored. Build that reference from a recipe instead, or mark it user-supplied and make
+  it yourself. lumen-wc and lumen-tpc 0.2.4's manifests carry such products, so this lumen refuses them.
+
+### Documentation
+
+- docs/explanation/validation.md and docs/dev/architecture.md no longer describe ANNIE's WCSim cross-check as run:
+  lumen-wc dropped it (lumen-sim holds no Geant4 10.1.3). The measurement it rested on (WCSim on Geant4 10.1.3 loses
+  7 to 8 % of the light at ANNIE's inner-structure frame) stands.
 
 ## 0.2.4 - 2026-12-04
 
