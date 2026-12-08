@@ -106,3 +106,55 @@ def test_iscalc_has_no_default_configuration(g4ref, tmp_path, given):
                         "1", "--iscalc", "GXe", *given, "--out", str(tmp_path / "run")],
                        capture_output=True, text=True)  # fmt: skip
     assert r.returncode == 2 and "--iscalc needs" in r.stderr, (r.returncode, r.stderr[-500:])
+
+
+# A 1 m block of a NaI-like scintillator (10 photons / MeV, enough to light every deposit's step) that contains a
+# 662 keV gamma's shower. Lengths in mm.
+SCINT_GDML = """<?xml version="1.0" encoding="UTF-8" ?>
+<gdml>
+<define>
+  <matrix name="RI" coldim="2" values="1.0*eV 1.8 12.0*eV 1.8"/>
+  <matrix name="ABS" coldim="2" values="1.0*eV 1.0e6 12.0*eV 1.0e6"/>
+  <matrix name="FAST" coldim="2" values="1.0*eV 1.0 12.0*eV 1.0"/>
+  <matrix name="YIELD" coldim="1" values="10.0"/>
+  <matrix name="ONE" coldim="1" values="1.0"/>
+  <matrix name="TAU" coldim="1" values="10.0"/>
+</define>
+<materials>
+  <element name="toyNa" formula="Na" Z="11"> <atom value="22.99"/> </element>
+  <element name="toyI" formula="I" Z="53"> <atom value="126.904"/> </element>
+  <material name="Scint" state="solid"> <property name="RINDEX" ref="RI"/> <property name="ABSLENGTH" ref="ABS"/>
+    <property name="FASTCOMPONENT" ref="FAST"/> <property name="SCINTILLATIONYIELD" ref="YIELD"/>
+    <property name="RESOLUTIONSCALE" ref="ONE"/> <property name="FASTTIMECONSTANT" ref="TAU"/>
+    <property name="YIELDRATIO" ref="ONE"/>
+    <D value="3.67"/> <composite n="1" ref="toyNa"/> <composite n="1" ref="toyI"/> </material>
+</materials>
+<solids> <box name="world_s" x="1000" y="1000" z="1000" lunit="mm"/> </solids>
+<structure> <volume name="WORLD"> <materialref ref="Scint"/> <solidref ref="world_s"/> </volume> </structure>
+<setup name="Default" version="1.0"> <world ref="WORLD"/> </setup>
+</gdml>
+"""
+
+
+@pytest.mark.parametrize("light", ["--scintillation", "--cherenkov"])
+def test_a_gamma_s_local_deposits_are_steps_when_scintillation_is_on(g4ref, tmp_path, light):
+    """With scintillation, a contained 662 keV gamma's steps hold its whole energy: the neutral steps that deposit
+    energy (a photoabsorption's binding energy, sub-cut electrons) are recorded as points at their ends, where
+    G4Scintillation makes their light, with that light counted. They used to be left out, and the light of a
+    photopeak event with them (the iodine K shell, 33 keV of 662). A Cherenkov-only run records charged steps alone,
+    as before (a neutral step makes no Cherenkov light)."""
+    (tmp_path / "toy.gdml").write_text(SCINT_GDML)
+    subprocess.run([g4ref, "--gdml", str(tmp_path / "toy.gdml"), "--gun", "gamma", "--gun-mev", "0.662", "--events",
+                    "20", light, "--kill-optical", "--seed", "3", "--out", str(tmp_path / "run")],
+                   check=True, capture_output=True)  # fmt: skip
+    s = np.load(tmp_path / "run_steps.npy")
+    neutral = s[s["q"] == 0]
+    if light == "--cherenkov":
+        assert len(neutral) == 0 and np.all(s["pdg"] != 22), np.unique(s["pdg"])
+        return
+    assert len(neutral) > 0 and np.all(neutral["pdg"] == 22) and np.all(neutral["edep"] > 0), np.unique(s["pdg"])
+    for a, b in (("x0", "x1"), ("y0", "y1"), ("z0", "z1"), ("t0", "t1")):
+        assert np.array_equal(neutral[a], neutral[b]), a
+    assert np.all(neutral["len"] == 0) and np.sum(neutral["ns"]) > 0
+    per_event = np.bincount(s["evt"], weights=s["edep"].astype(float), minlength=20)
+    assert per_event == pytest.approx(0.662, abs=2e-4), per_event

@@ -3,6 +3,23 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Results that change
+
+- **g4ref records a gamma's local deposits; an event's scintillation is no longer short by them.** In particle-gun
+  mode with `--scintillation`, g4ref now writes every neutral step that deposits energy to `PREFIX_steps.npy` (a
+  photoabsorption's binding energy, the sub-cut electrons of a Compton scatter), as a point at the step's end
+  (`x0 = x1`, `t0 = t1`, `len` 0, `q` 0), where G4Scintillation makes its light. It wrote charged steps only, so
+  lumen never saw that light: in a heavy inorganic scintillator a gamma event's light was short of Geant4's by
+  several percent (mostly the K-shell binding energy a photoabsorption leaves in place), and an electron's by the
+  share its bremsstrahlung deposits.
+  With `--kill-optical` the photons of those steps are now killed at birth too (they were transported and could
+  hit). A Cerenkov-only run writes the same steps as before. Because a g4ref reference's key holds g4ref.cc's
+  sha256, every g4ref reference has a new key: rebuild them (`python -m lumen.compare reference build`). The
+  scintillation event references (lumen-tpc's SBND events) change and are validated again; the others come out the
+  same.
+
 ## 0.2.5 - 2026-12-07
 
 Every change marked **Breaking** removes or changes public API: code, environments or manifests that use it stop

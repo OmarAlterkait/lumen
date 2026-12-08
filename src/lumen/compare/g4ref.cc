@@ -175,7 +175,8 @@ static void usage() {
     "  --gun NAME --gun-mev E --gun-pos x,y,z --gun-dir dx,dy,dz --events N\n"
     "                       particle-gun mode (no --config): EM physics; light from --cherenkov and/or\n"
     "                       --scintillation (Geant4's processes, GDML properties); every charged step is\n"
-    "                       written to PREFIX_steps.npy (with the photons Geant4 made in it)\n"
+    "                       written to PREFIX_steps.npy (with the photons Geant4 made in it), and with\n"
+    "                       --scintillation every neutral step that deposits energy, as a point at its end\n"
     "  --max-cerenkov-per-step N  (Geant4 10.7 default 100)\n"
     "  --geant4-stock       Geant4 10.7's own physics and bookkeeping: --cerenkov-count stock --scint-split stock\n"
     "                       --nrefl-count stock (the velocity reset and the revive stay: --no-fix-velocity,\n"
@@ -420,7 +421,7 @@ struct State {
   int curSource = -1; long curGlobalEvent = -1;
   FILE* hits = nullptr; long nHits = 0;
   G4OpBoundaryProcess* boundary = nullptr;
-  FILE* steps = nullptr; long nSteps = 0;     // gun mode: every charged step
+  FILE* steps = nullptr; long nSteps = 0;     // gun mode: every charged step (and lit neutral ones)
   FILE* photons = nullptr; long nPhotons = 0; // gun mode, --dump-photons: every optical photon at birth
   std::unordered_map<const G4LogicalVolume*, double> fieldLV;   // --efield [kV/cm]
   std::unordered_set<const G4Material*> iscalcMat;              // --iscalc
@@ -499,9 +500,11 @@ static void writeNpyHeader(FILE* f, long n) {
   std::fwrite(s.data(), 1, s.size(), f);
 }
 
-// gun mode: one record per charged-particle step (mm, ns, MeV); len: the TRUE step length (multiple scattering
-// makes it longer than |x1 - x0|; G4Cerenkov counts photons over it); nc / ns: the Cerenkov / scintillation photons
-// Geant4 generated in that step; mat: index into PREFIX_materials.csv; ef: the drift field there [kV/cm] (--efield)
+// gun mode: one record per charged-particle step, and with --scintillation per neutral step depositing energy (a
+// point at the step's end: x0 = x1, t0 = t1, len 0, where G4Scintillation puts its light) (mm, ns, MeV); len: the
+// TRUE step length (multiple scattering makes it longer than |x1 - x0|; G4Cerenkov counts photons over it); nc / ns:
+// the Cerenkov / scintillation photons Geant4 generated in that step; mat: index into PREFIX_materials.csv; ef: the
+// drift field there [kV/cm] (--efield)
 #pragma pack(push, 1)
 struct StepRec { int32_t evt, pdg; float q, x0, y0, z0, x1, y1, z1, t0, t1, b0, b1, edep, len; int32_t nc, ns, mat; float ef; };
 #pragma pack(pop)
@@ -1301,10 +1304,17 @@ class Stepping : public G4UserSteppingAction {
     G4Track* tr = step->GetTrack();
     const G4StepPoint* pre = step->GetPreStepPoint();
     const G4StepPoint* post = step->GetPostStepPoint();
-    if (tr->GetDefinition() != G4OpticalPhoton::Definition()) {   // charged tracks: recorded, never hits
-      if (S.steps && tr->GetDefinition()->GetPDGCharge() != 0.0) {
-        // n_cer / n_sci, not nc / ns: a local `ns` would shadow CLHEP's ns in the times below
-        int n_cer = 0, n_sci = 0;
+    if (tr->GetDefinition() != G4OpticalPhoton::Definition()) {   // particles' steps: recorded, never hits
+      // A charged step is recorded as it is. A neutral one (a gamma's photoabsorption or Compton scatter leaving its
+      // binding energy and sub-cut electrons in place) is recorded when it deposits energy and scintillation is on:
+      // G4Scintillation makes its light at the step's end (rand = 1 for a neutral particle), so it is recorded as a
+      // point there (x0 = x1, t0 = t1, len 0). Without it a gamma's light was short by its local deposits (in a heavy
+      // crystal mostly a photoabsorption's K-shell energy). Neither Cerenkov light nor a Cerenkov-only run changes.
+      const bool charged = tr->GetDefinition()->GetPDGCharge() != 0.0;
+      const bool record = S.steps && (charged || (S.opt.scint && step->GetTotalEnergyDeposit() > 0.0));
+      // n_cer / n_sci, not nc / ns: a local `ns` would shadow CLHEP's ns in the times below
+      int n_cer = 0, n_sci = 0;
+      if (S.steps)
         if (auto sec = step->GetSecondaryInCurrentStep())
           for (auto t2 : *sec) {
             auto c = t2->GetCreatorProcess();
@@ -1314,15 +1324,18 @@ class Stepping : public G4UserSteppingAction {
             if (S.opt.killOptical && t2->GetDefinition() == G4OpticalPhoton::Definition())
               const_cast<G4Track*>(t2)->SetTrackStatus(fStopAndKill);
           }
-        G4ThreeVector a = pre->GetPosition(), b = post->GetPosition();
+      if (record) {
+        G4ThreeVector b = post->GetPosition(), a = charged ? pre->GetPosition() : b;
+        const double tb = post->GetGlobalTime(), ta = charged ? pre->GetGlobalTime() : tb;
+        const double ba = charged ? pre->GetBeta() : post->GetBeta();
         StepRec r{(int32_t)S.curGlobalEvent, tr->GetDefinition()->GetPDGEncoding(),
                   (float)(tr->GetDefinition()->GetPDGCharge() / eplus),
                   (float)(a.x() / mm), (float)(a.y() / mm), (float)(a.z() / mm),
                   (float)(b.x() / mm), (float)(b.y() / mm), (float)(b.z() / mm),
-                  (float)(pre->GetGlobalTime() / ns), (float)(post->GetGlobalTime() / ns),
-                  (float)pre->GetBeta(), (float)post->GetBeta(), (float)(step->GetTotalEnergyDeposit() / MeV),
-                  (float)(step->GetStepLength() / mm), n_cer, n_sci, (int32_t)pre->GetMaterial()->GetIndex(),
-                  (float)fieldAt(*step)};
+                  (float)(ta / ns), (float)(tb / ns),
+                  (float)ba, (float)post->GetBeta(), (float)(step->GetTotalEnergyDeposit() / MeV),
+                  (float)(charged ? step->GetStepLength() / mm : 0.0), n_cer, n_sci,
+                  (int32_t)pre->GetMaterial()->GetIndex(), (float)fieldAt(*step)};
         std::fwrite(&r, sizeof(r), 1, S.steps); S.nSteps++;
       }
       return;

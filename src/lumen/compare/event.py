@@ -1,4 +1,5 @@
-"""One Geant4 event through lumen: its charged steps as light sources, its hits as the reference.
+"""One Geant4 event through lumen: its steps (charged, and neutral deposits) as light sources, its hits as the
+reference.
 
     ev = event.extract(run_dir, "mu_ev0.npz", chunk=0, event=0)     # once: one event of a g4ref gun run's chunk files
     ev = event.read("mu_ev0.npz")                                   # steps (m, ns, eV), hits, sensors

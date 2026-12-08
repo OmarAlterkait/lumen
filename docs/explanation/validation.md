@@ -26,7 +26,7 @@ page states the pass rules that are choices rather than plain statistics.
 
 The events check (`python -m lumen.compare events NAME`) runs lumen on charged-particle events Geant4 simulated
 (g4ref's particle gun, one event per row of an events recipe's table, `lumen.compare.recipes`): each event's charged
-steps are lumen's sources and Geant4's hits its reference, one light at a time (scintillation, Cherenkov: lumen's
+steps (with scintillation, also its neutral particles' energy deposits, as points) are lumen's sources and Geant4's hits its reference, one light at a time (scintillation, Cherenkov: lumen's
 sources of that light against Geant4's hits of that origin). lumen runs each event twice on independent seeds, one
 half choosing and weighting, the other compared (`lumen.compare.event.compare_events`). Per light:
 

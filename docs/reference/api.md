@@ -82,7 +82,7 @@ Comparisons against reference simulations: the checks, their records and the rep
 
 ## `lumen.compare.event`
 
-One Geant4 event through lumen: its charged steps as light sources, its hits as the reference.
+One Geant4 event through lumen: its steps (charged, and neutral deposits) as light sources, its hits as the reference.
 
 | Name | Signature | What it does |
 |---|---|---|
