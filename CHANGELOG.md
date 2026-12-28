@@ -3,6 +3,50 @@
 Changes a user of lumen can see, newest first. Each entry says what changed, what an old file, key or script does
 now, and what to do.
 
+## Unreleased
+
+### Results that change
+
+- **`hits_nll` and `expected_hits.p_hit`: a window that is not recorded holds its length.** The probability of no
+  recorded hit in an interval is exact (`lumen.readout.hits`, the module docstring); it was exp(-Lambda_r), which took
+  the time of a window below threshold as free. Super-K (window 200 ns, 26 % of single photoelectrons not recorded)
+  moves: hit likelihoods, `p_hit` and fits on them (the old law puts a fitted energy 0.4 to 0.5 standard errors low).
+  Its derivatives are finite at a hit just before a light onset, where the old recorded share was a ratio of cancelling
+  node masses (curvatures to -5e11 from one hit; 26 to 94 % of toy fits did not converge, now none of 3000). Unchanged
+  where every window is recorded or the window is 0. `lumen.readout.hits.record_probability` is gone.
+
+- **`expected_hits.recorded`, `p_hit` and `hits_nll`: the exact probability that one photoelectron is recorded.** It was
+  read from the charge lattice, which dropped the whole cell centred on charge 0 instead of its negative half: SBND's
+  PMTs 0.9818 for 0.9916, so the likelihood expected 1 % too few hits and a fitted energy came out 0.8 to 1.1 % high. It
+  is now the integral of the photoelectron's own charge density. Super-K moves by 6e-5. The density of a measured
+  charge between 0 and one lattice step no longer falls to 0.
+
+- **`lumen.readout.sample` places a photoelectron in its time bin by the expected light inside the bin.** It placed it
+  uniformly, so pseudo-data disagreed with the likelihood within a bin (Super-K, 0.44 ns bins: a fitted start time moved
+  by -0.05 of its error). Only sampled data changes. A seed can give another event than 0.2.5 did, of the same expected
+  light: the density's rounding changed too (the time scale, below), which moves the random stream where bins are empty
+  and there are no dark counts. An event takes 15 more evaluations of the density.
+
+- **A rough (GLISUR) facet keeps the light its support test dropped.** The facet is carried with the variables it was
+  drawn on (`lumen.surfaces.facets.Drawn`); a test on rounded directions gave some facets inside the support the weight
+  0. Values rise by about 1e-5 where light meets such a surface (SBND's steel). A detector without a GLISUR surface
+  keeps its values. A facet path's `visit` takes the drawn facet as a fourth argument.
+
+- **A timed group's expected light is linear in the run's tallies.** The time histogram's scale is efficiency x a ratio
+  that is 1 at the run's values (`lumen.readout.detection.time_scale`, `Histograms.acceptance`); it was a ratio of two
+  tallies, 0 / 0 at an unlit sensor, which biased a derivative at few photons. Values at the run's own parameters agree
+  to float32 rounding; at tables changed after the run the time shape is approximate, as it was (known limits, "A time
+  readout at values other than the run's").
+
+### Fixed
+
+- **A NaN derivative of a timed group's expected light.** An overflow cell (light past the last time node) holding only
+  a cubic split's tiny signed share (about 1e-35 of a photoelectron) made the derivative of its mean time infinite
+  (the quotient rule squared it to 0 in float32) and every bin of that sensor NaN: 83 of 192 SBND runs, on which
+  `lumen.tools.fit` stopped with a `ValueError`. The derivative is now formed without the division
+  (`lumen.readout.detection.at_mean_time`), for the density and the expected hits; `Light.mean_arrival_time`'s too.
+  Values are unchanged.
+
 ## 0.2.5 - 2026-12-07
 
 Every change marked **Breaking** removes or changes public API: code, environments or manifests that use it stop

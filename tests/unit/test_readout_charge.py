@@ -96,7 +96,7 @@ def _reference(e, charge, q, m, p=None):
         lk -= special.logsumexp(lk)
         pad = np.r_[np.full(r, -np.inf), lw, np.full(r, -np.inf)]
         noisy = special.logsumexp(np.lib.stride_tricks.sliding_window_view(pad, 2 * r + 1) + lk[::-1], -1)
-        noisy[np.arange(k_lo, k_hi) <= 0] = -np.inf  # recorded when the measured charge is above 0
+        # recorded when the measured charge q is above 0 (every q here): the lattice point at 0 is read for q in (0, dq)
         j = np.floor(np.asarray(q) / dq).astype(int)
         fr = np.asarray(q) / dq - j
         two = np.stack([noisy[j - k_lo] + np.log(1 - fr), noisy[j + 1 - k_lo] + np.log(fr)])
@@ -408,3 +408,107 @@ def test_a_table_whose_cross_talk_reaches_below_the_lattice_s_negative_end_exten
         ok = np.isfinite(got)
         assert np.array_equal(ok, np.isfinite(want)), m
         assert np.all(np.abs(got - want)[ok] <= err[ok]), m
+
+
+POLY = dict(form="poly", coefficients=[-0.1, 0.9, 0.3], offset_pe=0.1, limit_pe=0.8)  # it jumps to 1 at its limit
+KNOTS = dict(form="table", charge_pe=[0.0, 0.2, 0.5, 1.0], accept=[0.02, 0.1, 0.8, 0.98])
+UNEVEN = dict(form="table", edges_pe=[-0.71, -0.2, 0.13, 0.5, 0.61, 1.4, 3.3], pdf=[0.3, 1, 2, 5, 4, 1],
+              crosstalk=CROSSTALK)  # fmt: skip
+SPES = dict(table=TABLE, uneven=UNEVEN, gauss_exp=dict(GAUSS_EXP, crosstalk=CROSSTALK),
+            gauss=dict(form="gauss_exp", sigma_pe=0.418, fraction=0.0, tau_pe=1.0))  # fmt: skip
+
+
+def _unrecorded_one(charge, p, threshold, noise):
+    """Float64 P(one photoelectron is not recorded): scipy's densities by Gauss-Legendre between every break."""
+    if charge["form"] == "table":
+        t = np.asarray(charge["edges_pe"])
+        cut = [t, np.add.outer(t, t).ravel()]
+    else:
+        _, mu, s, tau = _parts(p)[0]
+        cut = [mu + s * np.arange(-9, 10), 2.0 * mu + 1.5 * s * np.arange(-9, 10), tau * np.r_[0, 1:60:2]]
+    cut += [[0.0], noise * np.arange(-8, 9)]
+    acc = lambda q: 1.0  # noqa: E731
+    if threshold is not None and threshold["form"] == "table":
+        knots = np.asarray(threshold["charge_pe"])
+        acc = lambda q: np.interp(q, knots, threshold["accept"])  # noqa: E731
+        cut.append(knots)
+    elif threshold is not None:
+        c, off, lim = np.asarray(threshold["coefficients"])[::-1], threshold["offset_pe"], threshold["limit_pe"]
+        acc = lambda q: np.where(q + off < lim, np.clip(np.polyval(c, q + off), 0.0, 1.0), 1.0)  # noqa: E731
+        cut += [[lim - off], np.roots(c).real - off, np.roots(c - np.r_[0, 0, 1.0]).real - off]
+    e = np.unique(np.concatenate(cut))
+    x, w = np.polynomial.legendre.leggauss(16)
+    q = (e[:-1, None] + np.diff(e)[:, None] * 0.5 * (x + 1.0)).ravel()
+    above = stats.norm.cdf(q / noise) if noise > 0.0 else q > 0.0
+    return float(np.sum((np.diff(e)[:, None] * 0.5 * w).ravel() * _density(charge, p, q) * (1.0 - acc(q) * above)))
+
+
+@pytest.mark.parametrize("noise", [0.0, 0.05])
+@pytest.mark.parametrize("threshold", [None, KNOTS, POLY], ids=["none", "knots", "poly"])
+@pytest.mark.parametrize("spe", list(SPES))
+def test_one_photoelectron_is_recorded_with_its_exact_probability(spe, threshold, noise):
+    """r_1 is the integral of the SPE's density times the acceptance and P(q + noise > 0), whatever the charge lattice's
+    step (here 0.25 pe: v0.2.5 dropped the whole cell centred on q = 0, 1 % of a PMT's photoelectrons on SBND), and its
+    derivatives are that integral's, in the threshold's limit too (a jump)."""
+    charge = SPES[spe]
+    fe = dict(toys.toy_set()["frontend"], charge_step_pe=0.25, charge_noise_pe=noise)
+    m = toys.model(threshold=threshold, charge=charge, frontend=fe)
+    p0 = {k: np.asarray(x, np.float32) for k, x in m.defaults("pmt", 1).items()}
+    strip = lambda k: k.split("/")[-1]  # noqa: E731
+
+    def want(p):
+        c = {strip(k): np.asarray(x, np.float64) for k, x in p.items() if k.split("/")[-2] == "charge"}
+        t = None if threshold is None else dict(threshold)
+        if threshold is POLY:
+            t.update(offset_pe=float(p["sensors/pmt/threshold/offset"]),
+                     limit_pe=float(p["sensors/pmt/threshold/limit"]),
+                     coefficients=np.asarray(p["sensors/pmt/threshold/coefficients"], np.float64))  # fmt: skip
+        return _unrecorded_one(charge, c, t, float(p["sensors/pmt/frontend/charge_noise"]))
+
+    f = lambda p: 1.0 - rd.hits._unrecorded_one(m, m.split(p, "pmt"))  # noqa: E731
+    r, g = jax.jit(jax.value_and_grad(f))({k: jnp.asarray(x) for k, x in p0.items()})
+    assert float(r) == pytest.approx(1.0 - want(p0), abs=3e-7)
+    keys = ["sigma", "tau", "crosstalk", "pdf", "offset", "limit", "coefficients"] + ["charge_noise"] * (noise > 0.0)
+    for k in (k for k in p0 if strip(k) in keys and p0[k].flat[0] != 0.0):  # a table's first entry
+        h = 1e-3 * abs(float(p0[k].flat[0]))
+
+        def at(s, k=k, h=h):
+            x = p0[k].astype(np.float64)
+            x.flat[0] += s * h
+            return want({**p0, k: x})
+
+        fd = -(8.0 * (at(1) - at(-1)) - (at(2) - at(-2))) / (12.0 * h)
+        assert float(np.asarray(g[k]).flat[0]) == pytest.approx(fd, rel=1e-4, abs=2e-5), k
+
+
+def test_the_charge_density_s_total_is_the_recorded_probability():
+    """The density of a recorded window's charge integrates over q > 0 to the probability that the window is recorded,
+    to second order in the lattice's step: just above 0 it reads the lattice's point at 0 (v0.2.5 dropped it: the
+    density fell to 0 there, a first-order loss, 5e-3 at 0.05 pe)."""
+    off = {}
+    for step in (0.05, 0.025):
+        e = _expected(TABLE, charge_step_pe=step, charge_noise_pe=0.1)
+        dq = e.hist.model.charge_step
+        q = (np.arange(0, round(20.0 / dq)) + 0.5) * dq  # linear between lattice points: the midpoint rule is exact
+        miss, scale = (np.asarray(x, np.float64) for x in rd.hits._unrecorded(e.hist.model, e.values))
+        n = np.arange(1, 25)
+        for m in (0.0, 0.7):
+            want = 1.0 - np.sum(stats.poisson.pmf(n - 1, m) * (miss * np.exp(scale))[n - 1])
+            off[step, m] = np.exp(_logf(e, q, m)).sum() * dq - want
+            near = np.exp(_logf(e, [0.01 * dq, 0.99 * dq], m))
+            assert near[0] == pytest.approx(near[1], rel=0.2)
+    for m in (0.0, 0.7):
+        assert abs(off[0.025, m]) < 1.5e-4
+        assert off[0.05, m] / off[0.025, m] == pytest.approx(4.0, rel=0.1)
+
+
+@pytest.mark.parametrize("spe", ["gauss", "uneven"])
+def test_the_electronics_record_one_photoelectron_as_often_as_the_likelihood_says(spe):
+    """``electronics`` on photoelectrons alone in their windows records a share r_1 of them."""
+    fe = dict(toys.toy_set()["frontend"], charge_step_pe=0.25, charge_noise_pe=0.0, window_ns=0.0)
+    m = toys.model(threshold=None, charge=SPES[spe], frontend=fe, time_walk=None)
+    n = 1_000_000
+    v = m.split({k: np.asarray(x) for k, x in m.defaults("pmt", 1).items()}, "pmt")
+    ev = rd.electronics(m, v, np.arange(n), np.zeros(n), np.random.default_rng(1), n)  # one a sensor
+    r = float(rd.hits.recorded(m, m.split(toys.params(m, 1), "pmt"))[0])
+    assert abs(len(ev.hits.t) / n - r) < 4.0 * np.sqrt(r * (1.0 - r) / n)

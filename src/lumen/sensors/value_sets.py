@@ -221,20 +221,22 @@ class SensorValuesModel:
             self.delay.taps(dt, self.tts.split)  # the delay's static taps, built once with the grid (cached)
         return Grid(**axes, t0=float(t_first), dt=dt, nt=nt, weighted=True, normalise=norm, split=self.tts.split)
 
-    def acceptance(self, values):
+    def acceptance(self, values, dtype=None):
         """Return the acceptance per charge cell (flat, ``Grid.n_cells``): the product of the acceptance tables, each
         broadcast over the cells (``tables``), of ``values`` (the group's split values; arrays, possibly traced).
 
         One path for concrete and traced values (float32, the tables multiplied in the model's order), so a run at a
         value and the primal of a derivative at it weigh the time histogram alike, bitwise; ``detection`` reads it too.
+        ``dtype``: another precision for the same product (the readout's at float64 values: a float64 check).
         """
         import jax.numpy as jnp
 
         shape = tuple(a.size for a in self.axes)
         names = [a.name for a in self.axes]
-        w = jnp.ones(shape, jnp.float32)
+        dt = jnp.float32 if dtype is None else dtype
+        w = jnp.ones(shape, dt)
         for t, tax in self.tables:
-            v = jnp.asarray(values[t], jnp.float32)
+            v = jnp.asarray(values[t], dt)
             order = sorted(range(len(tax)), key=lambda i: names.index(tax[i]))  # the table's axes in the grid's order
             v = jnp.transpose(v, order) if len(tax) > 1 else v
             w = w * jnp.reshape(v, tuple(a.size if a.name in tax else 1 for a in self.axes))

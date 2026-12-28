@@ -145,9 +145,11 @@ def add(*lights):
     tsum = sum(jnp.nan_to_num(x.mean_arrival_time) * x.arrivals for x in lights)
     plus = lambda *a: sum(a)  # noqa: E731
     groups = None
-    if first.groups is not None:  # the cells and their moments add; the pe errors in quadrature
+    if first.groups is not None:  # the cells and their moments add; the pe errors in quadrature; the run's
+        # acceptance (the time histograms' weight: the same values for every light of one event) is the first's
         groups = {k: dataclasses.replace(jax.tree_util.tree_map(plus, *(x.groups[k] for x in lights)),
-                                         pe_error=jnp.sqrt(sum(x.groups[k].pe_error ** 2 for x in lights)))
+                                         pe_error=jnp.sqrt(sum(x.groups[k].pe_error ** 2 for x in lights)),
+                                         acceptance=first.groups[k].acceptance)
                   for k in first.groups}  # fmt: skip
     return type(first)(arrivals=total, arrivals_error=jnp.sqrt(sum(x.arrivals_error**2 for x in lights)),
                        mean_arrival_time=jnp.where(total > 0, tsum / jnp.where(total > 0, total, 1.0), jnp.nan),

@@ -31,7 +31,7 @@ import numpy as np
 from lumen import _cache, _env, _memory, sources
 from lumen._core.errors import refusing
 from lumen._core.rng import MAX_PHOTONS, SOURCE_STREAM
-from lumen._core.safe import traced
+from lumen._core.safe import quotient, traced
 from lumen.format import calibrations as cal
 from lumen.format import io, sensorsets
 from lumen.format import schema as fmt
@@ -543,7 +543,11 @@ class Light:
             raise ValueError("Light.event: this light has no event axis (simulate(..., events=E))")
         if not 0 <= int(e) < self.events:
             raise IndexError(f"Light.event: event {e} of {self.events}")
-        cut = lambda t: jax.tree_util.tree_map(lambda a: a[e], t)  # noqa: E731
+
+        def cut(h):  # the event's per-sensor arrays (the run's acceptance is one per group, never per event)
+            return dataclasses.replace(h, **{k: None if getattr(h, k) is None else getattr(h, k)[e]
+                                             for k in h._SENSOR_ARRAYS})  # fmt: skip
+
         groups = None if self.groups is None else {k: cut(h) for k, h in self.groups.items()}
         prov = tuple((k, v) for k, v in self.provenance if k != "events") + (("event", int(e)),)
         truth = None if self.truth is None else self.truth.select(self.truth.label == e)
@@ -1099,14 +1103,14 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         # photons; no derivative)
         err = ro.moment_error(acc["arrival2"].reshape(*ev, n), arrivals, ev_photons)
         arrival_t = acc["arrival_t"].reshape(*ev, n)
-        mean_t = jnp.where(arrivals > 0.0, arrival_t / jnp.where(arrivals > 0.0, arrivals, 1.0), jnp.nan)
+        mean_t = jnp.where(arrivals > 0.0, quotient(arrival_t, arrivals), jnp.nan)
         health = Health(**{k: acc[k] for k in Health._fields[:-2]}, nonfinite=nonfinite, invalid=bad)
         pe2 = acc["pe2"].reshape(*ev, n)
         groups = {}
         for k, lay in enumerate(layouts):
             if lay.group is None:
                 continue
-            h = fill.histograms(lay.layout, acc, lay.model, lay.group.name, lay.gate, f":{k}")
+            h = fill.histograms(lay.layout, acc, lay.model, lay.group.name, lay.gate, f":{k}", weights[k])
             pe_err = detection.pe_moment_error(h, detection.values(h, params), pe2, ev_photons)
             groups[lay.group.name] = dataclasses.replace(h, pe_error=pe_err)
         diag = {k: acc[k] for k in dnames} if diagnostics else None
