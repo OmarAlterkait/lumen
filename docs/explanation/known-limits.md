@@ -258,19 +258,34 @@ photons: IWCD 7.8e-6, ANNIE 8.5e-6, WCTE 5.4e-7, Hyper-K 2.8e-7 (and loses 2.7e-
 are layers that are not WLS or sensors. A push of 8 bands then a fresh locate can step
 over a layer thinner than 8 bands; where light matters in such a layer the detector is float64.
 
-## The hit likelihood's no-record integral
+## A time readout at values other than the run's
 
-**What.** `hits_nll` integrates the expected light times its recorded share r over each stretch without a hit (a
-sensor with no hit, the gap before a first hit, the gaps between hits), Lambda_r. The share is taken per node mass, in
-effect a midpoint rule in u, so Lambda_r carries a quadrature error that the time grid's split bound
-(`lumen.readout.grid.node_spacing`) does not cover.
+A run weights each deposit of its time histogram by the acceptance of the values it is given
+(`Histograms.acceptance`), and the readout scales each sensor's time histogram by efficiency x R,
+R = 1 + sum_c Q_c (a_c - b_c) / sum_c Q_c b_c (`lumen.readout.detection.time_scale`: Q the charge histogram, a the
+acceptance per charge cell at the readout's values, b the run's). At the run's own values R is 1: the masses are
+efficiency x the time histogram, exact at a sensor of zero light too.
 
-**Measured** (the readout test's toy: 20 sensors, Gaussian TTS 0.8 ns, a record window of 200 ns, events drawn from a
-grid 8 times finer): the grid and the fine grid's Lambda_r differ by -111 to +96 ppm per sensor, and an event's NLL by
-up to about 1e-3, about 10 times the error the cubic split alone gives. Not measured on a full detector.
+**The limit.** Reading the same light at other acceptance tables is exact for an efficiency change, for one table scaled
+uniformly, or where every charge cell's time shape is the sensor's; otherwise the time shape is off by its covariance
+with a / b over the sensor's charge cells (each sensor's total stays exact). At a sensor of zero light, and in an
+overflow cell of zero light, a derivative taken there is 0. Simulate at the values read for an exact time readout.
 
-**The limit.** Hit likelihoods, and fits on them, carry this error where a window goes unrecorded. Integrating r over
-each piece of the piecewise-linear node mass would remove it; that changes likelihood values and is not in 0.2.
+## The hit likelihood's windows that are not recorded
+
+Between hits, `hits_nll` takes the probability that no window is recorded, a window below threshold still holding its
+length (`lumen.readout.hits`, the module docstring): exact in the light and the dark counts, a trapezoid rule on the
+gate's bins in the windows not recorded.
+
+**Measured** (SK, sensors of 0.07 to 24 photoelectrons over the 1200 ns gate, against the delay equation solved on a
+grid 4 and 8 times finer): -log P within 4e-6 up to 1 photoelectron, 2e-4 up to 5, 2e-3 at 24 (where P is 1e-8). One
+photoelectron's probability of not being recorded is the integral of its own charge density: within 3e-8 of a float64
+quadrature on SK, SBND and toy sets.
+
+**The limits.** A window of two or more photoelectrons takes their charges on the lattice, an error of second order in
+`charge_step_pe`: 3-5e-5 for two photoelectrons on SK (step 0.022 pe). A derivative in the charge noise at noise 0 is
+taken as 0. The gate opens with no window open: light and dark counts before it hold none. A window length far below
+the node spacing (but not 0, which is exact) is not resolved.
 
 ## The hit likelihood's charge density
 

@@ -11,10 +11,11 @@ way parameters enter a drawn direction.
 
 A facet-path lobe (Geant4's facet reflections, repeated until the photon leaves the surface, uncapped) has no
 closed-form marginal density (``logpdf`` None). It declares its path instead: ``path(p, wi, n, rand, visit, carry) ->
-(carry, w_prev, wo, k)`` draws the path and folds ``visit(carry, w0, w1)`` over its k facets (w_prev: the last facet's
-incoming direction), and ``facet_logpdf(p, wi, n, wo)`` is one facet's density: the path density is its sum. A
-polarised phase function also declares its density given the photon's Jones vector: ``pol_sample(p, wi, er, ei,
-rand)`` and ``pol_logpdf(p, wi, er, ei, wo)``.
+(carry, w_prev, wo, k)`` draws the path and folds ``visit(carry, w0, w1, drawn)`` over its k facets (``drawn``: the
+facet as drawn, ``lumen.surfaces.facets.Drawn``; w_prev: the last facet's incoming direction), and
+``facet_logpdf(p, wi, n, wo, drawn)`` is one facet's density: the path density is its sum. A polarised phase function
+also declares its density given the photon's Jones vector: ``pol_sample(p, wi, er, ei, rand)`` and
+``pol_logpdf(p, wi, er, ei, wo)``.
 """
 
 import math

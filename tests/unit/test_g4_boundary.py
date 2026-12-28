@@ -60,7 +60,7 @@ def test_the_unified_lobe_path_is_geant4s(name):
     theta = math.radians(case["theta"])
     wi = jnp.array([math.sin(theta), 0.0, -math.cos(theta)], F32)
     p = {"sigma_alpha": F32(case["value"])}
-    draw = jax.jit(jax.vmap(lambda u: facets.FACET_LOBES["unified"].path(p, wi, UP, u, lambda c, w0, w1: c, ())[2]))
+    draw = jax.jit(jax.vmap(lambda u: facets.FACET_LOBES["unified"].path(p, wi, UP, u, lambda c, w0, w1, m: c, ())[2]))
     wo = np.asarray(draw(grid_uniforms(case["seed"], N)), np.float64)
     with np.load(DATA / case["file"]) as z:
         pv, c2, dof = _chi2_p(z["hist"], _histogram(wo, z))

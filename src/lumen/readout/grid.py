@@ -310,6 +310,9 @@ class Histograms:
     photons, is a cell's Monte Carlo error); ``pe_error``: each sensor's pe error at the values the histograms were
     built with (``lumen.readout.pe_error``). ``gate`` (ns) is the readout gate; ``group`` the sensor group's name;
     ``sensors`` the detector's sensor id of each of the group's sensors (None: every sensor of the detector, in order).
+    ``acceptance``: the acceptance per charge cell (flat, ``Grid.n_cells``) the run weighted the time histogram by
+    (``Grid.weighted``), None for 1; the readout rescales the time histogram from it to the values it is given
+    (``lumen.readout.detection.time_scale``).
     """
 
     charge: Any
@@ -318,13 +321,15 @@ class Histograms:
     late: Any = None
     early: Any = None
     pe_error: Any = None
+    acceptance: Any = None
     grid: Grid = Grid()
     model: Any = None
     group: str
     gate: tuple = (0.0, 0.0)
     sensors: tuple | None = None
 
-    _ARRAYS = ("charge", "charge2", "time", "late", "early", "pe_error")
+    _SENSOR_ARRAYS = ("charge", "charge2", "time", "late", "early", "pe_error")  # leading axis: sensors (after events)
+    _ARRAYS = (*_SENSOR_ARRAYS, "acceptance")
     _STATIC = ("grid", "model", "group", "gate", "sensors")
 
     def tree_flatten(self):
@@ -373,10 +378,11 @@ def from_photons(model, gate, n_sensors: int, photons: dict, *, group: str) -> H
 
     rec = runner.encode(value, fields)
     lay = fill.HistogramLayout(n_sensors, grid)
-    cells, nan = runner.rebuild(fill.readout((lay,)), rec, n, (model.acceptance(model.values),))
+    acc = model.acceptance(model.values)
+    cells, nan = runner.rebuild(fill.readout((lay,)), rec, n, (acc,))
     if int(nan):
         raise ValueError(f"from_photons: {int(nan)} histogram cells are not finite (a non-finite weight or field)")
-    h = fill.histograms(lay, cells, model, group, tuple(float(x) for x in gate), ":0")
+    h = fill.histograms(lay, cells, model, group, tuple(float(x) for x in gate), ":0", acc)
     v = detection.values(h, {f"sensors/{group}/{k}": x for k, x in model.values.items()})
     return dataclasses.replace(h, pe_error=detection.pe_moment_error(h, v, cells["pe2"], n))
 

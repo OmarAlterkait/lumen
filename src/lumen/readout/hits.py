@@ -9,27 +9,39 @@ the measured charge.
 
 The likelihood of a sensor's hits (t_k, q_k), k = 1..K in time order, with tau_k = t_k - walk shift(q_k):
 
-    L = prod_k [ rho~(tau_k)  f(q_k | m_k)  exp(-Lambda_r(e_{k-1}, tau_k)) ]  exp(-Lambda_r(e_K, g1))
+    L = prod_k [ P(e_{k-1}, tau_k) rho~(tau_k) f(q_k | m_k) ]  P_end(e_K)
 
 - rho~ the intensity (photoelectrons per ns: the node masses through the time spread's density, widened by the walk's
   spread at q_k, plus the dark rate);
 - m_k = Lambda(tau_k, tau_k + W), the expected other photoelectrons in the window: the window holds 1 + Poisson(m_k)
   photoelectrons, so its measured charge has the density f(q | m) of that compound sum (SPE charges, the threshold,
   the noise, q > 0), whose total r(m) is the probability the window is recorded;
-- e_k = tau_k + W the end of window k (e_0 = g0, the gate's start; g1 its end); between windows no recorded window
-  opens: Lambda_r(a, b) = int_a^b rho(t) r(m(t)) dt, the recorded windows' opening intensity.
+- e_k = tau_k + W the end of window k (e_0 = g0, the gate's start; g1 its end), where no window is open;
+- P(a, t) the probability that no window opening in [a, t) is recorded and none is open at t, P_end(a) that none
+  opening in [a, g1] is recorded, both given none open at a.
 
-It is exact when every window is recorded (r = 1) and when W = 0 (a window not recorded holds no time); otherwise an
-unrecorded window's W is taken as free time (its blocking is neglected: a window below threshold followed within W by
-more light). A sensor with no hit has exp(-Lambda_r(g0, g1)). Lambda is exact (node masses through the time spread's
-CDF); r(m(t)) is averaged over each interval on the time nodes, so Lambda_r is exact wherever r is constant.
+P: a window that is not recorded still holds its W, so the next photoelectrons fall in it. With u(m) = 1 - r(m),
+
+    dP/dt = -rho(t) P(t) + rho(t - W) u(m(t - W)) P(t - W)            (P = 0 before a, 1 at a)
+
+(photoelectrons in disjoint intervals are independent; m(s) = Lambda(s, s + W)). With P = e^-Lambda(a, t) G:
+
+    G(t) = 1 + int_a^(t - W) rho(s) h(m(s)) G(s) ds,   h(m) = e^m u(m) = sum_n m^n / n! d_(n+1),
+
+d_j the probability that a window of j photoelectrons is not recorded; P_end = e^-Lambda(a, g1) G(g1 + W) with no
+opening past g1. Every term is >= 0 and nothing is divided: -log P = Lambda - log G, Lambda exact (node masses through
+the time spread's CDF), G on the gate's bins from the spread density's masses (``_free``), not the node masses (a cubic
+split's are signed at an onset). G = 1 up to W after a. W = 0 (each photoelectron its own window): -log P = r Lambda.
+A sensor with no hit has P_end(g0).
 
 Charge: f(q | m) on the static charge lattice (``charge_grid``: the SPE's masses on its cells, the threshold, the noise
 as a discrete Gaussian, a linear read between lattice points), evaluated at each hit's q only. The window of one
 photoelectron is the SPE's masses read directly; the windows of 2 or more are one transform per hit, exponentially
 tilted to the saddle point at q (an identity for every tilt: exact in m and the SPE values), read at q mod L, the
 lattice's length. No grid top and no switch: a charge or an m whose tilted window is wider than the lattice holds
-shows in ``hits_charge_error``'s bound.
+shows in ``hits_charge_error``'s bound. The probability d_1 that one photoelectron is not recorded (all of r where
+W = 0) is not the lattice's: it is the integral of the SPE's own density times 1 - A(Q) P(Q + noise > 0)
+(``_unrecorded_one``).
 
 The light of each sensor (and of each hit) is its own: both run per block of sensors, and of hits
 (``detection.rows_map``), so no step holds the whole group's node-by-node intermediates.
@@ -47,23 +59,28 @@ import numpy as np
 
 from lumen.readout.detection import (
     CELL_BYTES,
+    FFT_ARRAYS,
+    at_mean_time,
     expected_pe,
+    fft_conv,
     histograms,
     masses,
     masses_row_bytes,
+    n_bins,
     rows_map,
     spread,
     values,
 )
 from lumen.readout.grid import check_sensors
 from lumen.rules.choices import M_GRID_POINTS, Q_NEGATIVE
-from lumen.units import S_PER_NS, TWO_PI
+from lumen.sources._base import bucket
+from lumen.units import S_PER_NS
 
 FLOOR = 1e-30  # a float32 log(0) guard: inert wherever the dark rate (or the light) is above 0
-# float32 arrays of the time nodes one sensor's (one hit's) light holds: the recorded share's cumulative sums and the
-# windows' light through the spread's CDF and survival function (``_record_share``, ``_lambda_r``, ``_mass``)
-SENSOR_ARRAYS = 32
-HIT_ARRAYS = 96
+# float32 arrays of the time nodes one sensor's (one hit's) light holds: the light at the bins' edges, the windows not
+# recorded and the light through the spread's CDF and survival function (``_openings``, ``_free``, ``_mass``)
+SENSOR_ARRAYS = 64
+HIT_ARRAYS = 160
 CHARGE_ARRAYS = 16  # float32 arrays of the charge lattice one hit's charge density holds (its transform, read, bound)
 
 
@@ -130,41 +147,10 @@ def charge_grid(model):
     return n, n_neg, (np.arange(n) - n_neg) * model.charge_step
 
 
-def _spe(model, v):
-    """Return the SPE charge masses on the grid, q = 0 at index 0 (circular), and the grid's (n, n_neg, q)."""
-    n, n_neg, q = charge_grid(model)
-    dq = model.charge_step
-    edges = np.r_[q - 0.5 * dq, q[-1] + 0.5 * dq]
-    return jnp.roll(model.charge.pmf(v["charge"], edges), -n_neg), (n, n_neg, q)
-
-
-def _digitise(model, v, phi, grid):
-    """Return the recorded windows' measured-charge masses (..., N) (linear order) of charge transforms ``phi``."""
-    n, n_neg, q = grid
-    qpdf = jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
-    acc = model.threshold.accept(v["threshold"], jnp.asarray(q, jnp.float32)) if model.threshold is not None else 1.0
-    w = TWO_PI * jnp.fft.rfftfreq(n, model.charge_step)
-    noisy = jnp.fft.irfft(jnp.fft.rfft(jnp.roll(qpdf * acc, -n_neg, -1)) * jnp.exp(-0.5 * (v["frontend"][
-        "charge_noise"] * w) ** 2), n)  # fmt: skip
-    return jnp.roll(noisy, n_neg, -1) * jnp.asarray(q > 0.0, jnp.float32)
-
-
 def recorded(model, v):
     """Return (J,) the probability that a window of j = 1..J photoelectrons is recorded (J the grid's range in pe)."""
-    spe, grid = _spe(model, v)
-    phi1 = jnp.fft.rfft(spe)
-    j = jnp.arange(1, int(model.charge_max) + 1, dtype=jnp.float32)
-    return _digitise(model, v, phi1[None, :] ** j[:, None], grid).sum(-1)
-
-
-def record_probability(rec, m):
-    """Return r(m): the probability that a window of 1 + Poisson(m) photoelectrons is recorded (``recorded`` rec)."""
-    J = rec.shape[-1]
-    n = jnp.arange(J, dtype=jnp.float32)
-    m = jnp.asarray(m)[..., None]
-    logp = n * jnp.log(jnp.maximum(m, FLOOR)) - m - jax.lax.lgamma(n + 1.0)
-    p = jnp.where(n == 0, jnp.exp(-m), jnp.exp(logp))
-    return jnp.sum(p * rec, -1) + jnp.maximum(1.0 - p.sum(-1), 0.0) * rec[-1]
+    d, k = _unrecorded(model, v)
+    return 1.0 - d * jnp.exp(k)
 
 
 # ------------------------------------------------------------------------------------------------ the charge density
@@ -395,7 +381,7 @@ def _charge(model, v, q, m, with_bound: bool = False):
     lk = gk - jax.scipy.special.logsumexp(gk)
     # the measured charge's lattice point b (j, j + 1) takes the true charge's points b - reach .. b + reach
     fr = (q / dq - j)[:, None]
-    wb = jnp.concatenate([1.0 - fr, fr], -1) * (xd[:, lat.reach : lat.reach + 2] > 0.0)  # recorded when positive
+    wb = jnp.concatenate([1.0 - fr, fr], -1) * (q > 0.0)[:, None]  # recorded when positive (q, not its lattice points)
     k2 = 2 * lat.reach + 1
     idx = np.arange(2)[:, None] + np.arange(k2)[None, :]  # (2, k2) columns of the read points
     lk_b = jnp.broadcast_to(lk[::-1], (2, k2))  # point b + t - reach is reached with the kernel at -(t - reach)
@@ -461,26 +447,33 @@ def _bound(lat, lps, xs, theta, tilts, m, q, r, w, lam, em1, l_two, lk_b, idx, a
 M_GRID = np.r_[0.0, np.geomspace(1e-4, 1e4, M_GRID_POINTS)]
 
 
-def _mass(Hm, tt, T0, a, b, cdf, sf):  # noqa: N803, PLR0913
-    """Return the light of rows Hm (Q, M) at times tt (Q, M) in [a, b] (Q,) after the delay of CDF / SF: a
-    difference of CDFs, or of survival functions right of the median (no cancellation)."""
-    lo = a[:, None] - tt - T0[:, None]
-    hi = b[:, None] - tt - T0[:, None]
-    Fa, Fb = cdf(lo), cdf(hi)
-    m = jnp.where(Fa < 0.5, Fb - Fa, sf(lo) - sf(hi))
-    return jnp.sum(Hm * jnp.where(b[:, None] > a[:, None], m, 0.0), -1)
+def _mass(light, T0, a, b, cdf, sf):  # noqa: N803
+    """Return the light of rows ``light`` (``_rows``) in [a, b] (Q,) after the delay of CDF / SF: a difference of
+    CDFs, or of survival functions right of the median (no cancellation)."""
+
+    def f(tt):
+        lo = a[:, None] - tt - T0[:, None]
+        hi = b[:, None] - tt - T0[:, None]
+        Fa, Fb = cdf(lo), cdf(hi)
+        m = jnp.where(Fa < 0.5, Fb - Fa, sf(lo) - sf(hi))
+        return jnp.where(b[:, None] > a[:, None], m, 0.0)
+
+    return light(f)
 
 
 def _rows(e: ExpectedHits, rows):
-    """Return the node masses and their times (Q, M) of sensors ``rows``, the overflow cells at their mean times."""
+    """Return light(f) of sensors ``rows``: the sum over their node masses and overflow cells of mass times f(time)
+    (Q,), f mapping times (Q, M) to (Q, M) elementwise; each overflow cell at its mean time (``at_mean_time``: its
+    derivative carries only q dt = dqt - t dq, finite where q is a tiny signed share)."""
     g, H = e.hist.grid, e.nodes
     tn = jnp.broadcast_to(g.t0 + g.dt * jnp.arange(H.shape[-1]), (len(rows), H.shape[-1]))
-    masses, times = [H[rows]], [tn]
-    for cell in (e.late, e.early):
-        q, qt = cell[rows, 0], cell[rows, 1]
-        masses.append(q[:, None])
-        times.append((qt / jnp.where(q != 0.0, q, 1.0))[:, None])
-    return jnp.concatenate(masses, -1), jnp.concatenate(times, -1)
+    cells = [(cell[rows, 0], cell[rows, 1]) for cell in (e.late, e.early)]
+
+    def light(f):
+        parts = [H[rows] * f(tn)] + [at_mean_time(q, qt, lambda t: f(t[:, None])) for q, qt in cells]
+        return jnp.sum(jnp.concatenate(parts, -1), -1)
+
+    return light
 
 
 def _dark(e: ExpectedHits, rows, a, b):
@@ -497,46 +490,229 @@ def _dark_rate(e: ExpectedHits, rows, t):
     return jnp.where((t >= g0) & (t <= g1), rate, 0.0)
 
 
-def _record_share(e: ExpectedHits):
-    """Return (the node cells' edges + offset (S, nt + 1), their light Hd (S, nt), dark included, and r (S, nt)).
-
-    r = r(m), m the light in the W after each node: a window opening there is recorded with probability r(m)
-    (``record_probability``, interpolated on ``M_GRID``).
-    """
-    g, H, v = e.hist.grid, e.nodes, e.values
-    S, nt = H.shape
-    t = g.t0 + g.dt * jnp.arange(nt) + jnp.reshape(jnp.broadcast_to(v["t_offset"], (S,)), (S, 1))
-    rate = jnp.broadcast_to(jnp.asarray(v["dark_rate"]) * S_PER_NS, (S,))[:, None]
-    Hd = H + rate * g.dt
-    C = jnp.concatenate([jnp.zeros((S, 1), H.dtype), jnp.cumsum(Hd, -1)], -1)  # at the nodes' lower edges
-    edges = jnp.concatenate([t - 0.5 * g.dt, t[:, -1:] + 0.5 * g.dt], -1)
-    W = v["frontend"]["window"]
-    m = jax.vmap(jnp.interp)(t + W, edges, C) - jax.vmap(jnp.interp)(t, edges, C)
-    r = jnp.interp(m, jnp.asarray(M_GRID, m.dtype), record_probability(e.recorded, jnp.asarray(M_GRID, m.dtype)))
-    return edges, Hd, r
+GL_POINTS = 8  # the Gauss-Legendre points between two breaks: exact for a polynomial of degree 15
+_GL_X, _GL_W = (a * 0.5 for a in np.polynomial.legendre.leggauss(GL_POINTS))
+_GL_X = _GL_X + 0.5
+# the noise's breaks, in its widths: beyond the last its probability of a sign change is below eps32
+NOISE_BREAKS = np.arange(-math.ceil(Z_EPS), math.ceil(Z_EPS) + 1.0)
 
 
-def _mean_r(share, rows, a, b):
-    """Return r averaged over [a, b] on the nodes (the share of the light there that opens a recorded window).
-
-    Summed over the cells' overlap with [a, b], not differenced from cumulative sums: a cumulative sum's rounding
-    (XLA sums in blocks) leaves steps where the cells hold no light, and the ratio of two such steps is noise.
-    """
-    edges, Hd, r = (x[rows] for x in share)
-    f = jnp.maximum(jnp.minimum(b[:, None], edges[:, 1:]) - jnp.maximum(a[:, None], edges[:, :-1]), 0.0) * Hd
-    dc = jnp.sum(f, -1)
-    dr = jnp.sum(f * r, -1)
-    at = jnp.take_along_axis(r, jnp.clip(jax.vmap(jnp.searchsorted)(edges, a)[:, None] - 1, 0, r.shape[-1] - 1),
-                             -1)[:, 0]  # fmt: skip
-    return jnp.where(dc > 0.0, dr / jnp.where(dc > 0.0, dc, 1.0), at)
+def _miss(model, v, q):
+    """Return c(q) = 1 - A(q) P(q + noise > 0): the probability that a window of charge q (pe) is not recorded."""
+    acc = model.threshold.accept(v["threshold"], q) if model.threshold is not None else jnp.ones_like(q)
+    sig = v["frontend"]["charge_noise"]
+    # no noise: a step at 0, whose value at 0 is its mean over a lattice cell centred there (half the cell is recorded)
+    below = jnp.where(sig > 0.0, jax.scipy.special.ndtr(-q / jnp.where(sig > 0.0, sig, 1.0)), jnp.heaviside(-q, 0.5))
+    return (1.0 - acc) + acc * below
 
 
-def _lambda_r(e: ExpectedHits, share, rows, a, b, cdf, sf):  # noqa: PLR0913
-    """Return Lambda_r(a, b): the recorded windows' opening light of sensors ``rows`` in [a, b]."""
-    Hm, tt = _rows(e, rows)
+def _unrecorded_one(model, v):
+    """Return d_1, the probability that a window of one photoelectron is not recorded: the integral of its charge's own
+    density times c(q) (``_miss``), with no charge lattice. Each piece of the density (``pieces``) is integrated by
+    Gauss-Legendre between the breaks of every factor: the density's, 0 and the noise's, the threshold's. A break
+    carries a derivative only where the integrand may jump there at a place that is a value (a threshold's limit);
+    elsewhere the integral does not depend on where it is cut."""
+    sg = jax.lax.stop_gradient
+    cuts = [sg(v["frontend"]["charge_noise"]) * NOISE_BREAKS]
+    if model.threshold is not None:
+        cuts.append(model.threshold.breaks(v["threshold"]))
+    out = 0.0
+    for w, pdf, breaks in model.charge.pieces(v["charge"]):
+        e = jnp.sort(jnp.concatenate([jnp.asarray(b) for b in (sg(breaks), *cuts)]))
+        h = (e[1:] - e[:-1])[:, None]
+        q = e[:-1, None] + h * _GL_X
+        out = out + w * jnp.sum(h * _GL_W * pdf(q) * _miss(model, v, q))
+    return out
+
+
+def _unrecorded(model, v):
+    """Return (d (J,), k (J,)): the probability d_j e^(k_j) that a window of j = 1..J photoelectrons is not recorded.
+
+    One photoelectron's is exact (``_unrecorded_one``). From two on, on the charge lattice (as ``_charge``'s windows of
+    2 or more): d_j e^(k_j) = sum_Q p_j(Q) c(Q), c(Q) = 1 - A(Q) P(Q + noise > 0) >= 0, p_j the charge of j
+    photoelectrons, one transform per j. 1 - ``recorded`` is rounding from a few photoelectrons on, and ``_log_series``
+    weighs it by m^j / j!: the transform is tilted (e^(theta Q), the identity for every theta, outside the derivative)
+    with the theta that makes its rounding smallest: the least of j K(theta) + max_Q (log c(Q) - theta Q), K the SPE's
+    cumulant generating function (convex; the Chernoff bound of log d_j)."""
+    lat = _lattice(model)
+    sg = jax.lax.stop_gradient
+    x = jnp.asarray(lat.x, jnp.float32)
+    lp = _log_spe(model, v, lat)[0]
+    miss = _miss(model, v, x)
+    on = miss > 0.0
+    lmiss = jnp.where(on, sg(jnp.log(jnp.where(on, miss, 1.0))), -jnp.inf)
+    j = jnp.arange(1, int(model.charge_max) + 1, dtype=lp.dtype)
+    lps, xs = sg(lp[lat.sup]), x[lat.sup]
+
+    def body(_, ab):  # the bound's slope: j K'(theta) - (the charge where log c - theta Q is largest)
+        a, b = ab
+        c = 0.5 * (a + b)
+        mean = jnp.sum(jax.nn.softmax(lps[None, :] + c[:, None] * xs[None, :], -1) * xs[None, :], -1)
+        low = j * mean < x[jnp.argmax(lmiss[None, :] - c[:, None] * x[None, :], -1)]
+        return jnp.where(low, c, a), jnp.where(low, b, c)
+
+    ends = tuple(jnp.full(j.shape, t, lp.dtype) for t in _tilt_range(lps, xs, lat))
+    a, b = jax.lax.fori_loop(0, lat.steps, body, ends)
+    theta = sg(0.5 * (a + b))
+    t = lp[None, :] + theta[:, None] * x[None, :]
+    log_mgf = jax.scipy.special.logsumexp(t, -1)
+    r = jnp.fft.irfft(jnp.fft.rfft(jnp.exp(t - log_mgf[:, None]), lat.n) ** j[:, None], lat.n)
+    back = lmiss[None, :] - theta[:, None] * x[None, :]
+    top = jnp.max(back, -1)
+    top = jnp.where(jnp.isfinite(top), top, 0.0)
+    ratio = jnp.where(on, miss / jnp.exp(jnp.where(on, lmiss, 0.0)), 0.0)  # 1, with c's derivative
+    d, k = jnp.sum(r * jnp.exp(back - top[:, None]) * ratio, -1), j * log_mgf + top
+    return d.at[0].set(_unrecorded_one(model, v).astype(d.dtype)), k.at[0].set(0.0)
+
+
+def _log_series(d, k, m):
+    """Return log h(m), h(m) = sum_n m^n / n! d_(n+1) e^(k_(n+1)), at m (Q,) (-inf where every d is 0)."""
+    n = jnp.arange(d.shape[-1], dtype=m.dtype)
+    lw = n * jnp.log(jnp.where(m > 0.0, m, 1.0))[:, None] - jax.lax.lgamma(n + 1.0) + k
+    lw = jnp.where((m[:, None] > 0.0) | (n == 0), lw, -jnp.inf)
+    top = jax.lax.stop_gradient(jnp.max(jnp.where(d > 0.0, lw, -jnp.inf), -1))
+    ok = jnp.isfinite(top)
+    s = jnp.sum(d * jnp.exp(lw - jnp.where(ok, top, 0.0)[:, None]), -1)
+    ok = ok & (s > 0.0)
+    return jnp.where(ok, top + jnp.log(jnp.where(ok, s, 1.0)), -jnp.inf)
+
+
+def _miss_table(model, v):
+    """Return (log h, d log h / dm at ``M_GRID``, whether h > 0, h(0)): h(m) = e^m (1 - r(m)), 1 - r(m) the
+    probability that a window of 1 + Poisson(m) photoelectrons is not recorded. h is 0 where every window is recorded
+    (no threshold, no charge at or below 0): its log is then read as 0 and the flag is False."""
+    d, k = _unrecorded(model, v)
+    m = jnp.asarray(M_GRID, k.dtype)
+    lh, l1 = _log_series(d, k, m), _log_series(d[1:], k[1:], m)
+    on = jnp.isfinite(lh[1])
+    lh = jnp.where(jnp.isfinite(lh), lh, jnp.where(on, lh[1], 0.0))
+    ok = jnp.isfinite(l1)
+    return lh, jnp.where(ok, jnp.exp(jnp.where(ok, l1, 0.0) - lh), 0.0), on, d[0] * jnp.exp(k[0])
+
+
+def _log_h(table, m):
+    """Return log h(m) by cubic Hermite interpolation of ``_miss_table`` (continuous with its first derivative)."""
+    y, s = table[:2]
+    g = jnp.asarray(M_GRID, m.dtype)
+    m = jnp.clip(m, 0.0, g[-1])
+    i = jnp.clip(jnp.searchsorted(g, m, side="right") - 1, 0, g.shape[0] - 2)
+    w = g[i + 1] - g[i]
+    u = (m - g[i]) / w
+    return (y[i] * (1.0 + 2.0 * u) * (1.0 - u) ** 2 + y[i + 1] * u**2 * (3.0 - 2.0 * u)
+            + w * (s[i] * u * (1.0 - u) ** 2 + s[i + 1] * u**2 * (u - 1.0)))  # fmt: skip
+
+
+def _at(y, x):
+    """Return the rows ``y`` (Q, n) read at the fractional indices ``x`` (Q, K), linear, the end values beyond."""
+    x = jnp.clip(x, 0.0, y.shape[-1] - 1.0)
+    i = jnp.clip(jnp.floor(jax.lax.stop_gradient(x)).astype(jnp.int32), 0, y.shape[-1] - 2)
+    f = x - i
+    return jnp.take_along_axis(y, i, -1) * (1.0 - f) + jnp.take_along_axis(y, i + 1, -1) * f
+
+
+def _openings(e: ExpectedHits, table):
+    """Return per sensor, at the edges t_i = g0 + i dt of the gate's bins (``detection.n_bins``): (O, OW, lh, table):
+    O the light and dark counts in the gate up to t_i, OW the same up to t_i + W, and lh = log h(m) - b, m the
+    photoelectrons in [t_i, t_i + W] (as the charge's, ``_window_pe``) and b those of them past the gate's end;
+    ``table``: ``_miss_table``."""
+    h, v, H = e.hist, e.values, e.nodes
+    g, (g0, g1) = h.grid, h.gate
+    S, W = H.shape[0], v["frontend"]["window"]
+    nf, _ = n_bins(h)
+    cdf = spread(h, v)[0]
+    T0 = jnp.reshape(jnp.broadcast_to(v["t_offset"], (S,)), (S, 1))
+    i = jnp.arange(nf + 1)
+    lag = (jnp.arange(-g.nt, nf + 1) * g.dt + (g0 - g.t0))[None, :] - T0
+    light = _rows(e, jnp.arange(S))
+
+    def upto(shift):  # the light before t_i + shift
+        out = fft_conv(H, cdf(lag + shift), g.nt + nf + 1)[..., g.nt :]
+        for q, qt in ((c[:, 0], c[:, 1]) for c in (e.late, e.early)):
+            out = out + at_mean_time(q, qt, lambda t: cdf(g0 + i[None, :] * g.dt + shift - t[:, None] - T0))
+        return out
+
+    end, begin = (light(lambda tt, x=x: cdf(x - tt - T0))[:, None] for x in (g1, g0))
+    L, LW = upto(0.0), upto(W)
+    t = g0 + i * g.dt
+    rate = jnp.reshape(jnp.broadcast_to(jnp.asarray(v["dark_rate"]) * S_PER_NS, (S,)), (S, 1))
+    inside, whole = t <= g1, t + W <= g1
+    O = jnp.where(inside, L, end) - begin + rate * (jnp.minimum(t, g1) - g0)  # noqa: E741
+    OW = jnp.where(whole, LW, end) - begin + rate * (jnp.minimum(t + W, g1) - g0)
+    past = jnp.where(whole, 0.0, LW - jnp.where(inside, end, L))
+    return O, OW, _log_h(table, OW - O + past) - past, table
+
+
+def _affine(alpha, c):
+    """Return z (Q, n + 1): z_0 = 0, z_(i+1) = alpha_i z_i + c_i."""
+
+    def after(p, q):  # p then q
+        return p[0] * q[0], p[1] * q[0] + q[1]
+
+    z = jax.lax.associative_scan(after, (alpha, c), axis=-1)[1]
+    return jnp.concatenate([jnp.zeros_like(z[:, :1]), z], -1)
+
+
+def _free(e: ExpectedHits, op, rows, a, b, lam, at_end: bool):  # noqa: PLR0913
+    """Return log G >= 0 (Q,), G = P e^Lambda: P the probability that no window opening in [a, b) is recorded and none
+    is open at b (``at_end``: b the gate's end, a window may be open there), given none open at a, and Lambda ``lam``
+    the light in [a, b] (e^-Lambda: no photoelectron at all).
+
+    G(t) = 1 + int_a^(t - W) rho h(m) G ds (the module docstring): non-negative terms, no division. Solved as
+    g = G e^(-beta Lambda(a, t)), an identity for every beta (outside the derivative; per row log h's mean slope up to
+    its largest m), so neither overflows. z(s) = g(s + W)'s integral at the bins' edges, the trapezoid rule per bin."""
+    g, g0 = e.hist.grid, e.hist.gate[0]
+    W = e.values["frontend"]["window"]
+    O, OW, lh = (x[rows] for x in op[:3])  # noqa: E741
+    n = O.shape[-1]
+    edge = g0 + g.dt * jnp.arange(n)[None, :]
+    m = jax.lax.stop_gradient(OW - O)
+    k = jnp.argmax(m, -1)[:, None]
+    mk, hk = jnp.take_along_axis(m, k, -1), jax.lax.stop_gradient(jnp.take_along_axis(lh, k, -1))
+    beta = jnp.where((mk > 0.0) & (hk > 0.0), hk / jnp.where(mk > 0.0, mk, 1.0), 0.0)
+    part = jnp.clip((edge[:, 1:] - jnp.maximum(a[:, None], edge[:, :-1])) / g.dt, 0.0, 1.0)  # each bin's share after a
+    w = part * jnp.diff(O, axis=-1)
+    hh = op[3][2] * jnp.exp(lh - beta * (OW - O))
+    alpha = jnp.exp(-beta * jnp.diff(OW, axis=-1))
+    back = jnp.arange(n)[None, :] - W / g.dt
+
+    def fold(y):  # int rho h y on the bins, each term carried on by the tilt
+        return _affine(alpha, 0.5 * w * (alpha * hh[:, :-1] * y[:, :-1] + hh[:, 1:] * y[:, 1:]))
+
+    def step(z):  # the windows opening after one more window not recorded
+        return fold(jnp.where(back > 0.0, _at(z, jnp.broadcast_to(back, z.shape)), 0.0))
+
+    before = jnp.concatenate([jnp.zeros_like(w[:, :1]), jnp.cumsum(w, -1)], -1)  # Lambda(a, t_i)
+    z = _volterra(step, fold(jnp.exp(-beta * before)))
+    at = jnp.full_like(b, n - 1.0) if at_end else (b - W - g0) / g.dt
+    y = jnp.where(at > 0.0, _at(z, at[:, None])[:, 0], 0.0)
+    bl = beta[:, 0] * lam
+    return bl + jnp.log(jnp.exp(-bl) + y)
+
+
+def _volterra(step, first):
+    """Return the solution of z = first + step(z), ``step`` linear and causal (z before t only): the series
+    first + step(first) + ..., which ends after (gate / W) terms, summed until a term adds nothing."""
+
+    def solve(mv, rhs):
+        def body(s):
+            z, _, i = s
+            new = rhs + (z - mv(z))
+            return new, jnp.max(jnp.abs(new - z)) > jnp.finfo(z.dtype).eps * jnp.max(jnp.abs(new)), i + 1
+
+        return jax.lax.while_loop(lambda s: s[1] & (s[2] < rhs.shape[-1]), body, (rhs, jnp.array(True), 0))[0]
+
+    return jax.lax.custom_linear_solve(lambda z: z - step(z), first, solve, transpose_solve=solve)
+
+
+def _no_record(e: ExpectedHits, op, rows, a, b, cdf, sf, at_end: bool):  # noqa: PLR0913
+    """Return -log P (Q,), P the probability that sensors ``rows`` record no window opening in [a, b), none open at a,
+    and (unless ``at_end``: b the gate's end) that none is open at b."""
+    light = _rows(e, rows)
     T0 = jnp.broadcast_to(e.values["t_offset"], e.pe.shape)[rows]
-    lam = _mass(Hm, tt, T0, a, b, cdf, sf) + _dark(e, rows, a, b)
-    return lam * _mean_r(share, rows, a, b)
+    lam = _mass(light, T0, a, b, cdf, sf) + _dark(e, rows, a, b)
+    return lam - jax.lax.cond(e.values["frontend"]["window"] > 0.0,
+                              lambda: _free(e, op, rows, a, b, lam, at_end).astype(lam.dtype),
+                              lambda: (lam * op[3][3]).astype(lam.dtype))  # fmt: skip
 
 
 def expected_hits(light, params) -> ExpectedHits:
@@ -554,19 +730,25 @@ def expected_hits(light, params) -> ExpectedHits:
     H, late, early = masses(h, v)
     e = ExpectedHits(pe_s, mu, None, recorded(m, v), H, late, early, v, h)
     cdf, sf = spread(h, v)
+    table = _miss_table(m, v)
 
     def block(s, b):  # the recorded windows' light over the gate of sensors [s, s + b)
         eb = _restrict(e, s, b)
         full = jnp.full(b, g0, jnp.float32), jnp.full(b, g1, jnp.float32)
-        return _lambda_r(eb, _record_share(eb), jnp.arange(b), *full, cdf, sf)
+        return _no_record(eb, _openings(eb, table), jnp.arange(b), *full, cdf, sf, at_end=True)
 
     lr = rows_map(block, H.shape[0], _sensor_row_bytes(h), CELL_BYTES)
     return ExpectedHits(pe_s, mu, -jnp.expm1(-lr), e.recorded, H, late, early, v, h)
 
 
 def _sensor_row_bytes(h) -> float:
-    """Return one sensor's working memory for its recorded windows' light (``_lambda_r``)."""
-    return masses_row_bytes(h) + CELL_BYTES * SENSOR_ARRAYS * (h.grid.nt + 3)
+    """Return one sensor's working memory for its probability of no recorded window (``_no_record``)."""
+    return masses_row_bytes(h) + _edges_row_bytes(h) + CELL_BYTES * SENSOR_ARRAYS * (h.grid.nt + 3)
+
+
+def _edges_row_bytes(h) -> float:
+    """Return one row's working memory of ``_openings``' convolutions."""
+    return CELL_BYTES * FFT_ARRAYS * bucket(2 * h.grid.nt + n_bins(h)[0] + 1)
 
 
 def _hit_row_bytes(h) -> float:
@@ -574,7 +756,8 @@ def _hit_row_bytes(h) -> float:
     nodes and its charge density on the charge lattice (its transform, read and bound). The hit likelihood's one
     statement of its memory: a change to the likelihood restates it here (``tests/unit/test_memory.py`` checks it
     against XLA's)."""
-    return CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + CHARGE_ARRAYS * charge_grid(h.model)[0])
+    lattice = CHARGE_ARRAYS * charge_grid(h.model)[0]
+    return _edges_row_bytes(h) + CELL_BYTES * (HIT_ARRAYS * (h.grid.nt + 3) + lattice)
 
 
 def _restrict(e: ExpectedHits, start, size: int, rows=None) -> ExpectedHits:
@@ -611,11 +794,12 @@ def hits_nll(e: ExpectedHits, data: Hits):
         raise ValueError(f"hits_nll: the hits are of {data.hit.shape[0]} sensors, the expected hits of {S} "
                          "(Hits.from_list(..., n_sensors) of this group)")  # fmt: skip
     cdf, sf = spread(h, v)
+    table = _miss_table(m, v)
 
     def quiet(s, b):  # the sensors [s, s + b) without a hit: no recorded window over the gate
         eb = _restrict(e, s, b)
         full = jnp.full(b, g0, jnp.float32), jnp.full(b, g1, jnp.float32)
-        lam = _lambda_r(eb, _record_share(eb), jnp.arange(b), *full, cdf, sf)
+        lam = _no_record(eb, _openings(eb, table), jnp.arange(b), *full, cdf, sf, at_end=True)
         return jnp.where(jax.lax.dynamic_slice_in_dim(data.hit, s, b), 0.0, lam)
 
     none = jnp.sum(rows_map(quiet, S, _sensor_row_bytes(h), CELL_BYTES))
@@ -627,15 +811,15 @@ def hits_nll(e: ExpectedHits, data: Hits):
     def hits(i, b):  # the hits [i, i + b), each in its own sensor's light (one row per hit)
         k, tau, start, q, last, extra = (jax.lax.dynamic_slice_in_dim(x, i, b) for x in per)
         eb, rows = _restrict(e, 0, b, rows=k), jnp.arange(b)
-        sh = _record_share(eb)
-        gap = _lambda_r(eb, sh, rows, start, tau, cdf, sf)  # no recorded opening before the hit's photoelectron
-        tail = jnp.where(last, _lambda_r(eb, sh, rows, tau + W, jnp.full_like(tau, g1), cdf, sf), 0.0)
-        Hm, tt = _rows(eb, rows)
+        op = _openings(eb, table)
+        gap = _no_record(eb, op, rows, start, tau, cdf, sf, at_end=False)  # no recorded window before, none open
+        tail = jnp.where(last, _no_record(eb, op, rows, tau + W, jnp.full_like(tau, g1), cdf, sf, at_end=True), 0.0)
+        light = _rows(eb, rows)
         T0 = jnp.broadcast_to(eb.values["t_offset"], eb.pe.shape)[rows]
         pt = m.tts.widened(v["tts"], jnp.reshape(extra, (-1, 1)))
-        dens = jnp.sum(Hm * m.tts.pdf(pt, tau[:, None] - tt - T0[:, None]), -1) + _dark_rate(eb, rows, tau)
+        dens = light(lambda tt: m.tts.pdf(pt, tau[:, None] - tt - T0[:, None])) + _dark_rate(eb, rows, tau)
         dens = jnp.maximum(dens, FLOOR)
-        return -jnp.log(dens) - _charge_logp(e, q, _window_pe(eb, rows, tau, W, Hm, tt, T0, cdf, sf)) + gap + tail
+        return -jnp.log(dens) - _charge_logp(e, q, _window_pe(eb, rows, tau, W, light, T0, cdf, sf)) + gap + tail
 
     per_hit = rows_map(hits, K, _hit_row_bytes(h), CELL_BYTES)
     return none + jnp.sum(per_hit)
@@ -654,9 +838,9 @@ def _per_hit(e: ExpectedHits, data: Hits):
     return (data.sensor, tau, start, data.q, data.last, extra), W
 
 
-def _window_pe(eb, rows, tau, W, Hm, tt, T0, cdf, sf):  # noqa: N803, PLR0913
+def _window_pe(eb, rows, tau, W, light, T0, cdf, sf):  # noqa: N803, PLR0913
     """Return m per hit: the expected other photoelectrons in its window [tau, tau + W] (light and dark)."""
-    return _mass(Hm, tt, T0, tau, tau + W, cdf, sf) + _dark(eb, rows, tau, tau + W)
+    return _mass(light, T0, tau, tau + W, cdf, sf) + _dark(eb, rows, tau, tau + W)
 
 
 def hits_charge_error(e: ExpectedHits, data: Hits):
@@ -673,9 +857,9 @@ def hits_charge_error(e: ExpectedHits, data: Hits):
     def hits(i, b):
         k, tau, _, q, _, _ = (jax.lax.dynamic_slice_in_dim(x, i, b) for x in per)
         eb, rows = _restrict(e, 0, b, rows=k), jnp.arange(b)
-        Hm, tt = _rows(eb, rows)
+        light = _rows(eb, rows)
         T0 = jnp.broadcast_to(eb.values["t_offset"], eb.pe.shape)[rows]
-        lf, err = _charge_logp(e, q, _window_pe(eb, rows, tau, W, Hm, tt, T0, cdf, sf), with_bound=True)
+        lf, err = _charge_logp(e, q, _window_pe(eb, rows, tau, W, light, T0, cdf, sf), with_bound=True)
         return jnp.stack([lf, err], -1)
 
     out = rows_map(hits, data.sensor.shape[0], _hit_row_bytes(h), CELL_BYTES)

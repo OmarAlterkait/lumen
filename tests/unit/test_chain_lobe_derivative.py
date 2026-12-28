@@ -23,7 +23,7 @@ def chains():
     n = np.tile([0.0, 0.0, 1.0], (N, 1))
     rand = (rng.integers(0, 2**23, size=(N, 3)) + 0.5) * 2.0**-23
 
-    def hold(c, w0, w1):
+    def hold(c, w0, w1, drawn):
         W, j = c
         return W.at[j].set(w1), j + 1
 

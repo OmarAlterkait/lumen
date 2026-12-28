@@ -153,6 +153,7 @@ readout/detection.py | masses | 4 | 1 | derivable | float32 bytes (CELL_BYTES) /
 readout/detection.py | n_bins | 1e-09 | 1 | choice | no stated reason in place
 readout/detection.py | fft_rounding | 4.0 | 2 | structural | exact math (Higham Thm 24.2: gamma_4 = 4u / (1 - 4u))
 readout/detection.py | fft_rounding | 3.0 | 1 | structural | exact math (three transforms: two forward, one inverse)
+readout/events.py | <module> | 16 | 1 | choice | stated in place: the cells per bin on whose edges a sampled place in a bin is exact
 readout/events.py | _windows | 3 | 1 | structural | the 3 arrays of a window (a count)
 readout/events.py | _waveforms | 1e-09 | 1 | choice | no stated reason in place
 readout/fill.py | plan | 1000000000.0 | 1 | derivable | bytes per GB in an error message (a unit: 1e9 B)
@@ -162,15 +163,16 @@ readout/grid.py | _time_weights | -4.0 | 1 | structural | a clamp beyond the gri
 readout/grid.py | _time_weights | 4.0 | 1 | structural | a clamp beyond the grid's ends before an int32 cast: any margin past every node
 readout/grid.py | <module> | 8 | 1 | choice | stated in place: TIME_ULPS, float32 time steps per node spacing at least
 readout/hits.py | <module> | 1e-30 | 1 | choice | no stated reason in place
-readout/hits.py | <module> | 32 | 1 | choice | no stated reason in place
-readout/hits.py | <module> | 96 | 1 | choice | no stated reason in place
-readout/hits.py | _digitise | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+readout/hits.py | <module> | 64 | 1 | choice | stated in place: float32 arrays of the time nodes one sensor's light holds
+readout/hits.py | <module> | 160 | 1 | choice | stated in place: float32 arrays of the time nodes one hit's light holds
+readout/hits.py | _log_h | 3.0 | 1 | structural | exact math (cubic Hermite basis)
 readout/hits.py | <module> | 0.0001 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 10000.0 | 1 | choice | no stated reason in place
 readout/hits.py | _sensor_row_bytes | 3 | 1 | choice | no stated reason in place
 readout/hits.py | _charge | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 readout/hits.py | _hit_row_bytes | 3 | 1 | choice | no stated reason in place
 readout/hits.py | <module> | 16 | 1 | choice | stated in place: float32 arrays of the charge lattice one hit's charge density holds
+readout/hits.py | <module> | 8 | 1 | choice | stated in place: GL_POINTS, the Gauss-Legendre points between two breaks of the charge integral
 readout/waveform.py | <module> | 4 | 1 | choice | stated in place: points per bin averaging the pulse
 rules/optics.py | <module> | 7.658e-23 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
 rules/optics.py | <module> | 283.15 | 1 | published | G4OpRayleigh.cc water branch (betat 7.658e-23 m3/MeV, T 283.15 K), CLHEP PhysicalConstants.h k_Boltzmann, G4Material NTP_Temperature (cited in place)
@@ -186,9 +188,11 @@ sensors/components.py | component_pdf | -0.5 | 1 | structural | exact math (Gaus
 sensors/components.py | <module> | 3.0 | 1 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | -2.0 | 2 | structural | exact math (cubic B-spline pieces)
 sensors/components.py | <module> | 6.0 | 2 | structural | exact math (cubic B-spline pieces)
+sensors/components.py | <module> | 64 | 1 | choice | stated in place: POLY_CELLS, the grid that brackets a polynomial acceptance's crossings of 0 and 1
 sensors/components.py | GaussExpCharge._tau | 1e-06 | 1 | choice | no stated reason in place
 sensors/components.py | GaussExpCharge._log_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/components.py | GaussExpCharge._log_pdf2 | -0.5 | 1 | structural | exact math (Gaussian -1/2)
+sensors/components.py | _gauss_pdf | -0.5 | 1 | structural | exact math (Gaussian -1/2)
 sensors/components.py | TableTTS.min_width | 4.0 | 1 | choice | stated in place: a table's width is a quarter bin, nodes at a sixteenth (decision 33: the measured spacing)
 sensors/components.py | TableCharge._moments | 3.0 | 1 | structural | exact math (variance of a uniform bin: 1/12; mean of x^2 over a bin: /3)
 sensors/components.py | BiGaussPulse.shape | -0.5 | 1 | structural | exact math (Gaussian -1/2)

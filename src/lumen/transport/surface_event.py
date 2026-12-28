@@ -108,15 +108,16 @@ def _facet_path_branch(lobe, lb):
     def f(_):
         proposal = lobe.facet_proposal_logpdf  # a covered lobe: drawn from its mixture at the reference width
 
-        def visit(c, w0, w1):
-            """Add one facet's live and reference (or drawn-from) log density; mirror the polarisation."""
+        def visit(c, w0, w1, drawn):
+            """Add one facet's live and reference (or drawn-from) log density, read on the facet as drawn
+            (``facets.Drawn``); mirror the polarisation."""
             lp, lr, er, ei, _, _ = c
-            lp = lp + lobe.facet_logpdf(lb.width, w0, lb.n, w1)
+            lp = lp + lobe.facet_logpdf(lb.width, w0, lb.n, w1, drawn)
             if proposal is not None:
-                lr = lr + sg(proposal(lb.width_ref, sg(w0), lb.n, w1))
+                lr = lr + sg(proposal(lb.width_ref, sg(w0), lb.n, w1, drawn))
             elif not lb.shared:
-                lr = lr + lobe.facet_logpdf(lb.width_ref, w0, lb.n, w1)
-            m_r, m_i = polar.mirror(er, ei, unit(w1 - w0))
+                lr = lr + lobe.facet_logpdf(lb.width_ref, w0, lb.n, w1, drawn)
+            m_r, m_i = polar.mirror(er, ei, facets.live(drawn.m, unit(w1 - w0)))
             return lp, lr, m_r, m_i, er, ei
 
         z = jnp.zeros((), lb.wi.dtype)
@@ -126,7 +127,7 @@ def _facet_path_branch(lobe, lb):
         if proposal is None:
             w_ = reweight_log(lp, sg(lp) if lb.shared else lr)
             wd_ = jnp.ones_like(w_)  # drawn from the reference density: over itself, 1
-        else:  # a draw that rounds off its support has weight 0
+        else:  # off the support at the reference (never a drawn facet, whose support is its own): weight 0
             on = lr > 0.5 * facets.LOG_TINY
             w_ = jnp.where(on, reweight_log(lp, jnp.where(on, lr, 0.0)), 0.0)
             wd_ = on.astype(w_.dtype)  # the density drawn from over itself: what the reference weight carries

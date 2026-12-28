@@ -16,10 +16,11 @@ Time walk (``time_walk``): a per-hit shift and extra Gaussian spread against the
 Charge (SPE): ``gauss_exp(sigma, fraction, tau)``: a Gaussian main peak plus an exponential under-amplified part,
   mean 1 pe by construction; ``table(pdf)``: a measured spectrum on fixed bins. Either with ``crosstalk`` p (0 when
   not given): a photoelectron counts as two with probability p. ``pmf(p, edges)`` the masses on a charge grid,
-  ``log_pmf_parts`` / ``log_pdf_parts`` and ``mix`` the log masses and density, ``moments(p)`` (mean, mean square),
-  ``sample(rng, p, n)``.
+  ``log_pmf_parts`` / ``log_pdf_parts`` and ``mix`` the log masses and density, ``pieces(p)`` the density for integrals
+  over the charge, ``moments(p)`` (mean, mean square), ``sample(rng, p, n)``.
 Threshold: ``table(accept)`` acceptance against charge knots; ``poly(coefficients, offset, limit)``: acceptance
-  min(1, poly(Q + offset)) below ``limit`` and 1 above (WCSim's SKI form), clipped to [0, 1].
+  min(1, poly(Q + offset)) below ``limit`` and 1 above (WCSim's SKI form), clipped to [0, 1]. ``breaks(p)``: the
+  charges between which it is smooth.
 Pulse (the single-photoelectron waveform, unit peak): ``bigauss(t_peak, sigma_rise, sigma_fall)``,
   ``exp2(t_start, tau_rise, tau_fall)``, ``table(shape)`` samples on a fixed time step, linear between them.
 
@@ -401,6 +402,32 @@ def _log_emg(q, mu, s, tau):
     return a - jnp.log(tau), _log_sub(log_ndtr(z), a), jnp.logaddexp(log_ndtr(-z), a)
 
 
+# the breaks that resolve a Gaussian (in sigma, to where its density leaves float32's range) and an exponential (in its
+# mean, each panel at most as long as its distance from 0)
+_REACH = int(math.sqrt(2.0 * -math.log(_TINY)))
+GAUSS_BREAKS = np.arange(-_REACH, _REACH + 1.0)
+EXP_BREAKS = np.r_[0.0, 2.0 ** np.arange(int(math.log2(-math.log(_TINY))) + 2)]
+
+
+def _gauss_pdf(q, mu, s):
+    """Return the density of N(mu, s^2) at q."""
+    return jnp.exp(-0.5 * ((q - mu) / s) ** 2) / (math.sqrt(TWO_PI) * s)
+
+
+def _gamma_pdf(q, k, tau):
+    """Return the density at q of the sum of k = 1 or 2 exponentials of mean tau."""
+    u = jnp.maximum(q, 0.0) / tau
+    return jnp.where(q > 0.0, u ** (k - 1) * jnp.exp(-u) / tau, 0.0)
+
+
+@functools.lru_cache(maxsize=None)
+def _edge_sums(edges: tuple):
+    """Return the distinct sums of two of a table's edges (static), equal to within float32's resolution merged."""
+    e = np.asarray(edges, np.float64)
+    s = np.unique(np.add.outer(e, e))
+    return s[np.r_[True, np.diff(s) > np.finfo(np.float32).eps * np.abs(e).max()]]
+
+
 def _log_sf_gamma2(q, tau):
     """Return log P(X > q), X the sum of two exponentials of mean tau."""
     u = jnp.maximum(q, 0.0) / tau
@@ -453,6 +480,13 @@ class _SPE(Form):
         if x == 0.0:  # no cross-talk draws no extra numbers: the event's other draws are those without the field
             return q
         return q + np.where(rng.random(n) < x, self._sample(rng, p, n), 0.0)
+
+    def pieces(self, p):
+        """Return S' as a mixture for integrals over the charge (pe): (weight, density(q), breaks) per piece, each
+        density smooth and resolved between its breaks (a jump of a density is a break). S * S's pieces are there at
+        cross-talk 0 too: the derivative in it."""
+        x = p["crosstalk"]
+        return [(y * w, f, b) for y, part in ((1.0 - x, self._pieces), (x, self._pieces2)) for w, f, b in part(p)]
 
     def support(self, ranges=None):
         """Return the static range (pe) outside which the masses are 0 for every value in ``ranges`` ({field: (lo,
@@ -523,6 +557,20 @@ class GaussExpCharge(_SPE):
         gam = jnp.where(pos, jnp.log(jnp.where(pos, q, 1.0)) - 2.0 * jnp.log(tau) - q / tau, -jnp.inf)
         emg = _log_emg(q, mu, s, tau)[0]
         return _log_mix(_log_mix(g2, emg, w), _log_mix(emg, gam, w), w)
+
+    def _pieces(self, p):
+        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
+        return [(1.0 - w, functools.partial(_gauss_pdf, mu=mu, s=s), mu + s * GAUSS_BREAKS),
+                (w, functools.partial(_gamma_pdf, k=1, tau=tau), tau * EXP_BREAKS)]  # fmt: skip
+
+    def _pieces2(self, p):
+        w, mu, s, tau = p["fraction"], self._peak(p), p["sigma"], self._tau(p)
+        s2 = math.sqrt(2.0) * s
+        # a density of N + Exp is below N's largest: the bound holds where its closed form is rounding (tau << sigma)
+        emg = lambda q: jnp.exp(jnp.minimum(_log_emg(q, mu, s, tau)[0], -jnp.log(s) - 0.5 * math.log(TWO_PI)))  # noqa: E731
+        return [((1.0 - w) ** 2, functools.partial(_gauss_pdf, mu=2.0 * mu, s=s2), 2.0 * mu + s2 * GAUSS_BREAKS),
+                (2.0 * w * (1.0 - w), emg, jnp.concatenate([mu + s * GAUSS_BREAKS, mu + tau * EXP_BREAKS])),
+                (w * w, functools.partial(_gamma_pdf, k=2, tau=tau), tau * EXP_BREAKS)]  # fmt: skip
 
     def _support(self):
         return -np.inf, np.inf
@@ -597,7 +645,12 @@ class TableCharge(_SPE):
         return jnp.where(on & (d > 0.0), jnp.log(jnp.where(d > 0.0, d, 1.0)), -jnp.inf)
 
     def _log_pdf2(self, p, q):
-        """S * S's log density: sum_i d_i S([q - b_i, q - a_i]), d_i S's density on its bin i = [a_i, b_i], each
+        """S * S's log density (``_pdf2``)."""
+        g = self._pdf2(p, q)
+        return jnp.where(g > 0.0, jnp.log(jnp.where(g > 0.0, g, 1.0)), -jnp.inf)
+
+    def _pdf2(self, p, q):
+        """S * S's density: sum_i d_i S([q - b_i, q - a_i]), d_i S's density on its bin i = [a_i, b_i], each
         mass from S's CDF on the lower side of the median, its survival function on the upper (exact: S is uniform
         within bins)."""
         e = jnp.asarray(self.edges, jnp.float32)
@@ -609,8 +662,18 @@ class TableCharge(_SPE):
         u, v = q - e[1:], q - e[:-1]
         low = 0.5 * (u + v) < jnp.interp(0.5, c, e)  # the interval's centre below S's median
         mass = jnp.where(low, jnp.interp(v, e, c) - jnp.interp(u, e, c), jnp.interp(u, e, s) - jnp.interp(v, e, s))
-        g = jnp.sum(d * jnp.maximum(mass, 0.0), -1)
-        return jnp.where(g > 0.0, jnp.log(jnp.where(g > 0.0, g, 1.0)), -jnp.inf)
+        return jnp.sum(d * jnp.maximum(mass, 0.0), -1)
+
+    def _pieces(self, p):
+        e = np.asarray(self.edges, np.float64)
+        d = p["pdf"] / jnp.sum(p["pdf"]) / np.diff(e)
+        bin_of = lambda q: jnp.clip(jnp.searchsorted(jnp.asarray(e, q.dtype), q, side="right") - 1, 0, len(e) - 2)  # noqa: E731
+        return [(1.0, lambda q: jnp.where((q > e[0]) & (q < e[-1]), d[bin_of(q)], 0.0), e)]
+
+    def _pieces2(self, p):
+        at = _edge_sums(self.edges)  # S * S is linear between the sums of two edges, and 0 at the first and the last
+        y = self._pdf2(p, at)
+        return [(1.0, lambda q: jnp.interp(q, jnp.asarray(at, y.dtype), y, left=0.0, right=0.0), at)]
 
     def _support(self):
         return self.edges[0], self.edges[-1]
@@ -661,6 +724,9 @@ _log_mix.defjvp(_log_mix_jvp, symbolic_zeros=True)
 
 
 # ------------------------------------------------------------------------------------------------ threshold
+POLY_CELLS = 64  # the grid on which a polynomial acceptance's crossings of 0 and 1 are bracketed (``PolyThreshold``)
+
+
 @dataclass(frozen=True)
 class TableThreshold(Form):
     """Acceptance ``accept`` against fixed charge knots ``knots`` (pe), linear, constant beyond the end knots."""
@@ -680,6 +746,10 @@ class TableThreshold(Form):
         # the knots' values lie in [0, 1] (refused otherwise at load, value_sets.DEFAULT_RANGES), so the interpolant
         # does too; clip01 keeps the derivative of a value on a bound (a plateau at 1) whole
         return clip01(jnp.interp(q, jnp.asarray(self.knots, jnp.float32), p["accept"]))
+
+    def breaks(self, p):
+        """Return the charges (pe) between which the acceptance is smooth: the knots."""
+        return np.asarray(self.knots, np.float64)
 
 
 @dataclass(frozen=True)
@@ -701,11 +771,37 @@ class PolyThreshold(Form):
     def accept(self, p, q):
         """Return the acceptance at integrated charges q (pe)."""
         x = q + p["offset"]
+        return jnp.where(x < p["limit"], jnp.clip(self._poly(p, x), 0.0, 1.0), 1.0)
+
+    def _poly(self, p, x):
         c = p["coefficients"]
         poly = c[-1] * jnp.ones_like(x)
         for k in range(self.order - 1, -1, -1):
             poly = c[k] + x * poly
-        return jnp.where(x < p["limit"], jnp.clip(poly, 0.0, 1.0), 1.0)
+        return poly
+
+    def breaks(self, p):
+        """Return the charges (pe) between which the acceptance is smooth: the limit, where it may jump (with its
+        derivative: no other break at it), and, where it only has a kink (no derivative needed), the polynomial's
+        crossings of 0 and 1 between the points of a uniform grid from x = 0 to the limit (bisection to float32), and
+        that grid."""
+        sg = jax.lax.stop_gradient
+        q = sg(p)
+        x = q["limit"] * np.linspace(0.0, 1.0, POLY_CELLS + 1)
+        level = np.array([[0.0], [1.0]])
+        y = self._poly(q, x) - level
+
+        def halve(_, ab):
+            a, b = ab
+            c = 0.5 * (a + b)
+            left = (self._poly(q, c) - level) * y[:, :-1] <= 0.0  # the crossing is left of c
+            return jnp.where(left, a, c), jnp.where(left, c, b)
+
+        ends = (jnp.broadcast_to(x[:-1], y[:, 1:].shape), jnp.broadcast_to(x[1:], y[:, 1:].shape))
+        at = jax.lax.fori_loop(0, np.finfo(np.float32).nmant, halve, ends)[0]
+        at = jnp.where(y[:, :-1] * y[:, 1:] < 0.0, at, x[:-1])
+        kinks = jnp.concatenate([x[:-1], at.ravel()]) - q["offset"]
+        return jnp.concatenate([kinks, jnp.reshape(p["limit"] - p["offset"], (1,))])
 
 
 # ------------------------------------------------------------------------------------------------ pulse

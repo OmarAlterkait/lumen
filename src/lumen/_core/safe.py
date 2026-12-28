@@ -97,6 +97,25 @@ def safe_div(a, b, fill=0.0):
     return jnp.where(ok, a / sanitize(ok, b, 1.0), fill)
 
 
+@jax.custom_jvp
+def quotient(n, d):
+    """Return n / d (n where d is 0), with the tangent (dn - (n / d) dd) / d (dn where d is 0).
+
+    The one quotient of a tally by its own mass (a mean time q t / q, a scale pe / total): the quotient rule's
+    dn / d - n dd / d^2 squares d, which underflows to 0 in float32 for |d| below about 1e-19 (a cubic split's tiny
+    signed share, light of 1e-35 at a sensor) and makes the tangent infinite or NaN; this form is the same in exact
+    arithmetic, finite wherever (dn - (n / d) dd) / d is, and linear in the tangents (reverse mode)."""
+    return n / jnp.where(d != 0.0, d, 1.0)
+
+
+@quotient.defjvp
+def _quotient_jvp(primals, tangents):
+    n, d = primals
+    dn, dd = tangents
+    r = quotient(n, d)
+    return r, jnp.where(d != 0.0, (dn - r * dd) / jnp.where(d != 0.0, d, 1.0), dn)
+
+
 def literal(values):
     """Return a float32 vector built from scalar literals: a constant of the code that is never a closed-over array."""
     return jnp.stack([jnp.float32(v) for v in values])

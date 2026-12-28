@@ -30,6 +30,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 
+from lumen._core.safe import quotient
 from lumen.readout.grid import CELL_BYTES, Histograms
 from lumen.sources._base import bucket
 from lumen.units import S_PER_NS
@@ -201,7 +202,7 @@ def sensors(h: Histograms, v: dict, start, size: int):
     def cut(x):
         return None if x is None else jax.lax.dynamic_slice_in_dim(x, start, size, 0)
 
-    hb = dataclasses.replace(h, **{k: cut(getattr(h, k)) for k in Histograms._ARRAYS})
+    hb = dataclasses.replace(h, **{k: cut(getattr(h, k)) for k in Histograms._SENSOR_ARRAYS})
     per = lambda k, x: k in PER_SENSOR and jnp.ndim(x) > 0 and jnp.shape(x)[0] == n  # noqa: E731
     return hb, {k: cut(jnp.asarray(x)) if per(k, x) else x for k, x in v.items()}
 
@@ -236,10 +237,11 @@ def masses(h: Histograms, v: dict):
 def block_masses(h: Histograms, v: dict):
     """Return ``masses`` of the sensors of ``h`` in one piece.
 
-    The time histogram is scaled per sensor so its total (nodes plus overflow) equals ``pe``: exact for any acceptance
-    or efficiency scale; the time shape is the detected light's at the acceptance the run was given (``Grid.weighted``:
-    simulate weights each deposit by it, so the shape is differentiable in it through the run). Each delay cell's
-    slice goes through its delay table (``DelayTable.apply``); its overflow cells move by its mean delay.
+    The time histogram is scaled per sensor by ``time_scale`` (efficiency x R, R = 1 at the run's own values): its
+    total (nodes plus overflow) is then ``pe``. The time shape is the detected light's at the acceptance the run was
+    given (``Grid.weighted``: simulate weights each deposit by it, so the shape is differentiable in it through the
+    run). Each delay cell's slice goes through its delay table (``DelayTable.apply``); its overflow cells move by its
+    mean delay.
     """
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
@@ -249,15 +251,43 @@ def block_masses(h: Histograms, v: dict):
     late = h.late if h.late is not None else jnp.zeros((s, *cell, 2), H.dtype)
     early = h.early if h.early is not None else jnp.zeros((s, *cell, 2), H.dtype)
     red = tuple(range(1, H.ndim - 1))
-    total = H.sum(-1).sum(red) + late[..., 0].sum(red) + early[..., 0].sum(red)
-    scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
     m = h.model
     if m.delay is not None:
         H = m.delay.apply(v["delay"], H, h.grid.dt, h.grid.split)
         shift = m.delay.mean(v["delay"])
         late, early = late.at[..., 1].add(late[..., 0] * shift), early.at[..., 1].add(early[..., 0] * shift)
         late, early = late.sum(red), early.sum(red)
-    return H * scale[:, None], late * scale[:, None], early * scale[:, None]
+    c = time_scale(h, v)
+    return tuple(x * jnp.reshape(c, c.shape + (1,) * (x.ndim - 1)) for x in (H, late, early))
+
+
+def time_scale(h: Histograms, v: dict):
+    """Return (S,) each sensor's time histogram scale: efficiency x R, R = 1 + sum_c Q_c (a_c - b_c) / sum_c Q_c b_c,
+    Q the charge histogram, a the acceptance per charge cell at the values ``v``, b the run's
+    (``Histograms.acceptance``, the time histogram's weight; 1 on an unweighted grid).
+
+    The time histogram's total is sum_c Q_c b_c (each deposit weighted by its charge cells' b, split over nodes and
+    overflow with weights of sum 1), so the scaled total is efficiency x sum_c Q_c a_c = ``expected_pe``.
+
+    At the run's own values (a fit that simulates at each step) a - b is 0 identically, with its tangent: R = 1 and the
+    masses are efficiency x the time histogram, linear in the tallies, exact at a sensor of zero light (its tangent
+    efficiency x the time histogram's, no 0 / 0), in forward and reverse mode alike.
+
+    At other values (tables changed after tracking, the light held) R is a ratio of two charge tallies: exact when
+    a / b is the same over each sensor's lit charge cells (an efficiency change, one table scaled uniformly) or when
+    every charge cell's time shape is the sensor's; otherwise an approximation, off by the covariance of the time
+    shape with a / b across the charge cells. A sensor of zero light has R = 1 and the derivative of R 0 there (its
+    exact limit is a ratio of tangents, not linear in them)."""
+    m = h.model
+    s = h.charge.shape[0]
+    q = jnp.reshape(h.charge, (s, -1))
+    tab = {t: v[t] for t, _ in m.tables}
+    a = m.acceptance(tab, jnp.result_type(jnp.float32, *tab.values()))  # the run's product, at the values' precision
+    b = jnp.ones_like(a) if h.acceptance is None else jnp.asarray(h.acceptance, a.dtype)
+    n, d = q @ (a - b), q @ b
+    on = d != 0.0
+    r = 1.0 + jnp.where(on, quotient(n, jnp.where(on, d, 1.0)), 0.0)
+    return v["efficiency"] * r
 
 
 def spread(h: Histograms, v: dict):
@@ -290,18 +320,38 @@ def _f32_grid(i0: int, i1: int, dt: float, t0: float, dtype):
     return jnp.asarray(np.arange(i0, i1, dtype=np.float32) * np.float32(dt) + np.float32(t0), dtype)
 
 
-def density(h: Histograms, v: dict, dark: bool = False):
+def at_mean_time(q, qt, f):
+    """Return a cell's light at its mean time, q f(t) with t = qt / q, and its derivative without the division:
+    dq f(t) + f'(t) (dqt - t dq) + q df(t) (f's own parameters), the exact derivative of q f(qt / q).
+
+    An overflow cell can hold only a cubic split's tiny signed share of a deposit (q ~ 1e-35), for which the quotient
+    rule's 1 / q^2 leaves float32's range; only q dt = dqt - t dq enters here. Linear in the tangents (forward and
+    reverse mode). A cell whose mean time is not finite (light beyond every bin) contributes 0, as f does there; a cell
+    of zero light 0 with derivative 0 (its exact limit is a ratio of tangents). ``f`` maps times (S,) to (S, K) row by
+    row (it may close over traced values)."""
+    on = q != 0.0
+    t = jax.lax.stop_gradient(jnp.where(on, qt / jnp.where(on, q, 1.0), 0.0))
+    ok = on & jnp.isfinite(t)
+    t = jnp.where(ok, t, 0.0)
+    g, dg = jax.jvp(f, (t,), (jnp.ones_like(t),))
+    r = qt - t * q  # 0 in value (to rounding); its tangent is q dt
+    live = jnp.where(ok, r - jax.lax.stop_gradient(r), 0.0)
+    return jnp.where(ok, q, 0.0)[:, None] * g + dg * live[:, None]
+
+
+def density(h: Histograms, v: dict, dark: bool = False, part=None):
     """Return the expected photoelectrons per bin (S, nf) over the gate, bin k [g0 + k dt, g0 + (k + 1) dt): the delayed
     node masses (``masses``) through the spread (``spread``) and the transit offset, plus with ``dark`` the dark
-    counts. Per block of sensors (``rows_map``: ``block_density`` of each)."""
+    counts. ``part`` (a fraction in (0, 1)): only the first ``part`` of each bin, [g0 + k dt, g0 + (k + part) dt).
+    Per block of sensors (``rows_map``: ``block_density`` of each)."""
     if h.time is None:
         raise ValueError(f"sensor group {h.group!r}: no time histogram (readout 'pe'); simulate with a timed readout")
     nf, _ = n_bins(h)
-    return rows_map(lambda s, b: block_density(*sensors(h, v, s, b), dark), h.time.shape[0], density_row_bytes(h),
-                    CELL_BYTES * nf)  # fmt: skip
+    return rows_map(lambda s, b: block_density(*sensors(h, v, s, b), dark, part), h.time.shape[0],
+                    density_row_bytes(h), CELL_BYTES * nf)  # fmt: skip
 
 
-def block_density(h: Histograms, v: dict, dark: bool = False):
+def block_density(h: Histograms, v: dict, dark: bool = False, part=None):
     """Return ``density`` of the sensors of ``h`` in one piece."""
     g = h.grid
     H, late, early = block_masses(h, v)
@@ -310,13 +360,18 @@ def block_density(h: Histograms, v: dict, dark: bool = False):
     T0 = jnp.reshape(v["t_offset"], (-1, 1))
     lag = _f32_grid(-g.nt, nf, g.dt, 0.0, H.dtype)[None, :]
     F = spread(h, v)[0]
-    k = F(s0 + lag + g.dt - T0) - F(s0 + lag - T0)  # k[l + nt]: bin i, node j, l = i - j
+    w = g.dt if part is None else g.dt * part  # the width of each bin that is read
+    k = F(s0 + lag + w - T0) - F(s0 + lag - T0)  # k[l + nt]: bin i, node j, l = i - j
     out = fft_conv(H, k, g.nt + nf)[..., g.nt :]
     e = _f32_grid(0, nf + 1, g.dt, h.gate[0], H.dtype)
+
+    def bins(t):  # the light of a photoelectron at each sensor's time t in the bins
+        x = e[None, :] - t[:, None] - T0
+        return jnp.diff(F(x), axis=-1) if part is None else F(x[:, :-1] + w) - F(x[:, :-1])
+
     for cell in (late, early):
-        tm = (cell[:, 1] / jnp.where(cell[:, 0] != 0.0, cell[:, 0], 1.0))[:, None]
-        out = out + cell[:, :1] * jnp.diff(F(e[None, :] - tm - T0), axis=-1)
-    return out + jnp.reshape(v["dark_rate"], (-1, 1)) * S_PER_NS * g.dt if dark else out
+        out = out + at_mean_time(cell[:, 0], cell[:, 1], bins)
+    return out + jnp.reshape(v["dark_rate"], (-1, 1)) * S_PER_NS * w if dark else out
 
 
 def fft_rounding(n: int, dtype) -> float:
@@ -347,17 +402,16 @@ def density_rounding(h: Histograms, v: dict):
     its error, so the l2 norm of the negative bins is at most this bound: more is not rounding (``sample`` refuses it).
     Under either split (``lumen.readout.grid.SPLITS``) the exact density of its own spread is >= 0 at the precision:
     the linear split's masses and every fold are non-negative; the cubic's signed weights on a smooth spread leave
-    negatives below float64's rounding (measured on SBND's PMTs: 1e-15 of the total, as the linear split's).
+    negatives below float64's rounding (measured: SBND's PMTs 1e-15 of the total, SK's bins -1e-16 to -2e-15 pe, as
+    the linear split's). That holds for the density alone, after the spread. The cubic's node masses are truly negative
+    before a sharp onset (measured on SK at 2^24 photons: 1.6M of 16M lit nodes, a sum to -4.4 pe; the linear split
+    0), so a sum or ratio of node masses has no sign: ``lumen.readout.hits`` reads the light through the spread's CDF.
     """
     g, m = h.grid, h.model
     nf, _ = n_bins(h)
     H = h.time
-    s = H.shape[0]
     red = tuple(range(1, H.ndim))
-    over = sum(c[..., 0].reshape(s, -1).sum(-1) for c in (h.late, h.early) if c is not None)
-    total = H.sum(red) + over
-    scale = expected_pe(h, v) / jnp.where(total != 0.0, total, 1.0)
-    a = jnp.abs(scale) * jnp.abs(H).sum(red)
+    a = jnp.abs(time_scale(h, v)) * jnp.abs(H).sum(red)
     t1, err = 1.0, 0.0
     if m.delay is not None:
         off0, ntap, _, cols, wts = m.delay.taps(g.dt, g.split)

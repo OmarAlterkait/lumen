@@ -75,6 +75,26 @@ TABLE_NY = TABLE_J_HI - TABLE_J_LO + 1
 _GX, _GW = np.polynomial.legendre.leggauss(UT["order"])
 
 
+class Drawn(NamedTuple):
+    """A drawn facet, carried with the variables its support is decided on (the draw's own, never rebuilt from the
+    rounded directions it produced): m the facet (world, unit, facing the photon), cos1 = V . m > 0 at the draw (the
+    facing cut's variable, from the draw's own variables: exact near the cut's apex, where rebuilding the facet as
+    unit(w1 - w0) from two float32 directions loses it), q2 = q^2 at the drawing width r0 (GLISUR: the half chord of the
+    facet's line through the ball, r0^2 ((1 - |u|^2) + (u . m)^2) from the drawn ball point u, two terms >= 0 with no
+    cancellation where r0^2 - sin^2(alpha) rounds to <= 0 at the ball's tangent cone; unified: 0, unused)."""
+
+    m: jax.Array
+    cos1: jax.Array
+    q2: jax.Array
+    r0: jax.Array
+
+
+def live(value, f):
+    """Return the drawn variable's value carried with the live function f's tangent: value + (f - sg(f)), exactly
+    ``value`` (f equals the drawn variable in exact arithmetic at the inputs it was drawn at)."""
+    return value + (f - jax.lax.stop_gradient(f))
+
+
 def _gauss_legendre(a, b, panels):
     """Return composite Gauss-Legendre nodes and weights on [a, b] (arrays broadcast; the last axis is the nodes)."""
     a, b = np.asarray(a, np.float64), np.asarray(b, np.float64)
@@ -229,16 +249,29 @@ def glisur_log_volume(r, h):
     return jnp.log(4.0 / 3.0 * math.pi * r**3 - math.pi * d * d * (2.0 * r + h) / 3.0)
 
 
-def _glisur_log_density(r, Vl, M):
-    """Return (log p_m, inside the support) for the local facet direction M (any length).
+def _glisur_q2(r, Vl, M, drawn=None):
+    """Return (c, q^2, inside the support) of the local facet direction M (any length) at width r.
 
-    p_m = 2 q (3 c^2 + q^2) / (3 Z), c = m . n, q^2 = r^2 - sin^2(alpha), Z the cut ball's volume.
-    """
+    ``drawn`` (``Drawn``, M's value its facet): q^2 = q2 + (r^2 - r0^2) from the draw's own q2 (exact at the drawing
+    width; r^2 - r0^2 = (r - r0)(r + r0), exactly 0 there), with sin^2(alpha)'s tangent; the facing cut and c > 0 are
+    the draw's (it was accepted there; neither moves with r or the index at the drawn facet), so only the ball's edge
+    at the live width decides. Without it, from M's rounded value."""
     m2 = jnp.sum(M * M, -1)
     c = M[..., 2] * jax.lax.rsqrt(m2)
     s2 = (M[..., 0] ** 2 + M[..., 1] ** 2) / m2  # sin^2(alpha), from the tangential part
-    q2 = r * r - s2
-    ok = (q2 > 0.0) & (c > 0.0) & (jnp.sum(Vl * M, -1) > 0.0)
+    if drawn is None:
+        q2 = r * r - s2
+        return c, q2, (q2 > 0.0) & (c > 0.0) & (jnp.sum(Vl * M, -1) > 0.0)
+    q2 = drawn.q2 + (r - drawn.r0) * (r + drawn.r0) - (s2 - jax.lax.stop_gradient(s2))  # 0 at r0 under any FMA
+    return c, q2, q2 > 0.0
+
+
+def _glisur_log_density(r, Vl, M, drawn=None):
+    """Return (log p_m, inside the support) for the local facet direction M (any length); ``drawn``: ``_glisur_q2``.
+
+    p_m = 2 q (3 c^2 + q^2) / (3 Z), c = m . n, q^2 = r^2 - sin^2(alpha), Z the cut ball's volume.
+    """
+    c, q2, ok = _glisur_q2(r, Vl, M, drawn)
     q2s = jnp.where(ok, q2, r * r)
     lp = (math.log(2.0 / 3.0) + 0.5 * jnp.log(q2s) + jnp.log(3.0 * jnp.where(ok, c, 1.0) ** 2 + q2s)
           - glisur_log_volume(r, Vl[..., 2]))  # fmt: skip
@@ -256,12 +289,23 @@ def _half_vector(wi, n, wo):
     return Vl, Hs, good, vh
 
 
-def unified_facet_logpdf(sigma, wi, n, wo, T=None):
+def _reflection_facet(wi, n, wo, drawn=None):
+    """Return ``_half_vector``'s (V, H, on the support, V . h); ``drawn``: H the drawn facet (local) and V . h its
+    cos1, each with the half vector's live tangent, on the support (the draw's)."""
+    Vl, Hs, good, vh = _half_vector(wi, n, wo)
+    if drawn is None:
+        return Vl, Hs, good, vh
+    h = Hs * jax.lax.rsqrt(jnp.sum(Hs * Hs, -1, keepdims=True))
+    return Vl, live(frames.to_local(drawn.m, jax.lax.stop_gradient(n)), h), jnp.ones_like(good), live(drawn.cos1, vh)
+
+
+def unified_facet_logpdf(sigma, wi, n, wo, T=None, drawn=None):
     """Return log p1(wo | wi) = log D(h) / (4 F V.h), one unified facet reflection; LOG_TINY off the support.
 
-    h = unit(V + wo), V = -wi: over the whole sphere, with an integrable 1 / angle singularity at wo = wi.
+    h = unit(V + wo), V = -wi: over the whole sphere, with an integrable 1 / angle singularity at wo = wi. ``drawn``
+    (``Drawn``): the reflection's facet and V . h as drawn, with the half vector's tangents.
     """
-    Vl, Hs, ok, vh = _half_vector(wi, n, wo)
+    Vl, Hs, ok, vh = _reflection_facet(wi, n, wo, drawn)
     return jnp.where(ok, _unified_log_density(sigma, Vl, Hs, T) - jnp.log(4.0 * vh), LOG_TINY)
 
 
@@ -270,12 +314,12 @@ def glisur_log_area(r, h):
     return jnp.log(jnp.where(h >= r, 4.0 * math.pi * r * r, TWO_PI * r * (r + jnp.minimum(h, r))))
 
 
-def _glisur_log_proposal(r, Vl, M, e):
-    """Return (log of (1 - e) p_m + e p_shell, inside the support) for the local facet direction M (any length)."""
-    lp, ok = _glisur_log_density(r, Vl, M)
-    m2 = jnp.sum(M * M, -1)
-    c = jnp.where(ok, M[..., 2] * jax.lax.rsqrt(m2), 1.0)
-    q2 = jnp.where(ok, r * r - (M[..., 0] ** 2 + M[..., 1] ** 2) / m2, r * r)
+def _glisur_log_proposal(r, Vl, M, e, drawn=None):
+    """Return (log of (1 - e) p_m + e p_shell, inside the support) for the local facet direction M (any length);
+    ``drawn``: ``_glisur_q2``."""
+    lp, ok = _glisur_log_density(r, Vl, M, drawn)
+    c, q2, _ = _glisur_q2(r, Vl, M, drawn)
+    c, q2 = jnp.where(ok, c, 1.0), jnp.where(ok, q2, r * r)
     ls = jnp.log(2.0 * r) + jnp.log(c * c + q2) - 0.5 * jnp.log(q2) - glisur_log_area(r, Vl[..., 2])
     return jnp.logaddexp(math.log1p(-e) + lp, math.log(e) + ls), ok
 
@@ -283,19 +327,20 @@ def _glisur_log_proposal(r, Vl, M, e):
 def glisur_proposal_logpdf(e):
     """Return log q1(wo | wi) of one GLISUR facet reflection drawn with the shell share e; LOG_TINY off the support."""
 
-    def logpdf(r, wi, n, wo, T=None):
-        Vl, Hs, good, vh = _half_vector(wi, n, wo)
-        lq, ok = _glisur_log_proposal(r, Vl, Hs, e)
+    def logpdf(r, wi, n, wo, T=None, drawn=None):
+        Vl, Hs, good, vh = _reflection_facet(wi, n, wo, drawn)
+        lq, ok = _glisur_log_proposal(r, Vl, Hs, e, drawn)
         ok = ok & good
         return jnp.where(ok, lq - jnp.log(4.0 * jnp.where(ok, vh, 1.0)), LOG_TINY)
 
     return logpdf
 
 
-def glisur_facet_logpdf(r, wi, n, wo, T=None):
-    """Return log p1(wo | wi) = log p_m(h) - log(4 V . h), one GLISUR facet reflection; LOG_TINY off the support."""
-    Vl, Hs, good, vh = _half_vector(wi, n, wo)
-    lp, ok = _glisur_log_density(r, Vl, Hs)
+def glisur_facet_logpdf(r, wi, n, wo, T=None, drawn=None):
+    """Return log p1(wo | wi) = log p_m(h) - log(4 V . h), one GLISUR facet reflection; LOG_TINY off the support.
+    ``drawn`` (``Drawn``): read on the drawn facet's own variables (``_reflection_facet``, ``_glisur_q2``)."""
+    Vl, Hs, good, vh = _reflection_facet(wi, n, wo, drawn)
+    lp, ok = _glisur_log_density(r, Vl, Hs, drawn)
     ok = ok & good
     return jnp.where(ok, lp - jnp.log(4.0 * jnp.where(ok, vh, 1.0)), LOG_TINY)
 
@@ -316,7 +361,8 @@ def _front_arc(Vl, a):
 
 
 def unified_facet(sigma, Vl, key):
-    """Return a unified facet normal (local frame, Vl_z > 0) drawn from Geant4's distribution given V . m > 0.
+    """Return (m, V . m, 0): a unified facet normal (local frame, Vl_z > 0) drawn from Geant4's distribution given
+    V . m > 0, and its facing variable from the draw's own (``Drawn``).
 
     The tilt by rejection from a Rayleigh(sigma) proposal with acceptance min(sin a, f_max) / a * arc(a) / pi, the
     azimuth uniform in the front arc (the accepted draw's third uniform); redrawn until accepted, as Geant4.
@@ -332,14 +378,26 @@ def unified_facet(sigma, Vl, key):
 
     init = (jnp.uint32(0), jnp.float32(0.0), jnp.float32(0.5), jnp.bool_(False))
     _, a, u, _ = jax.lax.while_loop(lambda st: ~st[3], body, init)
-    psi = (2.0 * u - 1.0) * _front_arc(Vl, a)
+    arc = _front_arc(Vl, a)
+    psi = (2.0 * u - 1.0) * arc
     ph = jnp.arctan2(Vl[1], Vl[0]) + psi
     sa = jnp.sin(a)
-    return jnp.stack([sa * jnp.cos(ph), sa * jnp.sin(ph), jnp.cos(a)])
+    m = jnp.stack([sa * jnp.cos(ph), sa * jnp.sin(ph), jnp.cos(a)])
+    # V . m from the drawn (a, u): sin(theta) sin(a) (cos psi - cos arc) = 2 sin(theta) sin(a) sin(u arc) sin((1 - u)
+    # arc) on a partial arc (cos theta cos a = -sin theta sin a cos arc), no cancellation at the arc's ends; on a full
+    # one (every azimuth faces V) (cos theta cos a - sin theta sin a) + 2 sin theta sin a cos^2(psi / 2), both >= 0
+    sv = jnp.sqrt(Vl[0] ** 2 + Vl[1] ** 2)
+    partial = Vl[2] * jnp.cos(a) < sv * sa
+    cos1 = jnp.where(partial, 2.0 * sv * sa * jnp.sin(u * arc) * jnp.sin((1.0 - u) * arc),
+                     (Vl[2] * jnp.cos(a) - sv * sa) + 2.0 * sv * sa * jnp.cos(0.5 * psi) ** 2)  # fmt: skip
+    return m, cos1, jnp.zeros_like(cos1)
 
 
 def glisur_facet(r, Vl, key, e=0.0):
-    """Return a GLISUR facet normal (local frame): M = e_z + r s, s uniform in the unit ball, redrawn until V.M > 0.
+    """Return (m, V . m, q^2): a GLISUR facet normal (local frame), M = e_z + r s, s uniform in the unit ball, redrawn
+    until V.M > 0, and its support's variables from the draw's own (``Drawn``): q^2 = r^2 ((1 - rad^2) + rad^2 (d .
+    m)^2), s = rad d (d a unit direction), the half chord of m's line through the ball (|C - P|^2 - ((C - P) . m)^2 =
+    sin^2(alpha) for the drawn point P = e_z + r s on it, C = e_z).
 
     ``e`` > 0: s on the unit sphere with probability e (the derivative's measure, the module docstring), the choice
     made once, before the redraws, from its own stream (``rng.SHELL_STREAM``): each part is then cut by V . M > 0 on its
@@ -349,19 +407,27 @@ def glisur_facet(r, Vl, key, e=0.0):
     shell = (rng.uniforms(jax.random.fold_in(key, rng.SHELL_STREAM), 1)[0] < e) if e else False
 
     def body(st):
-        t, m, _ = st
+        t, m, rd, dd, vm, _ = st
         uu = rng.uniforms(jax.random.fold_in(key, t), 3)
         z = 1.0 - 2.0 * uu[1]
         phi = TWO_PI * uu[2]
         sxy = safe_sqrt(1.0 - z * z)
         rad = jnp.where(shell, 1.0, jnp.cbrt(uu[0])) if e else jnp.cbrt(uu[0])
-        M = _up() + r * rad * jnp.stack([sxy * jnp.cos(phi), sxy * jnp.sin(phi), z])
-        ok = jnp.sum(Vl * M) > 0.0
-        return t + 1, jnp.where(ok, M, m), ok
+        d = jnp.stack([sxy * jnp.cos(phi), sxy * jnp.sin(phi), z])
+        M = _up() + r * rad * d
+        vM = jnp.sum(Vl * M)
+        ok = vM > 0.0
+        return t + 1, jnp.where(ok, M, m), jnp.where(ok, rad, rd), jnp.where(ok, d, dd), jnp.where(ok, vM, vm), ok
 
-    init = (jnp.uint32(0), _up().astype(Vl.dtype), jnp.bool_(False))
-    _, m, _ = jax.lax.while_loop(lambda st: ~st[2], body, init)
-    return m * jax.lax.rsqrt(jnp.sum(m * m))
+    zero = jnp.zeros((), Vl.dtype)
+    init = (jnp.uint32(0), _up().astype(Vl.dtype), zero, _up().astype(Vl.dtype), zero, jnp.bool_(False))
+    _, M, rad, d, vM, _ = jax.lax.while_loop(lambda st: ~st[5], body, init)
+    inv = jax.lax.rsqrt(jnp.sum(M * M))
+    m = M * inv
+    um = rad * jnp.sum(d * m)
+    # V . m as the accepted test's own V . M > 0 (a product of positives: never <= 0, as V . m recomputed from the
+    # rounded m can be); q^2 to the rounding of the float32 direction d (|d| = 1 to ~1e-7: q^2 to ~1e-7 r^2)
+    return m, vM * inv, r * r * ((1.0 - rad) * (1.0 + rad) + um * um)
 
 
 def reflect_local(Vl, m):
@@ -374,9 +440,10 @@ def _path_of(facet):
         """Draw a facet path at p and fold ``visit`` over its facets: return (carry, w_prev, wo, k).
 
         The draws are held (p, wi and n detached): Geant4's loop, a facet for the current direction and the mirror
-        reflection about it until the direction leaves the surface, uncapped. ``visit(carry, w0, w1)`` gets each
-        facet's incoming and outgoing world directions (w0 = wi as given, live, for the first facet) and may carry
-        live values. wo is the last outgoing direction, w_prev the last facet's incoming one, k the facets drawn.
+        reflection about it until the direction leaves the surface, uncapped. ``visit(carry, w0, w1, drawn)`` gets each
+        facet's incoming and outgoing world directions (w0 = wi as given, live, for the first facet) and the facet as
+        drawn (``Drawn``), and may carry live values. wo is the last outgoing direction, w_prev the last facet's
+        incoming one, k the facets drawn.
         """
         width, wd, nd = sg(p["sigma_alpha"]), sg(wi), sg(n)
         key = seed_key(rand)
@@ -386,9 +453,10 @@ def _path_of(facet):
             # a lane already out (batched: vmap runs the body for every lane) draws at the normal, never at a direction
             # into the surface, for which a facet draw would not end; its result is discarded
             V = jnp.where(done, _up().astype(V.dtype), V)
-            L = reflect_local(V, facet(width, V, jax.random.fold_in(key, k)))
+            m, cos1, q2 = facet(width, V, jax.random.fold_in(key, k))
+            L = reflect_local(V, m)
             wo = frames.to_world(L, nd)
-            return k + 1, -L, w, wo, visit(c, w, wo), L[2] >= 0.0
+            return k + 1, -L, w, wo, visit(c, w, wo, Drawn(frames.to_world(m, nd), cos1, q2, width)), L[2] >= 0.0
 
         init = (jnp.uint32(0), frames.to_local(-wd, nd), wi, wi, carry, jnp.bool_(False))
         k, _, w_prev, wo, c, _ = jax.lax.while_loop(lambda st: ~st[5], body, init)
@@ -398,9 +466,10 @@ def _path_of(facet):
 
 
 def _facet_logpdf_of(facet_lp):
-    def facet_logpdf(p, wi, n, wo):
-        """Return one facet reflection's log density log p1(wo | wi) at the lobe parameters p."""
-        return facet_lp(p["sigma_alpha"], wi, n, wo, p.get("tables"))
+    def facet_logpdf(p, wi, n, wo, drawn=None):
+        """Return one facet reflection's log density log p1(wo | wi) at the lobe parameters p (``drawn``: its facet
+        as drawn, ``Drawn``)."""
+        return facet_lp(p["sigma_alpha"], wi, n, wo, p.get("tables"), drawn)
 
     return facet_logpdf
 
@@ -409,7 +478,7 @@ def _facet_path_lobe(name, facet, facet_lp, proposal_lp=None):
     path = _path_of(facet)
 
     def end(p, wi, n, rand):
-        return path(p, wi, n, rand, lambda c, w0, w1: c, ())[2]
+        return path(p, wi, n, rand, lambda c, w0, w1, m: c, ())[2]
 
     return Lobe(name, surface=True, n_rand=3, params=("sigma_alpha",), sample=end, logpdf=None, path=path,
                 facet_logpdf=_facet_logpdf_of(facet_lp),
@@ -426,6 +495,7 @@ class FacetEvent(NamedTuple):
     w1: jax.Array
     refracted: jax.Array
     side: jax.Array
+    drawn: Drawn | None = None  # the facet as drawn (``Drawn``); None: implied by the directions (rounded)
 
 
 def _media(side, idx):
@@ -457,7 +527,8 @@ def dielectric_event_logpdf(r, idx, n, ev, pol, e=0.0):
 
     One facet of the GLISUR dielectric path (``FacetEvent``) at width r = 1 - polish and indices idx = (n1, n2), for
     the state pol = (er, ei) before it; ``e`` > 0: the facet drawn from the cover mixture (1 - e) p_m + e p_shell. The
-    facet the event implies, about N = side n: a reflection's h = unit(w1 - w0), density p_m(h) R / (4 V . h); a
+    facet the event implies (a drawn event's: its drawn facet and support variables, ``Drawn``), about N = side n: a
+    reflection's h = unit(w1 - w0), density p_m(h) R / (4 V . h); a
     refraction's m = sign(n_b - n_a) unit(n_a w0 - n_b w1), density p_m(m) (1 - R) n_b^2 cos2 / (n_b cos2 - n_a
     cos1)^2 (cos1 = V . m, cos2 = -w1 . m, V = -w0), R the reflectance of (er, ei) at that facet. Between matched
     indices a refraction keeps the direction and the state (t_s = t_p = 1 at every facet) and carries no density (log
@@ -466,12 +537,13 @@ def dielectric_event_logpdf(r, idx, n, ev, pol, e=0.0):
     n_a, n_b = _media(ev.side, idx)
     N = ev.side * n
     matched = _matched(n_a, n_b)
-    u = n_a * ev.w0 - n_b * ev.w1
-    m_t = unit(u) * jnp.sign(n_b - n_a)
+    m_t = unit(n_a * ev.w0 - n_b * ev.w1) * jnp.sign(n_b - n_a)
     m = jnp.where(ev.refracted & ~matched, m_t, unit(ev.w1 - ev.w0))
+    m = m if ev.drawn is None else live(ev.drawn.m, m)
     cos1, cos2 = -jnp.sum(ev.w0 * m, -1), -jnp.sum(ev.w1 * m, -1)
+    cos1 = cos1 if ev.drawn is None else live(ev.drawn.cos1, cos1)  # the facing cut's variable as drawn
     Vl, Ml = frames.to_local(-ev.w0, N), frames.to_local(m, N)
-    lpm, ok = _glisur_log_proposal(r, Vl, Ml, e) if e else _glisur_log_density(r, Vl, Ml)
+    lpm, ok = _glisur_log_proposal(r, Vl, Ml, e, ev.drawn) if e else _glisur_log_density(r, Vl, Ml, ev.drawn)
     R, s_ax, comps, amps = _interface(ev.w0, m, n_a, n_b, *pol)
     ok = ok & (cos1 > 0.0) & jnp.where(ev.refracted, cos2 > 0.0, cos2 < 0.0)
     c1, c2 = jnp.where(ok, cos1, 1.0), jnp.where(ok, jnp.abs(cos2), 1.0)
@@ -510,7 +582,8 @@ def _dielectric_path_of(e):
             # the surface, for which a facet draw would not end; its result is discarded
             Vl = frames.to_local(-w, N)
             Vl = jnp.where(done | ~(Vl[2] > 0.0), _up().astype(Vl.dtype), Vl)
-            m = frames.to_world(glisur_facet(r, Vl, kk, e), N)
+            ml, cos1, q2 = glisur_facet(r, Vl, kk, e)
+            m = frames.to_world(ml, N)
             R, s_ax, comps, amps = _interface(w, m, n_a, n_b, er, ei)
             refr = rng.uniforms(jax.random.fold_in(kk, rng.FRESNEL_STREAM), 1)[0] >= R
             w1 = jnp.where(refr, jnp.where(_matched(n_a, n_b), w, outcomes.refract(w, m, n_a / n_b)[0]),
@@ -519,7 +592,7 @@ def _dielectric_path_of(e):
             er1, ei1 = polar.recombine(*comps, a[0], a[1], s_ax, w1)
             dot = jnp.sum(w1 * N)
             end = jnp.where(refr, dot <= 0.0, dot >= 0.0)
-            c = visit(c, FacetEvent(wv, w1, refr, side))
+            c = visit(c, FacetEvent(wv, w1, refr, side, Drawn(m, cos1, q2, r)))
             return k + 1, w1, w1, jnp.where(refr & ~end, -side, side), er1, ei1, c, end, far ^ refr
 
         er0, ei0 = sg(p["er"]), sg(p["ei"])

@@ -2,6 +2,7 @@
 charge, the expected waveform, sampled against expected, and the memory refusal."""
 
 import dataclasses
+import math
 
 import jax
 import jax.numpy as jnp
@@ -13,11 +14,13 @@ from scipy import stats
 
 from lumen import readout as rd
 from lumen import run as runner
+from lumen.readout import detection, events
 from lumen.readout import grid as tg
 from lumen.readout.detection import values
 from lumen.rules.choices import TIME_SPREAD_REACH
 from lumen.sensors import components as comp
 from lumen.sensors import value_sets
+from lumen.units import S_PER_NS
 
 
 def _eta(m, v, ph):
@@ -125,8 +128,8 @@ def test_emg_tts_closed_form():
 def _window_charge(model, v, m):
     """Return the charge masses (Q, N) on ``charge_grid`` (linear order) of windows of 1 + Poisson(m) photoelectrons
     (Q,), before the threshold and noise: the SPE's transform times the compound Poisson sum's."""
-    spe, (n, n_neg, _) = rd.hits._spe(model, v)
-    phi1 = jnp.fft.rfft(spe)
+    n, n_neg, _ = rd.hits.charge_grid(model)
+    phi1 = jnp.fft.rfft(jnp.exp(rd.hits._log_spe(model, v, rd.hits._lattice(model))[0]))  # q = 0 at index 0
     phi = phi1[None, :] * jnp.exp(jnp.asarray(m)[:, None] * (phi1[None, :] - 1.0))
     return jnp.roll(jnp.fft.irfft(phi, n), n_neg, -1)
 
@@ -160,8 +163,12 @@ def test_a_windows_charge_is_one_photoelectron_plus_a_compound_poisson_sum():
         )[None]
     ).sum(1)
     np.testing.assert_allclose(qg, want, atol=5e-6)
-    rec = np.asarray(rd.hits.recorded(m, v))  # no threshold, no noise: a window is recorded when its charge is > 0
-    np.testing.assert_allclose(float(rd.hits.record_probability(jnp.asarray(rec), 0.0)), rec[0], rtol=1e-6)
+    # no threshold: a window of j photoelectrons is not recorded when its charge plus the noise is <= 0, in closed form
+    # down to 1e-20 (relative precision, not 1 - recorded's)
+    miss, scale = (np.asarray(x, np.float64)[:10] for x in rd.hits._unrecorded(g, vg))
+    j, noise = np.arange(1, 11), float(vg["frontend"]["charge_noise"])
+    want = stats.norm.cdf(-j / np.sqrt(0.35**2 * j + noise**2))
+    np.testing.assert_allclose(miss * np.exp(scale), want, rtol=0.04)  # the lattice's cell width
 
 
 def test_expected_waveform_delta_arrival():
@@ -199,6 +206,39 @@ def test_sampled_against_expected():
     np.testing.assert_allclose(wf.var(0).mean(), np.asarray(w.variance).mean(), rtol=0.08)
     hit = np.stack([np.bincount(np.asarray(e.hits.sensor), minlength=3) > 0 for e in evs]).mean(0)
     np.testing.assert_allclose(hit, eh.p_hit, atol=4.0 * np.sqrt(0.25 / len(evs)))
+
+
+def test_sampled_times_follow_the_density_inside_a_bin(monkeypatch):
+    """A sampled photoelectron's place in its time bin follows the expected light inside the bin (it was uniform, which
+    moved a fitted time): the mean place, weighted by each bin's expected mean place minus 1/2, against the density
+    built here in float64 on 64 cells per bin, on an onset sharper than the light's own spread, dark counts included."""
+    m = toys.model(tts=dict(form="gaussian", sigma_ns=1.0), t_offset_ns=5.0, dark_rate_hz=1e5)
+    h = toys.hist(m, n=400, n_sensors=1, t0=30.0, spread=0.3)
+    h = dataclasses.replace(h, **{k: getattr(h, k) * 1e4 for k in ("time", "charge", "early", "late")})
+    p = toys.params(m, 1)
+    seen = {}
+    real = events.electronics
+
+    def electronics(model, v, sensor, t, *a):  # the photoelectrons' times; the electronics of a few of them
+        seen["t"] = t
+        return real(model, v, sensor[:10], t[:10], *a)
+
+    monkeypatch.setattr(events, "electronics", electronics)
+    rd.sample(h, p, seed=5)
+    g, cells = h.grid, 64
+    x = (seen["t"] - h.gate[0]) / g.dt
+    b = np.minimum(x.astype(int), int(detection.n_bins(h)[0]) - 1)
+    masses = np.asarray(detection.masses(h, detection.values(h, p))[0], np.float64)[0]
+    nodes = g.t0 + g.dt * np.arange(g.nt) + 5.0
+    edges = h.gate[0] + g.dt * np.arange((b.max() + 1) * cells + 1) / cells
+    cdf = sum(q * stats.norm.cdf(edges - t) for q, t in zip(masses, nodes, strict=True) if q)
+    light = np.diff(cdf + 1e5 * S_PER_NS * edges).reshape(-1, cells)
+    mean = light @ ((np.arange(cells) + 0.5) / cells) / light.sum(-1)  # each bin's expected mean place
+    w = mean[b] - 0.5
+    got, want = np.mean(w * (x - b - 0.5)), np.mean(w * w)
+    err = np.std(w * (x - b - 0.5)) / math.sqrt(len(b))
+    assert want > 20.0 * err, "the bins' slopes are resolved: uniform places (a mean of 0) would fail"
+    assert abs(got - want) < 4.0 * err, (got, want, err)
 
 
 def test_hits_nll_runs_and_prefers_truth():
@@ -296,10 +336,20 @@ def test_time_grid_accuracy_against_a_fine_reference():
         assert 1e-12 < d < 2.0e-7, d
 
 
-def test_the_recorded_share_of_an_interval_without_node_light_is_the_local_one():
-    """With W = 0 every window holds one photoelectron, so r is one constant and Lambda_r = r Lambda over any interval,
-    also one holding no node light (light reaching it only through the time spread). Differenced cumulative sums gave
-    their rounding's ratio there (measured: 49 of 9,417 gaps of 40 events off by > 1e-4, up to r = 1.85)."""
+def _no_record(e, rows, a, b, at_end=False):
+    from lumen.readout.detection import spread
+
+    H = rd.hits
+    op = H._openings(e, H._miss_table(e.hist.model, e.values))
+    f32 = lambda x: jnp.asarray(x, jnp.float32)  # noqa: E731
+    return H._no_record(e, op, rows, f32(a), f32(b), *spread(e.hist, e.values), at_end=at_end)
+
+
+def test_no_window_recorded_without_a_window_length_is_the_recorded_share_of_the_light():
+    """With W = 0 every window holds one photoelectron: -log P = r Lambda over any interval, also one holding no node
+    light (light reaching it only through the time spread)."""
+    from lumen.readout.detection import spread
+
     m = toys.model(tts=dict(form="gaussian", sigma_ns=0.8))
     ph = toys.photons(400, 20, t0=0.0, seed=5)
     ph["time"] = np.random.default_rng(6).uniform(20.0, 70.0, 400)
@@ -307,11 +357,76 @@ def test_the_recorded_share_of_an_interval_without_node_light_is_the_local_one()
     p = toys.params(m, 20)
     p["sensors/pmt/frontend/window"] = np.zeros_like(p["sensors/pmt/frontend/window"])
     e = rd.expected_hits(h, p)
-    share = rd.hits._record_share(e)
-    r = np.asarray(share[-1])
-    ab = np.sort(np.random.default_rng(0).uniform(0.0, 100.0, (2, 20 * 500)), 0).astype(np.float32)
+    a, b = np.sort(np.random.default_rng(0).uniform(0.0, 100.0, (2, 20 * 500)), 0).astype(np.float32)
     rows = jnp.repeat(jnp.arange(20), 500)
-    np.testing.assert_allclose(np.asarray(rd.hits._mean_r(share, rows, *jnp.asarray(ab))), r[0, 0], rtol=1e-5)
+    T0 = jnp.asarray(e.values["t_offset"])[rows]
+    lam = rd.hits._mass(rd.hits._rows(e, rows), T0, jnp.asarray(a), jnp.asarray(b), *spread(h, e.values))
+    lam = np.asarray(lam + rd.hits._dark(e, rows, jnp.asarray(a), jnp.asarray(b)))
+    np.testing.assert_allclose(np.asarray(_no_record(e, rows, a, b)), lam * float(e.recorded[0]), rtol=1e-5, atol=1e-6)
+
+
+def test_a_window_not_recorded_holds_its_length():
+    """The probability of no recorded hit, and of none before a time with no window open, equal the electronics' own
+    frequencies (a window of 30 ns, half of the single photoelectrons not recorded, light in two flashes)."""
+    from lumen.readout.detection import density, values
+    from lumen.readout.events import _windows
+
+    fe = dict(toys.toy_set()["frontend"], window_ns=30.0)
+    m = toys.model(frontend=fe, threshold=dict(form="table", charge_pe=[0.0, 1.5, 3.0], accept=[0.0, 0.6, 1.0]))
+    ph = toys.photons(60, 1, t0=0.0, seed=3)
+    ph["time"] = np.r_[np.full(30, 20.0), np.full(30, 62.0)] + np.random.default_rng(1).normal(0.0, 6.0, 60)
+    h = tg.from_photons(m, (0.0, 120.0), 1, ph, group="pmt")
+    p = toys.params(m, 1)
+    p["sensors/pmt/efficiency"] = p["sensors/pmt/efficiency"] * 0.2
+    e = rd.expected_hits(h, p)
+    rho = np.maximum(np.asarray(density(h, values(h, p), dark=True), np.float64)[0], 0.0)
+    n, tau = 200_000, np.array([45.0, 60.0, 85.0, 110.0])
+    rng = np.random.default_rng(2)
+    k, b = np.nonzero(c := rng.poisson(rho, (n, len(rho))))
+    k, b = np.repeat(k, c[k, b]), np.repeat(b, c[k, b])
+    t = (b + rng.random(len(b))) * h.grid.dt
+    ws, wt, wq = _windows(k, t, m.charge.sample(rng, {x: np.asarray(y) for x, y in e.values["charge"].items()}, len(t)),
+                          30.0)  # fmt: skip
+    acc = np.asarray(m.threshold.accept(e.values["threshold"], jnp.asarray(wq)))
+    rec = (rng.random(len(wq)) < acc) & (wq + rng.normal(0.0, 0.05, len(wq)) > 0.0)
+    got = [np.bincount(ws[rec], minlength=n) == 0]
+    for x in tau:  # no window recorded before x, none open at x
+        open_ = (wt < x) & (wt + 30.0 >= x)
+        got.append(np.bincount(ws[(rec & (wt < x)) | open_], minlength=n) == 0)
+    f = np.array([g.mean() for g in got])
+    want = np.exp(-np.r_[_no_record(e, jnp.zeros(1, int), [0.0], [120.0], True), _no_record(
+        e, jnp.zeros(4, int), np.zeros(4), tau)])  # fmt: skip
+    assert np.all(np.abs(f - want) < 4.0 * np.sqrt(want * (1 - want) / n)), (f, want)
+    np.testing.assert_allclose(float(e.p_hit[0]), 1.0 - want[0], rtol=1e-5)
+
+
+@pytest.mark.parametrize("order", [1, pytest.param(2, marks=pytest.mark.slow)])  # 2: minutes and 3 GB to compile
+def test_the_gap_before_a_hit_at_an_onset_has_its_finite_differences(order):
+    """A hit just before a sharp onset, where the cubic split's node masses are negative and cancel the light and dark
+    counts of the gap: the likelihood's first and second derivatives in the light's time and strength equal its
+    differences."""
+    m = toys.model(tts=dict(form="gaussian", sigma_ns=0.8), t_offset_ns=0.0, dark_rate_hz=1e3)
+    p = toys.params(m, 1)
+    with enable_x64():
+        p = {k: jnp.asarray(v, jnp.float64) for k, v in p.items()}
+        ph = toys.photons(200, 1, t0=50.0, seed=5)
+        h = tg.from_photons(m, (0.0, 100.0), 1, ph, group="pmt")
+        h = jax.tree_util.tree_map(lambda x: jnp.asarray(x, jnp.float64), h)
+
+        def nll(x, t):
+            q = {**p, "sensors/pmt/t_offset": jnp.full(1, x[0]), "sensors/pmt/efficiency": jnp.full(1, jnp.exp(x[1]))}
+            return rd.hits_nll(rd.expected_hits(h, q), dataclasses.replace(one, t=jnp.reshape(t, 1)))
+
+        one = rd.Hits.from_list([0], [50.0], [1.0], 1)
+        grad = jax.grad(nll)
+        f, df, rtol, atol = (nll, grad, 2e-6, 5e-5) if order == 1 else (grad, jax.jacfwd(grad), 1e-5, 5e-4)
+        f, df = jax.jit(f), jax.jit(df)
+        for t in np.linspace(47.0, 52.0, 11):
+            want = df(jnp.zeros(2), t)
+            for i in range(2):  # five points: the charge term's tilt moves a value by its rounding (1e-8)
+                d = jnp.zeros(2).at[i].set(4e-3)
+                diff = (8 * (f(d, t) - f(-d, t)) - (f(2 * d, t) - f(-2 * d, t))) / (12 * 4e-3)
+                np.testing.assert_allclose(diff, want[i], rtol=rtol, atol=atol)
 
 
 def test_the_grid_does_not_depend_on_values():
@@ -588,3 +703,101 @@ def test_expected_hits_of_a_pe_readout_is_refused_by_name():
     assert float(rd.pe(h, p).sum()) > 0
     with pytest.raises(ValueError, match=r"readout 'pe'.*no hits"):
         rd.expected_hits(h, p)
+
+
+@pytest.mark.parametrize("q", [1e-39, 1e-35, 4e-35, 1.0])
+def test_a_tiny_overflow_cell_keeps_timed_derivatives_finite(q):
+    """An overflow cell holding only a cubic split's tiny signed share of a deposit (q ~ 1e-35) made the quotient rule's
+    1 / q^2 infinite in float32 and every bin of its sensor NaN (SBND, 43 % of the runs). The density and the expected
+    hits read it by ``detection.at_mean_time``: their derivatives are finite, for a tangent of the cell's own size and
+    for a large one off its mean time; the density's value is the plain formula's."""
+    m = toys.model(readout="hits")
+    h = tg.from_photons(m, (0.0, 120.0), 3, toys.photons(500, t0=40.0, spread=5.0), group="pmt")
+    p = {f"sensors/pmt/{k}": x for k, x in m.values.items()}
+    v = values(h, p)
+    late = jnp.zeros_like(h.late).at[0].set(jnp.asarray([q, q * 60.0], jnp.float32))
+    large = jnp.zeros_like(h.late).at[0].set(jnp.asarray([100.0, 100.0 * 160.0], jnp.float32))
+    for f in (lambda c: detection.density(c, v), lambda c: rd.expected_hits(c, p).p_hit):
+        for tangent in (late, large):
+            y, dy = jax.jvp(lambda c, f=f: f(dataclasses.replace(h, late=c)), (late,), (tangent,))
+            assert bool(jnp.all(jnp.isfinite(y))) and bool(jnp.all(jnp.isfinite(dy)))
+    alone = dataclasses.replace(h, time=jnp.zeros_like(h.time), late=late, early=jnp.zeros_like(h.early))
+    F = detection.spread(h, v)[0]
+    edges = h.gate[0] + h.grid.dt * jnp.arange(detection.n_bins(h)[0] + 1) - jnp.ravel(v["t_offset"])[0]
+    want = q * float(detection.time_scale(h, v)[0]) * jnp.diff(F((edges - 60.0)[None, :]))[0]
+    np.testing.assert_allclose(np.asarray(detection.density(alone, v))[0], np.asarray(want), rtol=1e-4, atol=1e-6 * q)
+
+
+def test_the_shared_quotient_has_a_finite_tangent_at_tiny_mass():
+    """``safe.quotient`` (the mean time, the pe scale, the mean arrival time): value n / d, tangent (dn - r dd) / d,
+    finite where the quotient rule squares a tiny d to 0, and equal to it elsewhere."""
+    from lumen._core.safe import quotient
+
+    r, dr = jax.jvp(quotient, (jnp.float32(3e-35), jnp.float32(1e-35)), (jnp.float32(2e-35), jnp.float32(1e-35)))
+    assert float(r) == pytest.approx(3.0, rel=1e-6)
+    assert float(dr) == pytest.approx((2e-35 - 3 * 1e-35) / 1e-35, rel=1e-4)
+    r0, dr0 = jax.jvp(quotient, (jnp.float32(5.0), jnp.float32(0.0)), (jnp.float32(2.0), jnp.float32(1.0)))
+    assert float(r0) == 5.0 and float(dr0) == 2.0  # n, dn where d is 0
+    for n, d, dn, dd in ((3.0, 2.0, 0.5, -0.25), (1e3, 7.0, 2.0, 3.0)):
+        _, a = jax.jvp(quotient, (jnp.float32(n), jnp.float32(d)), (jnp.float32(dn), jnp.float32(dd)))
+        assert float(a) == pytest.approx(dn / d - n * dd / d**2, rel=1e-6)
+
+
+def test_the_masses_at_the_run_s_values_are_linear_and_exact_at_zero_mass():
+    """At the values the run weighted its time histogram by (``Histograms.acceptance``) the time scale is the
+    efficiency exactly (R = 1, ``detection.time_scale``), so the masses are linear in the tallies: a sensor of zero
+    light whose deposits carry a tangent gets efficiency x the time histogram's tangent (no 0 / 0; val: the
+    pe / total form lost 23 % of d pe / dE at 2^12), and reverse mode works (grad = jvp). After tracking, a uniformly
+    scaled table is exact: the masses' total is pe."""
+    from lumen.readout import detection as D  # noqa: N812
+
+    m = toys.model(readout="hits")
+    h = tg.from_photons(m, (0.0, 120.0), 3, toys.photons(500, t0=40.0, spread=5.0), group="pmt")
+    p = {f"sensors/pmt/{k}": x for k, x in m.values.items()}
+    v = values(h, p)
+    eff = np.broadcast_to(np.asarray(v["efficiency"], np.float32), (3,))
+    np.testing.assert_array_equal(np.asarray(D.time_scale(h, v)), eff)
+    z = dataclasses.replace(h, charge=h.charge.at[0].set(0.0), time=h.time.at[0].set(0.0), late=h.late.at[0].set(0.0),
+                            early=h.early.at[0].set(0.0))  # fmt: skip
+    tan = dataclasses.replace(z, charge=jnp.ones_like(h.charge), time=jnp.ones_like(h.time),
+                              late=jnp.zeros_like(h.late), early=jnp.zeros_like(h.early))  # fmt: skip
+    (H, _, _), (dH, _, _) = jax.jvp(lambda x: D.masses(x, v), (z,), (tan,))
+    assert float(jnp.abs(H[0]).max()) == 0.0
+    np.testing.assert_allclose(np.asarray(dH[0]), eff[0] * np.ones(h.time.shape[1:]), rtol=1e-6)
+
+    def f(th, fn):
+        hh = dataclasses.replace(h, time=h.time * th, late=h.late * th, charge=h.charge * th)
+        return jnp.sum(fn(hh, v)[0] if fn is D.masses else fn(hh, v))
+
+    for fn in (D.masses, D.density):
+        g = jax.grad(f)(jnp.float32(1.0), fn)
+        _, d = jax.jvp(lambda t, fn=fn: f(t, fn), (jnp.float32(1.0),), (jnp.float32(1.0),))
+        assert float(g) == pytest.approx(float(d), rel=1e-5)
+    qe = dict(v, qe=jnp.asarray(v["qe"]) * 1.3)
+    H2, late2, early2 = D.masses(h, qe)
+    tot = H2.sum(-1) + late2[:, 0] + early2[:, 0]
+    np.testing.assert_allclose(np.asarray(tot), np.asarray(D.expected_pe(h, qe)), rtol=1e-5)
+
+
+def test_an_overflow_cell_is_linear_in_its_tangents():
+    """``detection.at_mean_time``: q G(qt / q) with the exact derivative of an ordinary cell, linear in the tangents
+    (reverse mode: grad = jvp), 0 with derivative 0 at a cell of zero light (the limit there, dq G(dqt / dq), is a
+    ratio of tangents), and 0 where the mean time is past float32's range (light beyond every bin)."""
+    from lumen.readout import detection as D  # noqa: N812
+
+    def g(t):
+        return jnp.stack([jnp.exp(-t / 10.0), t], -1)
+
+    q, qt, dq, dqt = (jnp.full(1, x, jnp.float32) for x in (2.0, 12.0, 0.5, 4.0))
+    y, dy = jax.jvp(lambda a, b: D.at_mean_time(a, b, g), (q, qt), (dq, dqt))
+    y0, ref = jax.jvp(lambda a, b: a[:, None] * g(b / a), (q, qt), (dq, dqt))
+    np.testing.assert_allclose(np.asarray(y), np.asarray(y0), rtol=1e-6)
+    np.testing.assert_allclose(np.asarray(dy), np.asarray(ref), rtol=1e-5)
+    gq, gqt = jax.grad(lambda a, b: jnp.sum(D.at_mean_time(a, b, g)), argnums=(0, 1))(q, qt)
+    assert float(gq[0] * dq[0] + gqt[0] * dqt[0]) == pytest.approx(float(jnp.sum(dy)), rel=1e-5)
+    z = jnp.zeros(1, jnp.float32)
+    y, dy = jax.jvp(lambda a, b: D.at_mean_time(a, b, g), (z, z), (jnp.full(1, 2.0), jnp.full(1, 14.0)))
+    assert float(jnp.abs(y).max()) == 0.0 and float(jnp.abs(dy).max()) == 0.0
+    y, dy = jax.jvp(lambda a, b: D.at_mean_time(a, b, g), (jnp.full(1, 1e-38), jnp.full(1, 1e3)),
+                    (jnp.full(1, 1.0), jnp.full(1, 1.0)))  # fmt: skip
+    assert bool(jnp.all(jnp.isfinite(y))) and bool(jnp.all(jnp.isfinite(dy))) and float(jnp.abs(y).max()) == 0.0

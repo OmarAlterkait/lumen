@@ -333,13 +333,15 @@ def detection_weight(g, tw, idx, w):
     return jnp.sum(jnp.where(idx >= 0, w * jnp.asarray(tw)[la], 0.0))
 
 
-def histograms(r: HistogramLayout, outputs, model, group: str, gate, suffix: str) -> Any:
+def histograms(r: HistogramLayout, outputs, model, group: str, gate, suffix: str, acceptance=None) -> Any:  # noqa: PLR0913
     """Return the ``lumen.readout.Histograms`` of a group's cells (``place``; ``suffix``: the group's), no pe_error.
 
-    Its ``pe_error`` is the caller's (``lumen.readout.detection.pe_moment_error`` at the run's values).
+    ``acceptance``: the run's acceptance per charge cell its time histogram was weighted by (``Histograms.acceptance``;
+    None on an unweighted grid). Its ``pe_error`` is the caller's (``lumen.readout.detection.pe_moment_error`` at the
+    run's values).
 
-    With events, every array has a leading event axis: charge and charge2 (E S L A ...), time (E S nt), late / early
-    (E S 2).
+    With events, every array but the acceptance has a leading event axis: charge and charge2 (E S L A ...), time
+    (E S nt), late / early (E S 2).
     """
     names = [f"{k}{suffix}" for k in r.kinds()]
     arrays = _histogram_arrays(r, *(outputs[k] for k in names))  # one dispatch (the arrays are only moved)
@@ -351,8 +353,9 @@ def histograms(r: HistogramLayout, outputs, model, group: str, gate, suffix: str
                 ids[pos] = s
         ids = tuple(ids)
     timed = dict(zip(("time", "late", "early"), arrays[2:], strict=True)) if r.grid.nt else {}
-    return Histograms(charge=arrays[0], charge2=arrays[1], **timed, grid=r.grid, model=model, group=group,
-                      gate=tuple(gate), sensors=ids)  # fmt: skip
+    acc = acceptance if r.grid.nt and r.grid.weighted else None
+    return Histograms(charge=arrays[0], charge2=arrays[1], **timed, acceptance=acc, grid=r.grid, model=model,
+                      group=group, gate=tuple(gate), sensors=ids)  # fmt: skip
 
 
 @functools.partial(jax.jit, static_argnums=0)

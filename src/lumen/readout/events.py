@@ -3,8 +3,9 @@
     ev = lumen.readout.sample(light, params, seed=1)            # ev.pe, ev.hits, ev.waveforms
     nll = lumen.readout.hits_nll(lumen.readout.expected_hits(light, params), ev.hits)
 
-Photoelectron counts are Poisson in each bin of the expected density (dark included), uniform within the bin (the
-density already holds the time spread and the transit offset). ``electronics`` turns given photoelectrons into hits
+Photoelectron counts are Poisson in each bin of the expected density (dark included; it already holds the time spread
+and the transit offset), and each photoelectron's place in its bin is drawn from the density's own distribution inside
+it (``_in_bin``), as the hit likelihood reads it. ``electronics`` turns given photoelectrons into hits
 and waveforms: SPE charges; integration windows that open at a sensor's first photoelectron and last ``window`` (no
 dead time; the next photoelectron after a window opens the next); the threshold's acceptance of the window charge Q;
 the measured charge Q + noise, recorded when positive, times ``charge_scale``; the hit time = the window's first
@@ -25,7 +26,9 @@ from lumen.readout.hits import Hits
 from lumen.sources._base import bucket
 
 _DENSITY = jax.jit(lambda h, v: density(h, v, dark=True))
+_PART = jax.jit(lambda h, v, part: density(h, v, dark=True, part=part))
 _ROUNDING = jax.jit(density_rounding)
+SUB_BINS = 16  # the cells per bin on whose edges a photoelectron's place in its bin follows the exact CDF (else linear)
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,24 @@ def _waveforms(model, v, pes, n_sensors, gate, rng):
     return wf + rng.normal(0.0, float(v["frontend"]["noise"]), wf.shape)
 
 
+def _in_bin(h, v, whole, sensor, b, u):
+    """Return the place in [0, 1] of photoelectrons in their time bins ``b`` of ``sensor``: the inverse at the uniforms
+    ``u`` of the expected light's cumulative share of the bin, exact at ``SUB_BINS`` equal cells' edges and linear
+    inside a cell (``whole``: each one's bin's expected light, the last edge; rounding made monotone)."""
+    if not len(u):
+        return u
+    p = np.zeros((len(u), SUB_BINS + 1))
+    for i in range(1, SUB_BINS):  # one density's memory at a time
+        p[:, i] = np.asarray(_PART(h, v, i / SUB_BINS))[sensor, b]
+    p[:, -1] = whole
+    p = np.minimum(np.maximum.accumulate(np.maximum(p, 0.0), -1), whole[:, None])
+    y = u * whole
+    i = np.minimum((p[:, 1:] <= y[:, None]).sum(1), SUB_BINS - 1)
+    q = np.arange(len(u))
+    lo, d = p[q, i], p[q, i + 1] - p[q, i]
+    return (i + np.where(d > 0.0, (y - lo) / np.where(d > 0.0, d, 1.0), 0.5)) / SUB_BINS
+
+
 def sample(light, params, *, seed: int) -> SampledEvent:
     """Return one simulated event of the expected light (see the module docstring)."""
     h = histograms(light)
@@ -147,5 +168,5 @@ def sample(light, params, *, seed: int) -> SampledEvent:
     s, b = np.nonzero(counts)
     reps = counts[s, b]
     s, b = np.repeat(s, reps), np.repeat(b, reps)
-    t = h.gate[0] + (b + rng.random(len(b))) * h.grid.dt
+    t = h.gate[0] + (b + _in_bin(h, v, rho[s, b], s, b, rng.random(len(b)))) * h.grid.dt
     return electronics(h.model, v, s, t, rng, rho.shape[0], h.gate)
