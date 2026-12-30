@@ -113,8 +113,8 @@ def test_each_tolerance_covers_the_error_it_is_stated_against():
     assert min(tol.WORLD_BOX_PAD_REL, tol.KIND_BOX_PAD_REL, tol.TORUS_PAD_REL) >= band
     assert tol.WORLD_BOX_PAD_ABS >= tol.BAND_FLOOR
     eps64 = tol.POSE_ULPS * float(np.finfo(np.float64).eps)
-    assert min(tol.SAME_POSE, tol.HOLE_POSE_TOL, tol.BOX_PAD, tol.LINEAR_REL, tol.TORUS_AXIAL, tol.PARALLEL,
-               tol.SLOPE_REL) >= eps64  # fmt: skip
+    assert min(tol.SAME_POSE, tol.HOLE_POSE_TOL, tol.BOX_PAD, tol.LINEAR_REL, tol.TORUS_AXIAL,
+               tol.PARALLEL) >= eps64  # fmt: skip
     assert tol.MAX_SCAN_PER_LEAF >= 4 and tol.MAX_SCAN_EXTRA >= 2
 
 

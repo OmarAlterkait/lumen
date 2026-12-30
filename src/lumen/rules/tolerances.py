@@ -34,8 +34,8 @@ count of operations; ``BAND_FLOOR`` is a choice (a point at the origin), not der
 - ``POSE_ULPS`` (64 ulps of the coordinate: the rounding of composed poses);
 - at metre scale, each at least ``POSE_ULPS`` eps64 per metre (1.4e-14 m; a unit test checks it): ``SAME_POSE``
   (a pose composed with its inverse), ``HOLE_POSE_TOL`` (a sibling filling a hole), ``BOX_PAD`` (the oracle's
-  instance boxes), ``LINEAR_REL``, ``TORUS_AXIAL``, ``PARALLEL``, ``SLOPE_REL`` (a coefficient this small relative
-  to its scale is zero);
+  instance boxes), ``LINEAR_REL``, ``TORUS_AXIAL``, ``PARALLEL`` (a coefficient this small relative to its scale
+  is zero);
 - the solids' equality tests: ``FULL_PHI_TOL``, ``ANGLE_TOL`` (1.4 ulp of pi), ``CYLINDER_REL``, ``MERGE_REL``,
   ``SHARE_TOL`` (a few to a few thousand eps64 of the quantity compared), ``DEGENERATE_FACE`` (45 eps64 of a face's
   own size squared); ``Z_TOL`` and
@@ -102,7 +102,6 @@ BOX_PAD = 1e-9  # m: the oracle's instance boxes are padded by this
 LINEAR_REL = 1e-12  # a quadric with |alpha| below this times max |A_ij| is linear along the line
 TORUS_AXIAL = 1e-12  # a direction with a squared xy part below this is along the torus axis
 PARALLEL = 1e-12  # a plane with |n . d| below this is parallel to the ray
-SLOPE_REL = 1e-12  # the live t's denominator g . d below this times |g| is no crossing (zero derivative)
 FULL_PHI_TOL = 1e-12  # rad: a phi range this close to 2 pi is the full circle
 ANGLE_TOL = 1e-15  # rad: theta limits this close to 0, pi / 2 or pi are those angles
 CYLINDER_REL = 1e-15  # a frustum whose radii agree to this (relative) is a cylinder

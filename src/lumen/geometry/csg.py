@@ -461,11 +461,11 @@ class Csg:
         q = self.T["p0"][g] + jnp.maximum(face - 1, 0)
         gp = [self.T["n0"][q], self.T["n1"][q], self.T["n2"][q]]
         u = self._Mv(g, xl)
-        rho = jnp.sqrt(jnp.maximum(u[0] * u[0] + u[1] * u[1], DIVISOR_FLOOR))
+        torus = self.T["typ"][g] == 2  # else rho 1: on another leaf's axis the masked 1 / rho^2 is inf in reverse mode
+        rho = jnp.sqrt(jnp.where(torus, jnp.maximum(u[0] * u[0] + u[1] * u[1], DIVISOR_FLOOR), 1.0))
         kk = (rho - self.T["R"][g]) / rho
         gt = self._Mv(g, [kk * u[0], kk * u[1], u[2]], tr=True)
-        typ = self.T["typ"][g]
-        return jnp.stack([jnp.where(typ == 2, gt[a], jnp.where(face >= 1, gp[a], gq[a])) for a in range(3)])
+        return jnp.stack([jnp.where(torus, gt[a], jnp.where(face >= 1, gp[a], gq[a])) for a in range(3)])
 
     def leaf_dist(self, kind, leaf, face, x):
         """Return the distance of x (kind frame) from the surface of a leaf's face (as ``leaf_grad``): |f| / |grad f|.

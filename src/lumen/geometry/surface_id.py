@@ -23,7 +23,7 @@ from jax import lax
 
 from lumen._core.safe import safe_norm
 from lumen.rules import navigation as rules
-from lumen.rules.tolerances import MESH_PARALLEL, SLOPE_REL
+from lumen.rules.tolerances import MESH_PARALLEL
 from lumen.units import HUGE
 
 I32 = jnp.int32
@@ -83,8 +83,21 @@ def face_dist(nav, item, leaf, face, x):
     return nav.E.leaf_dist(D["kind"][i], leaf, face, R.T @ (x - t))
 
 
+def in_face(nav, g, d):
+    """Return whether the ray along d lies in the face of gradient g to the square root of the precision's epsilon
+    (0.02 deg in float32).
+
+    A point eps R off a face of radius R moves the slope a grazing ray meets it at by sqrt(2 eps), so g . d there is
+    rounding, and its inverse any number: the crossing's distance has no derivative (``live_t``), and a crossing point
+    without one does not stay on the face when the ray moves, so nothing may be held there
+    (``lumen.transport.step._pinned_end``). The one place this is decided.
+    """
+    return ~(jnp.abs(jnp.dot(g, d)) > nav.prec.eps**0.5 * safe_norm(g))
+
+
 def _live_rule(nav):
-    """Return the custom_jvp rule of the live t: the value is t0 itself; its derivative the implicit function's."""
+    """Return the custom_jvp rule of the live t: the value is t0 itself; its derivative the implicit function's, 0 for a
+    ray in the face (``in_face``)."""
 
     @jax.custom_jvp
     def live(o_, d_, it_, lf_, fc_, t0_, arrays):  # noqa: PLR0913 -- the winner, the ray and the arrays
@@ -99,7 +112,7 @@ def _live_rule(nav):
         t_ = live(o_, d_, it_, lf_, fc_, t0_, arrays)
         g = hit_grad(nav.bind(arrays), it_, lf_, fc_, o_ + t_ * d_)  # the navigator's arrays: arguments, not captures
         den = jnp.dot(g, d_)
-        ok = jnp.abs(den) > SLOPE_REL * safe_norm(g)
+        ok = ~in_face(nav, g, d_)
         dt = jnp.where(ok, -jnp.dot(g, do_ + t_ * dd_) / jnp.where(ok, den, 1.0), 0.0)
         return t_, dt
 
