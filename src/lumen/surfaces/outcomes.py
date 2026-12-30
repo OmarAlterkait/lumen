@@ -32,6 +32,7 @@ N_OUTCOMES = 6
 NAMES = ("straight", "refract", "specular", "backscatter", "glossy", "diffuse")
 INDEX = {name: i for i, name in enumerate(NAMES)}
 FAR_SIDE = (True, True, False, False, False, False)  # the photon ends beyond the surface
+DELTA = (True, True, True, True, False, False)  # the direction a deterministic map (the rest drawn by a lobe)
 
 
 def matched(eta):
@@ -77,6 +78,11 @@ def direction_rules(wi, n, eta):
     rules[SPECULAR] = lambda: frames.reflect(wi, n)
     rules[BACKSCATTER] = lambda: -wi
     return rules
+
+
+def direction(outcome, wi, n, eta):
+    """Return the direction after outcome ``outcome`` (a traced index; a drawn outcome keeps wi)."""
+    return jax.lax.switch(outcome, [lambda _, f=f: f() for f in direction_rules(wi, n, eta)], None)
 
 
 def jones_rules(components, amplitudes, s_axis, field, wo):

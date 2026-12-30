@@ -309,6 +309,17 @@ def unified_facet_logpdf(sigma, wi, n, wo, T=None, drawn=None):
     return jnp.where(ok, _unified_log_density(sigma, Vl, Hs, T) - jnp.log(4.0 * vh), LOG_TINY)
 
 
+def unified_facet_lognorm(sigma, wi, n, T=None):
+    """Return log F(theta, sigma), one unified facet's normalisation in its incoming direction (the facing share)."""
+    Vl = frames.to_local(-wi, n)
+    return jnp.log(front_fraction(sigma, Vl[..., 2], safe_sqrt(Vl[..., 0] ** 2 + Vl[..., 1] ** 2), T))
+
+
+def glisur_facet_lognorm(r, wi, n, T=None):
+    """Return log Z(V), one GLISUR facet's normalisation in its incoming direction (the cut ball's log volume)."""
+    return glisur_log_volume(r, -jnp.sum(wi * n, -1))
+
+
 def glisur_log_area(r, h):
     """Return the log area of the sphere |M - n| = r on the photon's side of V . M = 0 (h = V . n)."""
     return jnp.log(jnp.where(h >= r, 4.0 * math.pi * r * r, TWO_PI * r * (r + jnp.minimum(h, r))))
@@ -474,7 +485,7 @@ def _facet_logpdf_of(facet_lp):
     return facet_logpdf
 
 
-def _facet_path_lobe(name, facet, facet_lp, proposal_lp=None):
+def _facet_path_lobe(name, facet, facet_lp, lognorm, proposal_lp=None):
     path = _path_of(facet)
 
     def end(p, wi, n, rand):
@@ -482,7 +493,8 @@ def _facet_path_lobe(name, facet, facet_lp, proposal_lp=None):
 
     return Lobe(name, surface=True, n_rand=3, params=("sigma_alpha",), sample=end, logpdf=None, path=path,
                 facet_logpdf=_facet_logpdf_of(facet_lp),
-                facet_proposal_logpdf=None if proposal_lp is None else _facet_logpdf_of(proposal_lp))  # fmt: skip
+                facet_proposal_logpdf=None if proposal_lp is None else _facet_logpdf_of(proposal_lp),
+                facet_lognorm=lambda p, wi, n: lognorm(p["sigma_alpha"], wi, n, p.get("tables")))  # fmt: skip
 
 
 # ----------------------------------------------------------------------------------------- GLISUR facet refraction
@@ -522,28 +534,44 @@ def _interface(w0, m, n_a, n_b, er, ei):
     return R, s_ax, comps, amps
 
 
-def dielectric_event_logpdf(r, idx, n, ev, pol, e=0.0):
+def dielectric_reflectance(idx, side, w0, m, pol):
+    """Return the reflectance of the state pol = (er, ei) going w0 onto the facet m from the side ``side`` (+1: the
+    incident medium's, -1: from beyond), the indices idx = (n1, n2) at the crossing (total reflection: 1)."""
+    n_a, n_b = _media(side, idx)
+    return _interface(w0, m, n_a, n_b, *pol)[0]
+
+
+def dielectric_implied_facet(idx, ev):
+    """Return the facet a dielectric facet event implies from its two directions (``dielectric_event_logpdf``); a
+    drawn event's (``FacetEvent.drawn``) is its drawn facet, with the implied one's tangent (``live``)."""
+    n_a, n_b = _media(ev.side, idx)
+    m_t = unit(n_a * ev.w0 - n_b * ev.w1) * jnp.sign(n_b - n_a)
+    m = jnp.where(ev.refracted & ~_matched(n_a, n_b), m_t, unit(ev.w1 - ev.w0))
+    return m if ev.drawn is None else live(ev.drawn.m, m)
+
+
+def dielectric_event_logpdf(r, idx, n, ev, pol, e=0.0, facet=None):  # noqa: PLR0913 -- the event and its context
     """Return (log density per solid angle of ev.w1 given ev.w0, on the support, the Jones vector after the facet).
 
     One facet of the GLISUR dielectric path (``FacetEvent``) at width r = 1 - polish and indices idx = (n1, n2), for
     the state pol = (er, ei) before it; ``e`` > 0: the facet drawn from the cover mixture (1 - e) p_m + e p_shell. The
-    facet the event implies (a drawn event's: its drawn facet and support variables, ``Drawn``), about N = side n: a
-    reflection's h = unit(w1 - w0), density p_m(h) R / (4 V . h); a
+    facet the event implies (``dielectric_implied_facet``; a drawn event's: its drawn facet and support variables,
+    ``Drawn``), about N = side n: a reflection's h = unit(w1 - w0), density p_m(h) R / (4 V . h); a
     refraction's m = sign(n_b - n_a) unit(n_a w0 - n_b w1), density p_m(m) (1 - R) n_b^2 cos2 / (n_b cos2 - n_a
     cos1)^2 (cos1 = V . m, cos2 = -w1 . m, V = -w0), R the reflectance of (er, ei) at that facet. Between matched
     indices a refraction keeps the direction and the state (t_s = t_p = 1 at every facet) and carries no density (log
-    0).
+    0). ``facet``: the facet the event is read about instead of the one it implies (the moving-source method's facet
+    hold, ``lumen.transport.surface_event``), None: the implied one.
     """
     n_a, n_b = _media(ev.side, idx)
     N = ev.side * n
     matched = _matched(n_a, n_b)
-    m_t = unit(n_a * ev.w0 - n_b * ev.w1) * jnp.sign(n_b - n_a)
-    m = jnp.where(ev.refracted & ~matched, m_t, unit(ev.w1 - ev.w0))
-    m = m if ev.drawn is None else live(ev.drawn.m, m)
+    m = dielectric_implied_facet(idx, ev) if facet is None else facet
     cos1, cos2 = -jnp.sum(ev.w0 * m, -1), -jnp.sum(ev.w1 * m, -1)
-    cos1 = cos1 if ev.drawn is None else live(ev.drawn.cos1, cos1)  # the facing cut's variable as drawn
+    drawn = ev.drawn if facet is None else None
+    cos1 = cos1 if drawn is None else live(drawn.cos1, cos1)  # the facing cut's variable as drawn
     Vl, Ml = frames.to_local(-ev.w0, N), frames.to_local(m, N)
-    lpm, ok = _glisur_log_proposal(r, Vl, Ml, e, ev.drawn) if e else _glisur_log_density(r, Vl, Ml, ev.drawn)
+    lpm, ok = _glisur_log_proposal(r, Vl, Ml, e, drawn) if e else _glisur_log_density(r, Vl, Ml, drawn)
     R, s_ax, comps, amps = _interface(ev.w0, m, n_a, n_b, *pol)
     ok = ok & (cos1 > 0.0) & jnp.where(ev.refracted, cos2 > 0.0, cos2 < 0.0)
     c1, c2 = jnp.where(ok, cos1, 1.0), jnp.where(ok, jnp.abs(cos2), 1.0)
@@ -610,35 +638,38 @@ def _dielectric_lobe(name, e):
     def end(p, wi, n, rand):
         return path(p, wi, n, rand, lambda c, ev: c, ())[1]
 
-    def event_lp(p, ev, pol, n):
-        return dielectric_event_logpdf(p["sigma_alpha"], p["idx"], n, ev, pol)
+    def event_lp(p, ev, pol, n, facet=None):
+        return dielectric_event_logpdf(p["sigma_alpha"], p["idx"], n, ev, pol, facet=facet)
 
     def proposal_lp(p, ev, pol, n):
         return dielectric_event_logpdf(p["sigma_alpha"], p["idx"], n, ev, pol, e)
 
+    def lognorm(p, ev, n):  # the facet ball cut by the side it is met from: V . (side n)
+        return glisur_log_volume(p["sigma_alpha"], -jnp.sum(ev.w0 * (ev.side * n), -1))
+
     return Lobe(name, surface=True, n_rand=rng.LOBE_UNIFORMS, params=("sigma_alpha",), sample=end, logpdf=None,
                 path=path, facet_logpdf=event_lp, facet_proposal_logpdf=proposal_lp if e else None,
-                refracts=True)  # fmt: skip
+                facet_lognorm=lognorm, refracts=True)  # fmt: skip
 
 
 # Geant4's unified lobe (width sigma_alpha, valid in [SIGMA_MIN, SIGMA_MAX]) and GLISUR's (width r = 1 - polish,
 # carried under the name "sigma_alpha"); chosen by the surface type's ``glossy`` name. A facet lobe whose width can
 # move its support's edge declares its covering density: (its facet drawn with a share e of it, the mixture's density)
-FACETS = {"unified": (unified_facet, unified_facet_logpdf, None),
-          "glisur": (glisur_facet, glisur_facet_logpdf,
+FACETS = {"unified": (unified_facet, unified_facet_logpdf, unified_facet_lognorm, None),
+          "glisur": (glisur_facet, glisur_facet_logpdf, glisur_facet_lognorm,
                      lambda e: (functools.partial(glisur_facet, e=e), glisur_proposal_logpdf(e)))}  # fmt: skip
 
 
 def covered(name):
     """Return the facet lobe ``name`` drawn from the one defensive mixture (1 - e) p + e cover (``FACETS``' cover,
     e = ``DEFENSIVE_SHARE``): its weight carries the density drawn from (``facet_proposal_logpdf``)."""
-    facet, lp, cover = FACETS[name]
+    facet, lp, lognorm, cover = FACETS[name]
     draw, proposal = cover(DEFENSIVE_SHARE)
-    return _facet_path_lobe(f"{name}+cover", draw, lp, proposal)
+    return _facet_path_lobe(f"{name}+cover", draw, lp, lognorm, proposal)
 
 
-FACET_LOBES = {k: _facet_path_lobe(k, f, lp) for k, (f, lp, _) in FACETS.items()} | {
-    f"{k}+cover": covered(k) for k, v in FACETS.items() if v[2] is not None
+FACET_LOBES = {k: _facet_path_lobe(k, f, lp, norm) for k, (f, lp, norm, _) in FACETS.items()} | {
+    f"{k}+cover": covered(k) for k, v in FACETS.items() if v[3] is not None
 }
 # GLISUR's facet refraction (dielectric_dielectric, ground): the facets of the GLISUR lobe, reflected or refracted
 FACET_LOBES |= {
