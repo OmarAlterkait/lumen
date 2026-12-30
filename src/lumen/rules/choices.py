@@ -60,6 +60,23 @@ scintillation component, a spectrum interval) is drawn from (1 - e) reference + 
 reference does not cover the live density's support. Its one trade: the value pays e of those draws (a weight at
 most 1 / (1 - e)), the derivative's weight at a covered draw is at most (its covering density's inverse) / e.
 
+**Moving source** (``lumen.transport.moving_source``, ``lumen.transport.pin``). Choices, exact for any value (each
+sets only the variance, but for an edge inside the surface taper's ball): ``TAPER_SURFACE`` and ``TAPER_VOLUME``, the
+radius about a chain's origin inside which a pinned end is tapered to co-moving (a surface end, a free-path end), as a
+share of the geometry's reach (``lumen.transport.step.Model.taper``; docs/dev/decisions.md, 34); ``BLEND_REACH`` c, the
+facet hold's reach at a glossy vertex (``lumen.transport.surface_event``: rho < c |w_in . n|; c in {1/4, 1/2, 1}
+measured alike).
+Choices that trade bias for noise (nothing derives them; docs/dev/decisions.md, 34), both against straight light's
+width: ``FOCUS``, a beam's width in a direction below which an end no longer holds that direction (``pin.near_focus``:
+an edge a focused beam crosses there leaves its term out); ``MAGNIFICATION``, the beam's mean width beyond which the
+rest of the path keeps no position derivative (``moving_source.widening``, ``forget``; ``Health.unheld`` its light).
+Derived:
+``ANCHOR_ULPS``, the anchor's 2 x 2 determinant is resolved above this many float32 ulps of |A1| |A2| (its Hadamard
+bound), below which the gauge is not moved; ``PIN_DET_REL``, a pin's Jacobian is inverted only where |det J| exceeds
+this times both |J|_F^dim and the product of the motions that formed its columns (|A_i| + t |B_i|): else the end
+co-moves (columns parallel, or a J that vanishes against its motions: an end that does not move with the chain's
+variables).
+
 **Inputs.** ``UNIT_TOL`` (choice): a direction given by a user (a source field declared DIRECTION, a source
 function's draw) may have | |d| - 1 | up to this: decimal input to about three digits; it is normalised after.
 
@@ -111,6 +128,15 @@ TIME_SPREAD_REACH = 0.5  # a time spread's width ranges over [r, 1 / r] times it
 # estimator
 ROULETTE = 0.01  # the default roulette's epsilon
 DEFENSIVE_SHARE = 0.01  # the defensive mixture's share of the covering density
+
+# the moving-source method
+TAPER_SURFACE = 1e-3  # of the geometry's reach: a surface end's taper radius about its chain's origin
+TAPER_VOLUME = 1e-2  # of the geometry's reach: a free-path end's
+FOCUS = 0.4  # a beam's width in a direction against straight light's, below which an end lets it go
+MAGNIFICATION = 10.0  # a beam's width against straight light's beyond which its derivative is left out
+BLEND_REACH = 0.5  # the facet hold at a glossy vertex: rho < BLEND_REACH |w_in . n|
+ANCHOR_ULPS = 8  # the anchor determinant is resolved above this many float32 ulps of its Hadamard bound
+PIN_DET_REL = 1e-12  # a pin's |det J| below this times max(|J|_F^dim, its columns' motions' product): co-moves
 
 # inputs
 UNIT_TOL = 1e-3  # | |d| - 1 | allowed in a user's direction

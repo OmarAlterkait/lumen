@@ -346,3 +346,5 @@ _env.py | host_note | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB
 _memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 _memory.py | Plan.start | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 _memory.py | Plan.note | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+transport/pin.py | near_focus | 4.0 | 1 | choice | stated in place: an anchor's fall ends at (2 F)^2
+transport/pin.py | near_focus.held | 3.0 | 2 | structural | exact math (the cubic step w^2 (3 - 2 w))
