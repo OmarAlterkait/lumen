@@ -983,13 +983,14 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         emit = source.emitter(params, skey, int(samples), reference=reference)
         fields = runner.record_fields(model.local, bool(n_ev))
         # the run's memory (``lumen._memory``): every array it holds once per copy, a derivative's tangents and
-        # every jax.vmap member
+        # every jax.vmap member (``lumen.run.copies``); a launch's records by tallymap's statement of ``batch`` members
         batch = runner.batch_size(_Inputs(params, source, reference, seed, controls).slots)
-        copies = (1 + derivative) * batch
+        copies = runner.copies(_Inputs(params, source, reference, seed, controls).slots)
+        members = copies / (1 + derivative)  # a readout launch's cells are planned for one member and its one tangent
         plan = _memory.Plan.start(
             backend,
             kept=fill.cell_count(r) * ro.CELL_BYTES * copies,
-            least=_least_readout(r, derivative, backend) * batch,
+            least=_least_readout(r, derivative, backend) * members,
             slot_bytes=sum(np.dtype(dt).itemsize for _, dt in fields) * copies,
             records=lambda room: runner.records_room(room, fields, derivative, backend, batch),
             end=fill.histogram_cells([x.layout for x in layouts if x.group is not None]) * ro.CELL_BYTES * copies,
@@ -1017,7 +1018,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
 
         def add(acc, nonfinite, bad, t, ev_bad):  # one launch's readout, added into the run's cells
             held = sum(math.prod(x.shape) * x.dtype.itemsize for x in jax.tree_util.tree_leaves(t.records))
-            blocks = fill.plan(r, plan.readout(held * copies) / batch, derivative, backend)
+            blocks = fill.plan(r, plan.readout(held * copies) / members, derivative, backend)
             bad = bad + ev_bad
             nonfinite = nonfinite + jnp.asarray(t.overflow, jnp.int32)
             hist = None if acc is None else {k: acc.pop(k) for k in fill.readout(r).outputs()}

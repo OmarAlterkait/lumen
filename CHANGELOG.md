@@ -40,6 +40,11 @@ now, and what to do.
 
 ### Fixed
 
+- **A derivative of many columns at once (`jax.jacfwd`) is planned within the memory.** The run counted the values, not
+  the tangents' columns, and asked for several times the device's memory (Super-K's timed hits, 13 columns: 21 GB of an
+  11 GB card). It now holds the values once and each column's arrays beside them, in launches that fit (those 13
+  columns: a peak of 4.3 GB), or raises `MemoryError` naming the bytes when the columns' own arrays do not: then take
+  fewer columns at a time.
 - **A NaN derivative of a timed group's expected light.** An overflow cell (light past the last time node) holding only
   a cubic split's tiny signed share (about 1e-35 of a photoelectron) made the derivative of its mean time infinite
   (the quotient rule squared it to 0 in float32) and every bin of that sensor NaN: 83 of 192 SBND runs, on which

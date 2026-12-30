@@ -51,6 +51,7 @@ stands for, <= 1); ``per_item`` then reports the analog absorption (sensor -1: n
 from __future__ import annotations
 
 import functools
+import math
 from typing import NamedTuple
 
 import jax
@@ -581,18 +582,45 @@ def records_room(free: float, fields, derivative: bool, backend, batch: int = 1)
 
 
 def batch_size(tree) -> int:
-    """Return the product of the jax.vmap batch sizes ``tree``'s leaves carry (1 outside jax.vmap)."""
+    """Return the product of the jax.vmap batch sizes ``tree``'s leaves carry (1 outside jax.vmap), each vmap once: the
+    values' and their tangents' (``jax.jacfwd``: one value, a tangent per column)."""
+    return max((math.prod(_vmaps(x).values()) for x in jax.tree_util.tree_leaves(tree)), default=1)
+
+
+def _vmaps(x) -> dict:
+    """Return {vmap: size} of every jax.vmap a leaf carries, in its value or its tangents."""
     from jax.interpreters import batching
 
-    size = 1
-    for x in jax.tree_util.tree_leaves(tree):
-        b, y = 1, x
-        while isinstance(y, jax.core.Tracer):
-            if isinstance(y, batching.BatchTracer) and isinstance(y.batch_dim, int):
-                b *= y.val.shape[y.batch_dim]
-            y = getattr(y, "val", getattr(y, "primal", None))
-        size = max(size, b)
-    return size
+    if not isinstance(x, jax.core.Tracer):
+        return {}
+    if isinstance(x, batching.BatchTracer):
+        mine = {id(x._trace.tag): x.val.shape[x.batch_dim]} if isinstance(x.batch_dim, int) else {}
+        return mine | _vmaps(x.val)
+    return _vmaps(getattr(x, "val", getattr(x, "primal", None))) | _vmaps(getattr(x, "tangent", None))
+
+
+def copies(tree) -> int:
+    """Return how many arrays a run of the inputs ``tree`` holds for each of its arrays: one per member of a jax.vmap
+    over the values, times (1 + its columns) for each derivative (``jax.jvp``: 2; ``jax.jacfwd`` of T columns: 1 + T,
+    the values held once)."""
+    values, columns = {}, {}  # {vmap: size} over the values; {derivative: the {vmap: size} of its tangents}
+
+    def visit(x):
+        if not isinstance(x, jax.core.Tracer):
+            return
+        if hasattr(x, "tangent"):
+            level = columns.setdefault(id(x._trace), {})
+            level |= _vmaps(x.tangent)
+            visit(x.primal)
+        elif hasattr(x, "val"):
+            inner = _vmaps(x.val)
+            values.update({k: n for k, n in _vmaps(x).items() if k not in inner})  # its own vmap
+            visit(x.val)
+
+    for leaf in jax.tree_util.tree_leaves(tree):
+        visit(leaf)
+    each = (1 + math.prod(n for k, n in level.items() if k not in values) for level in columns.values())
+    return math.prod(values.values()) * math.prod(each)
 
 
 def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:

@@ -78,3 +78,43 @@ def test_a_readout_stage_s_plan_holds_its_value_and_derivatives(stage, spread, m
     for mode, f in modes.items():
         temp = jax.jit(f).lower(p).compile().memory_analysis().temp_size_in_bytes
         assert temp <= share, f"{stage} {mode}: XLA holds {temp / 1e6:.2f} MB, the plan allows {share / 1e6:.2f} MB"
+
+
+def test_the_members_a_run_holds_are_counted_in_its_values_and_tangents():
+    """``batch_size``: each jax.vmap once, a ``jax.jacfwd``'s columns too (one value, a tangent per column: a plan for
+    one column asked a Super-K run of 13 for 21 GB of an 11 GB card)."""
+    from lumen.run import batch_size
+
+    seen = []
+
+    def f(x):
+        seen.append(batch_size([x]))
+        return jnp.sum(x**2)
+
+    x, xs = jnp.ones(5), jnp.ones((3, 5))
+    for g, a in ((f, x), (jax.grad(f), x), (jax.jacfwd(f), x), (jax.vmap(f), xs), (jax.vmap(jax.jacfwd(f)), xs)):
+        g(a)
+    assert seen == [1, 1, 5, 3, 15]
+
+
+def test_the_copies_a_run_holds_count_its_values_once_per_derivative():
+    """``copies``: a derivative's columns beside one copy of the values (``jax.jacfwd`` of 5: 6 copies, not 10), every
+    member of a jax.vmap over the values with its own, a derivative of a derivative the product; a jax.vmap over one
+    input counts though another carries the tangent."""
+    from lumen.run import copies
+
+    seen = []
+
+    def f(x, y=0.0):
+        seen.append(copies([x, y]))
+        return jnp.sum(x**3) + y
+
+    x, xs = jnp.ones(5), jnp.ones((3, 5))
+    f(x)
+    jax.grad(f)(x)
+    jax.jacfwd(f)(x)
+    jax.vmap(f)(xs)
+    jax.vmap(jax.jacfwd(f))(xs)
+    jax.jacfwd(jax.jacfwd(f))(x)
+    jax.vmap(jax.jacfwd(f), in_axes=(None, 0))(x, jnp.ones(3))
+    assert seen == [1, 2, 6, 3, 18, 36, 18]
