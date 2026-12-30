@@ -1,8 +1,14 @@
 """The unit tier's fixtures: the navigator toys, built once per session."""
 
+import gc
+import os
+from pathlib import Path
+
 import jax
 import nav_toys
 import pytest
+
+HELD = 2e9  # bytes
 
 
 @pytest.fixture(scope="session")
@@ -11,8 +17,12 @@ def toys():
     return nav_toys.toy
 
 
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(autouse=True)
 def _release_compiled():
-    """Release a file's compiled functions at its end: kept, a worker's grow past a runner's 16 GB / 4."""
+    """Release the compiled functions a worker keeps once it holds over 2 GB: its share of a 16 GB runner's 4 workers,
+    with room for one test's own peak."""
     yield
-    jax.clear_caches()
+    held = int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    if held > HELD:
+        jax.clear_caches()
+        gc.collect()
