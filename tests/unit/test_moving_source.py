@@ -245,6 +245,93 @@ def test_an_end_back_at_its_chain_s_origin_co_moves():
         assert float(f) == 1.0 and float(df) == 0.0 and np.all(np.asarray(du) == 0.0) and np.all(np.asarray(ddu) == 0.0)
 
 
+# ------------------------------------------------------------- through the transport: what the method does not cover
+@pytest.fixture(scope="module")
+def toy_det(tmp_path_factory):
+    from test_api import RECIPE, _toy, write
+
+    import lumen
+
+    tmp = tmp_path_factory.mktemp("moving")
+    return lumen.load(lumen.convert(write(tmp, _toy()), tmp / "toy.lumen", recipe=RECIPE))
+
+
+INSIDE = (0.0, 0.0, 0.3)  # m: in the toy's water
+EZ = jnp.asarray([0.0, 0.0, 1.0], jnp.float32)
+
+
+def _arrivals(det, x, t0=0.0):
+    import lumen
+
+    src = lumen.sources.Point(x, lam=400.0, n_photons=1.0, time=t0)
+    p = src.parameters(det.params())
+    return lumen.simulate(det, src, p, samples=256, seed=1, gate=(0.0, 150.0), backend="xla").arrivals.sum()
+
+
+def test_a_second_derivative_through_a_position_is_refused(toy_det):
+    """The moving-source method carries first derivatives only (its second-order terms are held), and a run without
+    it differentiates a position pathwise: a nested jvp, a Hessian, and a mixed derivative of a position and a time
+    (either nesting) raise GradientNotAvailable instead of a silent number."""
+    from lumen.sources import GradientNotAvailable
+
+    x0, f32 = jnp.asarray(INSIDE, jnp.float32), jnp.float32
+    cases = {
+        "jvp of jvp": lambda: jax.jvp(lambda x: jax.jvp(lambda y: _arrivals(toy_det, y), (x,), (EZ,))[1], (x0,), (EZ,)),
+        "hessian": lambda: jax.hessian(lambda x: _arrivals(toy_det, x))(x0),
+        "position over time": lambda: jax.jvp(
+            lambda x: jax.jvp(lambda t: _arrivals(toy_det, x, t), (f32(0.0),), (f32(1.0),))[1], (x0,), (EZ,)
+        ),
+        "time over position": lambda: jax.jvp(
+            lambda t: jax.jvp(lambda y: _arrivals(toy_det, y, t), (x0,), (EZ,))[1], (f32(0.0),), (f32(1.0),)
+        ),
+    }
+    for run in cases.values():
+        with pytest.raises(GradientNotAvailable, match="second derivative through a source position"):
+            run()
+
+
+@pytest.mark.slow
+def test_the_health_comes_out_of_a_gradient_as_values(toy_det):
+    """``value_and_grad(..., has_aux=True)`` with the run's health as the aux: numbers, not the derivative's tracers."""
+    import lumen
+
+    p, key = toy_det.params(), "materials/Water/ABSLENGTH"
+    src = lumen.sources.Point(INSIDE, lam=400.0, n_photons=1.0)
+
+    def light(a):
+        out = lumen.simulate(toy_det, src, p.scale(key, a), samples=256, seed=1, gate=(0.0, 150.0), backend="xla")
+        return out.arrivals.sum(), out.health
+
+    (value, health), slope = jax.value_and_grad(light, has_aux=True)(jnp.float32(1.0))
+    assert float(value) > 0.0 and np.isfinite(float(slope)) and int(health.nonfinite) == 0
+
+
+def test_a_position_tangent_reaching_a_step_without_the_method_is_refused(toy_det):
+    """Rows whose positions carry a tangent run through a photon loop built without the moving-source method (a plain
+    Model: lumen.run, lumen.compare, a loop of one's own) are refused; so is a tangent on their directions."""
+    import lumen
+    from lumen import api
+    from lumen import run as runner
+    from lumen.build import pack
+    from lumen.transport import step as steps
+
+    model = api._model(toy_det)
+    ops = steps.operands(model, api._to_device(pack.pack(toy_det, toy_det.params())), None, steps.Controls())
+    key = jax.random.key_data(jax.random.PRNGKey(0))
+
+    def loop(rows):
+        return runner.trace(model, ops, rows, key, fields=runner.record_fields((), False), capacity=64, backend="xla")
+
+    def at(x):
+        return loop(lumen.sources.Point(x, lam=400.0).emit(None, jax.random.PRNGKey(0), 64)).count
+
+    with pytest.raises(lumen.sources.GradientNotAvailable, match="without the moving-source method"):
+        jax.jvp(at, (jnp.asarray(INSIDE, jnp.float32),), (EZ,))
+    rows = lumen.sources.Point(INSIDE, lam=400.0, direction=(0.0, 0.0, 1.0)).emit(None, jax.random.PRNGKey(0), 64)
+    with pytest.raises(lumen.sources.GradientNotAvailable, match="start directions"):
+        jax.jvp(lambda d: loop(rows._replace(d=d)).count, (rows.d,), (jnp.ones_like(rows.d),))
+
+
 def test_a_grazing_end_s_factor_is_finite():
     """A ray that meets a plane at cosine 2.6e-5: the end's columns are 4e4 long along the ray and of order 1 across
     it. A share formed in the scale of the whole columns divided by the square of 5e-20 (past float32's range): NaN,

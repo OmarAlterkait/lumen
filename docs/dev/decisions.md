@@ -507,3 +507,56 @@ with the rounding bound of the convolutions (Higham's FFT bound), which a split'
 **Revisit.** If a derivative moves photon times through the split (none does in 0.2: the arrival-time derivatives are
 pending), check the linear split's time derivative (exact for the discretised model, 0.8 % off the continuous one at
 sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).
+
+## 34. Source-position derivatives by the moving-source method (replaces the 2026-11-20 removal)
+
+**Decision.** A tangent on a field that moves where the light starts (`Source.MOVING`) runs the moving-source method for a
+source whose photons are isotropic (`Source.isotropic`). One rule:
+every sampled density is read on the variables it was drawn on, at a point held where it was drawn. Two parts: the
+chain and its pinned ends (`transport/moving_source.py`, `pin.py`) and the drawn outcomes read at them
+(`surface_event.py`, `medium.py`). First derivatives only.
+
+**Why each piece stays.** Each was switched off and measured:
+
+| piece | without it |
+|---|---|
+| the pin (ends held, not moved with the source) | biased: a rim inside the co-moving ball z 24-49 |
+| the taper near the chain's origin | no finite variance (Hill index 1.0-1.2) |
+| letting a focused direction go (`FOCUS`) | ANNIE's sd x 1000, IWCD's x 5e4; no finite variance in a mirror sphere |
+| the bound on stretched beams (`MAGNIFICATION`) | non-finite derivatives in WCTE, IWCD and ANNIE (Super-K's stay the same) |
+| grazing incidence without cancellation (`refract`, `amplitudes`) | an index-matched sphere's columns x 5e4 too large |
+| the wall factor (a free path's end near the next wall) | a film toy off by z 90; SBND's cathode x 1 % low, z 5.8 |
+| the free path's end in its start surface's frame | per-sensor derivatives of 1e6 in a 25 um film |
+| the facet hold near the apex | the score has no mean |
+| the anchors, and their divergence | noise x 2600-4500 on Super-K; a toy 6.8 % off |
+| the chain's coordinates made orthonormal at each vertex (`regauge`) | overflow after many bounces between convex windows; x 20 errors |
+| the live surface re-evaluation | noise and non-finite values |
+| the polarisation's and a scatter's own sensitivities | 1-3 % shifts, z 10-17; 0.1 % |
+| the pin's guards, scaled inverses | non-finite derivatives on SBND |
+| the zero-length rule in opaque films | one run's x derivative off by more than itself |
+
+**The taper's radius** is a share of the geometry's size, not a length: 1/1000 for a surface end, 1/100 for a free-path
+end (SBND 1 and 10 cm, Super-K 7 and 70 cm). It was 5 cm for both. In a black cube with a flush sensor, slope against
+the exact one: 0.18-0.44 in a 5 cm cube, 0.01-0.02 in a 1 cm cube (a point near the middle), and 0.73 in a 1 m cube 2 cm
+from the wall and the sensor's rim; with the shares 1.00 at every size from 1 cm to 40 m. The two radii differ because
+their costs do. A surface end's ball leaves out the edges inside it, and only a track that crosses a surface needs it
+(SBND's cathode, noise variance at 1 mm / 1 cm / 5 cm: 5-12 / 1.2-2 / 1). A free-path end's meets no edge the wall factor
+does not hold, and its noise variance falls as 1 / radius: 5 cm to 70 cm takes a factor 8 to 10 off a Super-K point's
+in the bulk, the slopes unchanged. Not kept: the distance to the nearest
+surface (it switches the surface taper off, and a crossing track has no finite variance); a radius from the distance
+along the ray (it jumps where the ray passes a structure's outline: a term of its own); the end's distance to the edges
+of the face it is on (a sensor flush in a wall is an edge its face does not have).
+
+**Focus and stretching.** Both are measured against straight light's width (1 in empty space at any detector size), and
+both constants trade bias for noise: nothing derives them. The order of acceptance was Super-K and SBND no worse than
+without the rules, the toys exact, everything finite, and only then WCTE, IWCD and ANNIE; so the rules make those finite
+and leave WCTE and IWCD noisy (docs/explanation/position-derivatives.md has the numbers). Without the bound Super-K,
+WCTE, IWCD and ANNIE give non-finite derivatives.
+
+**Tried and not kept.** A focus measured against the beam's own mean width in all directions: WCTE's sd fell to 15 (from
+660) and its slope was 0.933 +- 0.005, but a convex PMT that stretches a beam in one direction then looks like a focus in
+the other, and Super-K's sd near the wall rose from 0.7 to 44. A bound on the turn of the ray instead of the width: it
+depends on the detector's size (one PMT 15 m away passes 100). Letting stretched paths co-move instead of dropping them:
+WCTE's total came out at 1e19.
+
+**Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree.

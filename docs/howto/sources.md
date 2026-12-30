@@ -34,8 +34,8 @@ print(light.arrivals.shape, float(light.arrivals.sum()))
 ```
 
 A spectrum instead of one wavelength: `spectrum=` a table of photon energies (eV) and intensities, as
-`lumen.Table(energy, value)`. The position has no derivative in this version: a tangent on
-`source/position` is refused ([known limits](../explanation/known-limits.md#derivatives-in-the-source-position)).
+`lumen.Table(energy, value)`. An isotropic point's position has a derivative; a beam's is
+refused ([derivatives in the source position](../explanation/position-derivatives.md)).
 
 ## Charged particles: `CherenkovSegment`, `ScintillationPoint`, `ScintillationSegment`
 
@@ -89,7 +89,7 @@ print(float(light.arrivals.sum()))
 ```
 
 A tangent on their positions, directions or wavelengths moves where the light starts: `simulate` raises
-`GradientNotAvailable` (no source-position derivative in this version). Their weights can carry a derivative.
+`GradientNotAvailable` (a list declares no density its directions were drawn from). Their weights can carry a derivative.
 
 **Give the photons equal weights.** Every photon is followed with the same effort, so a list whose weights are spread
 spends most of it on photons that carry little light, and its noise is set by the few heavy ones. Resample such a list

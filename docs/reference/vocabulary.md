@@ -36,7 +36,7 @@ everywhere. The API takes plain numbers in these units; only file field names ca
 | **unit and allowed range** | What each parameter declares about its values. | `params.info(key)` |
 | **gradient method** | How a parameter is differentiated: `reweight` (optical values), `moving_paths` (source position and direction), `after_tracking` (sensor and electronics values). | `params.info(key).method` |
 | **`sigma_alpha`**, **`polish`** | The opticalsurface's roughness: σα of a unified surface (rad) or the polish of a glisur surface. Geant4's GDML calls both `value`. | `surfaces/<Surface>/sigma_alpha`, `surfaces/<Surface>/polish` |
-| **`source/position`** | The parameter key of a source's position (m); a tangent on it is refused (no source-position derivative in this version). | `p.set("source/position", x)` |
+| **`source/position`** | The parameter key of a source's position (m); a tangent on it is a derivative for the sources that have one (docs/explanation/position-derivatives.md), refused for the others. | `p.set("source/position", x)` |
 | **out of the model / within it** | A value the model fixes (such as the specular share of a ground painted surface) is not a parameter at all. A real property at the edge of its range (a REFLECTIVITY of exactly 0) is a parameter, and its derivative is one-sided. | `params.info(key)` |
 
 ## Simulation

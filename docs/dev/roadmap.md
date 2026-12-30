@@ -3,7 +3,9 @@
 What is not built yet, with no release planned. A release that builds an item removes it from here and records it in
 `CHANGELOG.md`.
 
-- Refractive-index derivatives; source-position derivatives (the moving-source method, removed for 0.2).
+- Refractive-index derivatives.
+- The shadow term of the source-position derivatives (an edge a path passes between two vertices).
+- An emission-time profile carried to the readout instead of drawn per photon (less noise in each time bin).
 - WLS2 (G4OpWLS2); the LUT, LUTDAVIS, dichroic and latent-facet finishes.
 - Sensor electronics other than PMTs: SiPMs (X-ARAPUCA), LAPPDs with strips; afterpulses, cross-talk, saturation.
 - Tracks and LAr recombination; geometry calibration.

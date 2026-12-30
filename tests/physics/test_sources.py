@@ -2,7 +2,8 @@
 
 - the arrivals per emitted photon against the closed form (1/2) int exp(-r(mu) / L) dmu of a source at z0 on the
   axis (every photon detected with weight exp(-r / L));
-- the run is the same in any chunks; a source-position derivative is refused (not in this version);
+- the run is the same in any chunks; an isotropic point's position derivative against the closed form, a beam's
+  refused.
 """
 
 import dataclasses
@@ -72,21 +73,36 @@ def test_a_point_through_simulate_closed_form_and_chunks(pmt_sphere):
     np.testing.assert_allclose(np.asarray(ragged.arrivals_error), np.asarray(light.arrivals_error), rtol=1e-4)
 
 
-def test_a_source_position_derivative_is_refused_through_simulate(pmt_sphere):
-    """A tangent on a position (a field or its ``source/position`` key; isotropic or a beam): one refusal."""
+def test_a_source_position_derivative_through_simulate(pmt_sphere):
+    """A tangent on an isotropic Point's position (a field or its ``source/position`` key) runs the moving-source method
+    with the exact walk: its derivative matches the closed form; the same tangent by the key is the field's; a beam
+    refuses it."""
 
-    def arrivals(z, direction=None):
+    speeds = []
+
+    def arrivals(z, seed, direction=None):
         src = sources.Point(jnp.stack([F32(0.0), F32(0.0), z]), lam=400.0, direction=direction)
-        return lumen.simulate(pmt_sphere, src, samples=1024, seed=1).arrivals.sum()
+        li = lumen.simulate(pmt_sphere, src, samples=1 << 16, seed=seed)
+        speeds.append(dict(li.provenance)["speed"])
+        return li.arrivals.sum()
 
-    def by_key(z):
+    def by_key(z, seed):
         src = sources.Point((0.0, 0.0, Z0), lam=400.0)
         p = src.parameters(pmt_sphere.params()).set("source/position", jnp.stack([F32(0.0), F32(0.0), z]))
-        return lumen.simulate(pmt_sphere, src, p, samples=1024, seed=1).arrivals.sum()
+        return lumen.simulate(pmt_sphere, src, p, samples=1 << 16, seed=seed).arrivals.sum()
 
-    for f in (arrivals, lambda z: arrivals(z, (0.0, 0.0, 1.0)), by_key):
-        with pytest.raises(sources.GradientNotAvailable, match="moves where the light starts"):
-            jax.jvp(f, (F32(Z0),), (F32(1.0),))
+    ad = []
+    for seed in range(8):
+        t = jax.jvp(lambda z, seed=seed: arrivals(z, seed), (F32(Z0),), (F32(1.0),))[1]
+        ad.append(float(t))
+        assert speeds[-1] == "exact (source-position derivative)"
+    tk = jax.jvp(lambda z: by_key(z, 7), (F32(Z0),), (F32(1.0),))[1]
+    assert float(tk) == pytest.approx(ad[7], rel=1e-6)
+    ad = np.asarray(ad)
+    want = on_axis(Z0, L_ABS)[1]
+    assert abs(ad.mean() - want) < z_limit(df=7) * ad.std(ddof=1) / np.sqrt(8), (ad.mean(), want)
+    with pytest.raises(sources.GradientNotAvailable, match="moves where the light starts"):
+        jax.jvp(lambda z: arrivals(z, 1, (0.0, 0.0, 1.0)), (F32(Z0),), (F32(1.0),))
 
 
 def test_simulate_reports_the_exact_sums_nonfinite_bins(pmt_sphere, monkeypatch):

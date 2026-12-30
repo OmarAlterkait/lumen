@@ -247,8 +247,8 @@ The step (−0.012 in the scale, −0.0012 in REFLECTIVITY) is a third of the fi
 A water absorption length is a poor example in a detector this small: at 60 m against a 1.2 m tank, a 10 % change
 moves the light by about 0.1 %.
 
-A source-position derivative (a tangent on `source/position`) is not available in this version ([known
-limits](../explanation/known-limits.md#derivatives-in-the-source-position)).
+The position of an isotropic source (`source/position`) has a derivative too ([derivatives in the source
+position](../explanation/position-derivatives.md)).
 
 `p0.info(KEY)` gives the key's unit, range and gradient method; a value outside the range is refused when you set it.
 

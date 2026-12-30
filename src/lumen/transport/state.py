@@ -5,6 +5,8 @@
 - ``Analog``: the photon's analog (truth) record, when a run asks for truth rows (``lumen.transport.step``, "analog");
 - ``gen``: the photon's re-emission count (G4OpWLS events: a bulk WLS channel), when a sensor
   feature reads it (``Model.local``);
+- ``chain``: a source-position derivative's per-photon state (``lumen.transport.moving_source.Chain``), when a field
+  that moves where the light starts carries a tangent (``StepConfig.moving_source``);
 
 ``w`` is the photon's weight (what it deposits, with its derivative), ``wr`` the same weight at the reference values
 (the values every draw is made at; stop-gradient), which alone the roulette reads (``lumen.transport.step._after``):
@@ -23,6 +25,7 @@ import jax
 import jax.numpy as jnp
 
 from lumen.record import DEPOSIT_FIELDS, Photons
+from lumen.transport import moving_source
 
 F32, I32 = jnp.float32, jnp.int32
 
@@ -87,6 +90,7 @@ class Photon(NamedTuple):
     cls: jax.Array
     analog: Analog | None = None
     gen: jax.Array | None = None
+    chain: moving_source.Chain | None = None  # the moving-source method's (StepConfig.moving_source)
 
 
 class Next(NamedTuple):
@@ -99,6 +103,7 @@ class Next(NamedTuple):
     absorbed in the medium (the path's absorption, a WLS yield below 1) and at the surface (1 - the continuing shares).
     Its path is weighted live / reference as the continuing weight is, so at the reference values the photon's weight is
     exactly their sum (+ ``lost``). ``far``: a surface outcome left the photon beyond the surface (in the volume after).
+    ``chain``: the moving-source method's chain after the event (None without).
     """
 
     x: jax.Array
@@ -115,14 +120,16 @@ class Next(NamedTuple):
     reemitted: jax.Array
     fates: tuple | None = None
     far: jax.Array | None = None
+    chain: moving_source.Chain | None = None
 
 
-def start(row: Photons, vol, cls, *, gen=False, position=F32) -> Photon:
+def start(row: Photons, vol, cls, *, gen=False, position=F32, moving=False) -> Photon:
     """Return the Photon of an emitted row in volume ``vol`` (-1: located at its first step) and class ``cls``.
 
     The row carries ``pol`` (a source's rows always do). The optional part exists only when asked for: ``gen`` (the
-    re-emission count, 0 at the start). The reference weight starts at the weight. ``position``: the position's dtype,
-    the navigator's precision (every other field is float32).
+    re-emission count, 0 at the start), ``moving`` (the moving-source chain: every row a moving run emits has an
+    isotropic direction, ``lumen.sources.Source.isotropic``). The reference weight starts at the weight.
+    ``position``: the position's dtype, the navigator's precision (every other field is float32).
     """
     x, d = jnp.asarray(row.x, position), jnp.asarray(row.d, F32)
     pol = jnp.asarray(row.pol, F32)
@@ -131,4 +138,5 @@ def start(row: Photons, vol, cls, *, gen=False, position=F32) -> Photon:
     return Photon(x=x, d=d, t=t, lam=jnp.asarray(row.lam, F32), w=w, wr=jax.lax.stop_gradient(w),
                   alive=jnp.asarray(True), vertex=jnp.asarray(0, I32), er=pol[0], ei=pol[1], vol=jnp.asarray(vol, I32),
                   srf=m1, sn=jnp.zeros(3, F32), nz=jnp.asarray(0, I32), cls=jnp.asarray(cls, I32),
-                  gen=jnp.asarray(0, I32) if gen else None)  # fmt: skip
+                  gen=jnp.asarray(0, I32) if gen else None,
+                  chain=moving_source.drawn_start(x.astype(F32), d) if moving else None)  # fmt: skip

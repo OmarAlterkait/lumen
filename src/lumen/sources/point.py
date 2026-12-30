@@ -66,6 +66,12 @@ class Point(Source):
             raise ValueError("Point: give exactly one of a wavelength (lam) and a spectrum")
         object.__setattr__(self, "structure", (self.spectrum is not None, self.direction is not None))
 
+    @property
+    def isotropic(self) -> bool:
+        """Return whether the photons are isotropic (no ``direction``): then a position derivative runs the
+        moving-source method; a beam's is refused (its one direction holds no vertex)."""
+        return not self.structure[1]
+
     def spectra(self) -> tuple:
         """Return ("spectrum",) for a spectrum, else ()."""
         return ("spectrum",) if self.structure[0] else ()

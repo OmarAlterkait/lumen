@@ -29,7 +29,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.MadeRecipe.groups` | `property` |  |
 | `lumen.MadeRecipe.inputs` | `property` |  |
 | `lumen.Param` | `(unit, range, shape, default, method, note)` | A parameter's declaration: its unit, allowed range, shape, default, gradient method and a note. |
-| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): no derivative. |
+| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): its derivative is the moving-source method's, for the sources it covers (``Source.isotropic``). |
 | `lumen.Param.available` | `property` | Return whether its derivative is available (a method neither pending nor "none"). |
 | `lumen.Param.value` | `(self)` | Return the default: a float, or a float32 array of the declared shape (None without a default). |
 | `lumen.Params` | `(values: 'dict', spec: 'Mapping', layers: 'dict')` | An immutable mapping of parameter values with their declared spec and the layer each value came from. |
@@ -66,7 +66,7 @@ The public API: ``convert``, ``load``, ``simulate``, ``Detector`` and ``Light``.
 |---|---|---|
 | `lumen.api.Detector` | | the same as `lumen.Detector` |
 | `lumen.api.DetectorEntry` | | the same as `lumen.DetectorEntry` |
-| `lumen.api.Health` | `(lost: ForwardRef('Any'), abandoned: ForwardRef('Any'), escaped: ForwardRef('Any'), distance_cut: ForwardRef('Any'), truncated: ForwardRef('Any'), absorbed_bulk: ForwardRef('Any'), absorbed_surface: ForwardRef('Any'), rouletted: ForwardRef('Any'), reweighted: ForwardRef('Any'), pushed: ForwardRef('Any'), records: ForwardRef('Any'), records_dropped: ForwardRef('Any'), records_mismatch: ForwardRef('Any'), nonfinite: ForwardRef('Any'), invalid: ForwardRef('Any'))` | A run's health (``Light.health``, a pytree): what no sensor counted, the record counts and what was refused. |
+| `lumen.api.Health` | `(lost: ForwardRef('Any'), abandoned: ForwardRef('Any'), escaped: ForwardRef('Any'), distance_cut: ForwardRef('Any'), truncated: ForwardRef('Any'), absorbed_bulk: ForwardRef('Any'), absorbed_surface: ForwardRef('Any'), rouletted: ForwardRef('Any'), reweighted: ForwardRef('Any'), pushed: ForwardRef('Any'), unheld: ForwardRef('Any'), records: ForwardRef('Any'), records_dropped: ForwardRef('Any'), records_mismatch: ForwardRef('Any'), nonfinite: ForwardRef('Any'), invalid: ForwardRef('Any'))` | A run's health (``Light.health``, a pytree): what no sensor counted, the record counts and what was refused. |
 | `lumen.api.Health.balance` | `(self, start)` | Return ``start`` (the run's start weight: its rows' weights summed) minus every fate (``FATES``): 0 to float32 rounding per step at the reference values, and in expectation everywhere (float64). |
 | `lumen.api.Light` | | the same as `lumen.Light` |
 | `lumen.api.SensorTable` | `(name: ForwardRef('list'), sensor: ForwardRef('list'), position: ForwardRef('np.ndarray'), axis: ForwardRef('np.ndarray'), columns: ForwardRef('dict'))` | The sensors in the order of ``Light.arrivals`` (``Detector.sensor_table``). |
@@ -323,9 +323,10 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 | `lumen.sources.FunctionSource.emit` | `(self, params, key, n: 'int', first_id=0, samples=None, *, reference=None)` | Return photons ``first_id .. first_id + n - 1`` of the function's ``samples`` (default n) photons under ``key``: one draw of them all, so photon i is the same whatever the chunks. A tangent on a parameter that moves the light (``MOVING``), or reaching the photons' x, d or lam, is refused. A ``reference`` is refused when the function has parameters: it draws its photons at their live values, never at a reference's. |
 | `lumen.sources.FunctionSource.emitter` | `(self, params, key, samples: 'int', *, reference=None)` | Return ``rows(first_id, n)`` of one draw of all ``samples`` photons: the function is called once per run. |
 | `lumen.sources.FunctionSource.check` | `(self, params=None) -> 'None'` | Check the function's output at first use (see the module docstring); raise SourceError. |
-| `lumen.sources.GradientNotAvailable` | `(ValueError)` | A derivative the method cannot give (docs/explanation/known-limits.md); public as ``lumen.sources``'s. |
+| `lumen.sources.GradientNotAvailable` | `(ValueError)` | A derivative the method cannot give (docs/explanation/position-derivatives.md, "What is refused, and why"); public as ``lumen.sources``'s. |
 | `lumen.sources.Photons` | | the same as `lumen.Photons` |
 | `lumen.sources.Point` | `(label, position, n_photons, lam, spectrum, direction, time)` | Photons from ``position`` (m) at ``time`` (ns), weights summing in expectation to ``n_photons``. |
+| `lumen.sources.Point.isotropic` | `property` | Return whether the photons are isotropic (no ``direction``): then a position derivative runs the moving-source method; a beam's is refused (its one direction holds no vertex). |
 | `lumen.sources.Point.spectra` | `(self) -> 'tuple'` | Return ("spectrum",) for a spectrum, else (). |
 | `lumen.sources.Point.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see Point): photon i's uniforms are its own (``photon_uniforms``): direction, lam. |
 | `lumen.sources.ScintillationPoint` | `(label, material, share_keys, components, rises, position, energy, time)` | ``energy`` (MeV) deposited at ``position`` (m) at ``time`` (ns) in ``material``; build it with ``of``. |
@@ -333,7 +334,8 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 | `lumen.sources.ScintillationSteps` | `(label, material, share_keys, components, rises, start, end, t_start, t_end, edep, step_length, birks)` | A step dump's scintillation light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m, ``t_start``, ``t_end`` (n,) ns, ``edep`` (n,) MeV, ``step_length`` (n,) m or None, Birks' ``birks`` (m/MeV); build it with ``of``. |
 | `lumen.sources.ScintillationSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``. |
 | `lumen.sources.Source` | `(label)` | The base of every source; ``FIELDS``: {field: lumen.Param}, ``MOVING``: those that move it (``Param.moves``). |
-| `lumen.sources.Source.MOVING` | `property` | Return the fields that move where the light starts (declared ``method="moving_paths"``): no derivative. |
+| `lumen.sources.Source.MOVING` | `property` | Return the fields that move where the light starts (declared ``method="moving_paths"``). |
+| `lumen.sources.Source.isotropic` | `property` | Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the moving-source method then differentiates the ``MOVING`` fields (default False: refused). |
 | `lumen.sources.Source.check` | `(self, params=None) -> 'None'` | Check the source before a simulation (a source function's output at first use); its values are checked with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``). |
 | `lumen.sources.Source.spectra` | `(self) -> 'tuple'` | Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/"). |
 | `lumen.sources.Source.reads` | `(self) -> 'tuple'` | Return the keys of the material values the source reads from the parameters. |

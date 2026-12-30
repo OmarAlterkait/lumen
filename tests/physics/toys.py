@@ -176,6 +176,36 @@ def sphere(r=0.3, finish="polished", sigma_alpha=0.0, absorption=2.0, rayleigh=N
     return gdml, Recipe("sphere", "WorldLV", groups=(group,))
 
 
+def cell(side):
+    """Return (GDML, recipe) of a black water cube of side ``side`` (m) with a square sensor of half that side flush in
+    its top wall (z = side / 2): the sensor's rim is an edge between two coplanar faces."""
+    define = []
+    mats = [material("Liq", define, RINDEX=N_WATER, ABSLENGTH=1e4 * side), material("Wall", define),
+            material("Cath", define), material("Vac", define)]  # fmt: skip
+    t = 0.02 * side
+    solids = [f'  <box name="{n}" x="{x}" y="{x}" z="{z}" lunit="m"/>'
+              for n, x, z in (("WorldS", 2 * side, 2 * side), ("WallS", 1.2 * side, 1.2 * side), ("LiqS", side, side),
+                              ("SenS", 0.5 * side, t))]  # fmt: skip
+    solids += [surface("Black", define, "polished", 0.0, REFLECTIVITY=0.0, EFFICIENCY=0.0),
+               surface("Detect", define, "polished", 0.0, REFLECTIVITY=0.0, EFFICIENCY=1.0)]  # fmt: skip
+    structure = ('  <volume name="LiqLV"><materialref ref="Liq"/><solidref ref="LiqS"/></volume>\n'
+                 '  <volume name="SenLV"><materialref ref="Cath"/><solidref ref="SenS"/></volume>\n'
+                 '  <volume name="WallLV"><materialref ref="Wall"/><solidref ref="WallS"/>\n'
+                 '    <physvol name="pvLiq"><volumeref ref="LiqLV"/></physvol>\n'
+                 '    <physvol name="pvSen"><volumeref ref="SenLV"/>'
+                 f'<position name="ps" z="{(side + t) / 2}" unit="m"/></physvol>\n  </volume>\n'
+                 '  <volume name="WorldLV"><materialref ref="Vac"/><solidref ref="WorldS"/>\n'
+                 '    <physvol name="pvWall"><volumeref ref="WallLV"/></physvol>\n  </volume>\n'
+                 '  <bordersurface name="LW" surfaceproperty="Black"><physvolref ref="pvLiq"/>'
+                 '<physvolref ref="pvWall"/></bordersurface>\n'
+                 '  <bordersurface name="LS" surfaceproperty="Detect"><physvolref ref="pvLiq"/>'
+                 '<physvolref ref="pvSen"/></bordersurface>')  # fmt: skip
+    gdml = HEAD.format(define="\n".join(define), materials="\n".join(mats), solids="\n".join(solids),
+                       structure=structure)  # fmt: skip
+    group = SensorGroup("s", rule="border_into", lv="SenLV", settings={"entry_efficiency": 1.0})
+    return gdml, Recipe("cell", "WorldLV", groups=(group,))
+
+
 def border_pair():
     """Return (GDML, recipe) of two touching water boxes A | B (0.5 m cubes at x = -0.25, +0.25), border A -> B."""
     define = []

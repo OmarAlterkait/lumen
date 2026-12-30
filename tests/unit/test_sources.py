@@ -129,7 +129,9 @@ def test_point_spectrum_moments_and_its_derivative():
 def test_point_parameters_and_values():
     src = S.Point((0.0, 0.0, 1.0), n_photons=5.0, lam=400.0)
     p = src.parameters()
-    assert not p.info("source/position").available  # it moves where the light starts: no derivative in this version
+    assert p.info("source/position").available  # isotropic: the moving-source method differentiates it
+    beam = S.Point((0.0, 0.0, 1.0), lam=400.0, direction=(0.0, 0.0, 1.0)).parameters()
+    assert not beam.info("source/position").available and not beam.info("source/direction").available
     assert p.info("source/n_photons").unit == "" and p.explain("source/time") == "source Point"
     p2 = p.set("source/n_photons", 8.0)
     assert float(src.emit(p2, KEY, 100).w.sum()) == pytest.approx(8.0, rel=1e-6)
@@ -147,16 +149,19 @@ def test_a_source_field_of_a_pending_method_is_refused_like_rindex():
         S.Point((0.0, 0.0, 0.0))
 
 
-def test_a_source_position_derivative_is_refused_and_reweight_fields_are_not():
+def test_a_source_position_derivative_passes_isotropic_rows_and_is_refused_elsewhere():
+    """An isotropic Point's rows carry its position's tangent (the moving-source method runs in the transport); a beam
+    refuses it, with its reason."""
+
     def total(x, direction):
         e = S.Point(x, n_photons=3.0, lam=400.0, direction=direction).emit(None, KEY, 64)
         return jnp.sum(e.x[:, 2] * e.w)
 
     x0 = jnp.asarray([0.0, 0.0, 1.0], F32)
     t = jnp.asarray([0.0, 0.0, 1.0], F32)
-    for direction in (None, (0.0, 0.0, 1.0)):  # drawn (isotropic) or a beam: one refusal
-        with pytest.raises(S.GradientNotAvailable, match="moves where the light starts"):
-            jax.jvp(lambda x, direction=direction: total(x, direction), (x0,), (t,))
+    assert float(jax.jvp(lambda x: total(x, None), (x0,), (t,))[1]) == pytest.approx(3.0, rel=1e-6)
+    with pytest.raises(S.GradientNotAvailable, match="moves where the light starts"):
+        jax.jvp(lambda x: total(x, (0.0, 0.0, 1.0)), (x0,), (t,))
     # time and intensity are reweight parameters of every source: d t / d time = 1, d w / d n = w / n
     src = S.Point((0.0, 0.0, 0.0), n_photons=2.0, lam=400.0, direction=(1.0, 0.0, 0.0))
     dt = jax.jvp(lambda tm: src.emit({"source/time": tm}, KEY, 8).t, (F32(1.0),), (F32(1.0),))[1]

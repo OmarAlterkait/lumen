@@ -61,6 +61,7 @@ import tallymap as tm
 
 from lumen import _env, _memory
 from lumen._core import rng
+from lumen._core.errors import refusing
 from lumen._core.rng import ANALOG_STREAM
 from lumen._core.static import Static
 from lumen.record import DEPOSIT_FIELDS, VECTOR_FIELDS
@@ -80,7 +81,8 @@ OVERFLOW = (
     "fixed_point_overflow"  # the stats key of the exact sums' count of NaN bins (a non-finite emit, a passed top)
 )
 DEPOSIT_WEIGHTS = ("q", "lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface",
-                   "rouletted", "reweighted", "pushed", "share")  # a Deposit's weights (None: off)  # fmt: skip
+                   "rouletted", "reweighted", "pushed", "unheld",
+                   "share")  # a Deposit's weights (None: off)  # fmt: skip
 RECORDS = "deposits"  # the photon loop's records output (``tallymap.Records``)
 SCHEDULE = "step"  # tallymap refills a lane per step, not per photon (A100, tallymap 0.9.0: forward within 5 %, value
 # and gradient up to 2.18x faster than "item": SK 2.18, HK 1.89, WCTE 1.56)
@@ -272,10 +274,11 @@ def _once(fn, model, *args):
     return j(model.static, *args)
 
 
-# the weight the stuck rule pushed (``lumen.api.Health.pushed``): a sum of its own that each step adds to, not a fate
-# total, so that it is not part of the photon's loop state, which a gradient keeps 2C+1 copies of per photon (tallymap's
-# checkpoints) in the reverse kernel's local memory
-PUSHED = "pushed"
+# the weight the stuck rule pushed and the detected light whose position derivative is left out
+# (``lumen.api.Health.pushed``, ``unheld``): sums of their own that each step adds to, not fate totals, so that they are
+# not part of the photon's loop state, which a gradient keeps 2C+1 copies of per photon (tallymap's checkpoints) in
+# the reverse kernel's local memory
+STEP_SUMS = ("pushed", "unheld")
 HEALTH_SUMS = (*HEALTH, "truncated")  # a photon's health, as it ends: its fates and the weight the guard stopped
 
 
@@ -304,7 +307,7 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
     n = rows.x.shape[0]
     name = resolve_backend(backend)[0]
     kernel = name == KERNEL
-    shapes = {PUSHED: (1, True)}  # (cells, exact) of each sum: health.pushed's, the diagnostics'
+    shapes = dict.fromkeys(STEP_SUMS, (1, True))  # (cells, exact) of each sum: the health's, the diagnostics'
     for dg in diagnostics:
         shapes |= dg.outputs()
     outputs = {k: tm.Sum((cells,), fixed_point=exact) for k, (cells, exact) in shapes.items()}
@@ -336,7 +339,8 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
                 dep = dep._replace(label=x["row"].label)
             tl = tl.append(RECORDS, record(dep, w0, fid + x["id"], fields), when=dep.sensor >= 0)
             acc = acc + fates(dep)  # the photon's fate totals: added to the health once, when it ends
-            tl = tl.add(PUSHED, jnp.int32(0), dep.pushed * w0)  # a tally, not a carry (``PUSHED``)
+            for k in STEP_SUMS:  # a tally, not a carry
+                tl = tl.add(k, jnp.int32(0), getattr(dep, k) * w0)
             adds, mem2 = [], []
             seen = absolute(dep, w0) if diagnostics else dep
             for dg, m in zip(diagnostics, mem, strict=True):
@@ -679,7 +683,22 @@ def trace(model, ops, rows, key, *, fields, capacity, max_vertices=MAX_VERTICES,
             "run: give the rows' analog weights (analog=) exactly when the model carries the analog photon"
         )
     first = jnp.asarray(first_id, jnp.int32)
+    rows = rows._replace(x=rows.x if model.step.moving_source else _START(rows.x), d=_DIRECTION(rows.d))
     return on_device(backend, lambda *a: _LOOP(static, *a), ops, rows, key, first, n_active, analog)
+
+
+# a tangent on where the photons start is differentiated only by the moving-source method (a step compiled with it,
+# ``lumen.transport.moving_source``, which holds every vertex): the plain step's pathwise derivative of a moving start
+# misses every edge a sliding path crosses; a tangent on their directions by neither
+_START = refusing(
+    "run: a tangent on the photons' start positions reaches a photon step without the moving-source "
+    "method (its pathwise derivative misses every edge a sliding path crosses): take a source-position "
+    "derivative with lumen.simulate (docs/explanation/position-derivatives.md)"
+)
+_DIRECTION = refusing(
+    "run: a tangent on the photons' start directions is not available (moving a direction slides "
+    "every path: docs/explanation/position-derivatives.md)"
+)
 
 
 class Traced(NamedTuple):

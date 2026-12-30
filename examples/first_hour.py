@@ -123,17 +123,6 @@ for seed in range(4):
     print(f"seed {seed}: derivative {ad:.4f}; finite difference at h = 1/16 {fd[0]:.4f} ({fd[0] / ad - 1:+.1e}), "
           f"at h = 1/64 {fd[1]:.4f} ({fd[1] / ad - 1:+.1e})")
 
-# the source position: its derivative is not in this version (a tangent on it is refused)
-def arrivals_at(z):
-    s = lumen.sources.Point(position=jnp.stack([0.0, 0.0, z]), lam=400.0, n_photons=2e5)
-    return lumen.simulate(det, s, samples=2**10, seed=0).arrivals
-
-
-try:
-    jax.jvp(arrivals_at, (jnp.float32(0.1),), (jnp.float32(1.0),))
-except lumen.sources.GradientNotAvailable as e:
-    print("source position:", str(e).splitlines()[0][:110])
-
 section("4b. Sensor values: derivative after tracking, and a calibration")
 KEY = "sensors/pmt/efficiency"
 true_eff = jnp.asarray([0.97, 0.92, 1.0, 0.88, 0.95, 0.9, 0.85, 0.99], jnp.float32)

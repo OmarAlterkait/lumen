@@ -900,6 +900,7 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `scan: one or two axes` | `ValueError` | `lumen.tools.scan` |
 | `Space: <k> has a value at an end of <what> [<lo>, <hi>], where the transform (<transform>) is infinite: start inside it` | `ValueError` | `lumen.tools.space` |
 | `Space: <k> is not a positive factor times the space's own value` | `ValueError` | `lumen.tools.space` |
+| `StepConfig: the moving-source method runs the exact walk (jump=False)` | `ValueError` | `lumen.transport.step` |
 | `operands: the roulette is a number ε > 0 (a photon ends only at weight 0), got <roulette>` | `ValueError` | `lumen.transport.step` |
 | `<value> is not a number or a quantity of <what> such as "<example>"` | `ValueError` | `lumen.units` |
 | `<value>: <src> is not a unit of <what> (one of <join>)` | `ValueError` | `lumen.units` |

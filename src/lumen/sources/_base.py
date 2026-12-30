@@ -45,7 +45,9 @@ class Source:
     """The base of every source; ``FIELDS``: {field: lumen.Param}, ``MOVING``: those that move it (``Param.moves``).
 
     ``prefix``: its keys' prefix; ``check(params)``: checks run once before a simulation. A tangent on a ``MOVING``
-    field is refused (``GradientNotAvailable``): a source-position derivative is not in this version.
+    field runs the moving-source method (``lumen.transport.moving_source``) where the source's photons have isotropic
+    directions (``isotropic``: the method holds each photon's first vertex through its direction's two drawn
+    variables). Elsewhere (a beam, light along a segment, given rows) it is refused (``GradientNotAvailable``).
     """
 
     FIELDS: ClassVar[dict] = {}
@@ -54,8 +56,14 @@ class Source:
 
     @property
     def MOVING(self) -> tuple:  # noqa: N802 -- the Source protocol's name
-        """Return the fields that move where the light starts (declared ``method="moving_paths"``): no derivative."""
+        """Return the fields that move where the light starts (declared ``method="moving_paths"``)."""
         return tuple(f for f, p in self.FIELDS.items() if p.moves)
+
+    @property
+    def isotropic(self) -> bool:
+        """Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the
+        moving-source method then differentiates the ``MOVING`` fields (default False: refused)."""
+        return False
 
     def check(self, params=None) -> None:
         """Check the source before a simulation (a source function's output at first use); its values are checked
@@ -109,15 +117,16 @@ class Source:
         return base.merged({PREFIX + f: getattr(self, f) for f in fs}, spec, f"source {type(self).__name__}")
 
     def _differentiable(self, f) -> bool:
-        return self.FIELDS[f].available and f not in self.MOVING
+        return self.FIELDS[f].available and (f not in self.MOVING or self.isotropic)
 
     def emit(self, params, key, n: int, first_id=0, samples=None, *, reference=None):
         """Return the Photons of photons ``first_id .. first_id + n - 1`` of ``samples`` (default n).
 
         Their weights sum in expectation to the source's photons over the ``samples``. A tangent on a ``MOVING`` field
-        or on a field declared without a derivative (method "none") raises ``GradientNotAvailable``. Every random choice
-        (a wavelength from a spectrum, a component, a step) is drawn at ``reference`` (values of the same keys and
-        fields; default: ``params``, the run's own) and weighted to the live values.
+        of a source not isotropic, or on a field declared without a derivative (method "none"), raises
+        ``GradientNotAvailable``. Every random choice (a wavelength from a spectrum, a component, a step) is drawn at
+        ``reference`` (values of the same keys and fields; default: ``params``, the run's own) and weighted to the live
+        values.
         """
         self.refuse_overridden(params)
         return self._emit(self._prepared(params, reference), key, n, first_id, samples)
@@ -277,10 +286,11 @@ def _pad_rows(v, ranks, lightless):
     return out
 
 
-# the one refusal of a source-position derivative (a tangent on a field that moves where the light starts)
+# the one refusal of a source-position derivative (a tangent on a field that moves where the light starts, of a source
+# that is not an isotropic point)
 MOVES = (
-    "moves where the light starts: a source-position derivative is not available in this version "
-    "(docs/explanation/known-limits.md)"
+    "moves where the light starts, and the source is not an isotropic point: the moving-source method does not cover "
+    "it (docs/explanation/position-derivatives.md)"
 )
 
 
