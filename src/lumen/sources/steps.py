@@ -31,7 +31,7 @@ import jax
 import jax.numpy as jnp
 
 from lumen._core import rng
-from lumen._core.safe import safe_div
+from lumen._core.safe import ratio, safe_div
 from lumen.params import Param
 from lumen.record import Photons
 from lumen.rules.choices import DEFENSIVE_SHARE
@@ -68,6 +68,13 @@ def _steps(e, u, samples):
     cdf = jnp.cumsum(e)
     i = lit(jnp.searchsorted(cdf, u * cdf[-1], side="right"), e)
     return i, safe_div(jnp.sum(e), samples * e[i])
+
+
+def _density(n0, n1, f):
+    """Return the density of a Cherenkov photon's place f on its step (normalised on (0, 1)): G4Cerenkov's, linear
+    between the photon numbers at the step's ends ``n0``, ``n1`` (``along_step``); uniform where both are 0."""
+    tot = n0 + n1
+    return jnp.where(tot > 0.0, 2.0 * (n0 + f * (n1 - n0)) / jnp.where(tot > 0.0, tot, 1.0), 1.0)
 
 
 def _labels(v, i, n):
@@ -132,14 +139,22 @@ class CherenkovSteps(Source):
         axis = (b - a) / jnp.where(length > 0.0, length, 1.0)[:, None]
         tab = (index.energy, index.value)
         lo, hi = bounds(tab)
-        b0, b1 = sg(v["beta_start"]), sg(v["beta_end"])
-        n0, n1 = (
-            jax.vmap(lambda x: photons_per_length(tab, x))(b0),
-            jax.vmap(lambda x: photons_per_length(tab, x))(b1),
-        )
-        f = along_step(rand["pos"][:, 0], n0[i], n1[i])  # G4Cerenkov's place along the step
+        b0, b1 = v["beta_start"], v["beta_end"]
+
+        def per_length(bs, tb):
+            return jax.vmap(lambda x: photons_per_length(tb, x))(bs)
+
+        n0, n1 = per_length(b0, tab), per_length(b1, tab)
+        # G4Cerenkov's place along the step, drawn at the reference speeds and weighted by the live density over it. A
+        # step that ends below threshold at the reference has a density falling to 0 there, so a photon's weight is not
+        # bounded; such steps carry so little light that the run's noise does not see it (a slowing muon in 1 mm to
+        # 10 cm steps, live speeds 1 % off the reference's: the weights' relative variance is below 4e-4, 3 %: 6e-3)
+        tab_r = (sg(ref[self.reads()[0]].energy), sg(ref[self.reads()[0]].value))
+        n0r, n1r = per_length(sg(ref["beta_start"]), tab_r), per_length(sg(ref["beta_end"]), tab_r)
+        f = along_step(rand["pos"][:, 0], n0r[i], n1r[i])
         x, d, lam, w, er, _ = jax.vmap(lambda u_, j: cone(u_, tab, a[j], axis[j], length[j], beta[j], q[j], lo, hi,
                                                           1.0))(dict(rand, pos=f[:, None]), i)  # fmt: skip
+        w = w * ratio(_density(n0[i], n1[i], f), _density(n0r[i], n1r[i], f))
         vel = C_VACUUM * (b0[i] + f * (b1[i] - b0[i]) * 0.5)
         t, pol = t0[i] + f * path[i] / vel, jnp.stack([er, jnp.zeros_like(er)], 1)
         if (

@@ -7,6 +7,10 @@ now, and what to do.
 
 ### Results that change
 
+- **`CherenkovSteps` with `reference=` draws a photon's place along its step at the reference speeds**, as every other
+  random choice, and weights it to the live ones: a difference of runs at one reference keeps its photons. Without a
+  reference the photons are the same (on a GPU to the last bits).
+
 - **`hits_nll` and `expected_hits.p_hit`: a window that is not recorded holds its length.** The probability of no
   recorded hit in an interval is exact (`lumen.readout.hits`, the module docstring); it was exp(-Lambda_r), which took
   the time of a window below threshold as free. Super-K (window 200 ns, 26 % of single photoelectrons not recorded)

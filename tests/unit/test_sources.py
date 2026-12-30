@@ -488,6 +488,28 @@ def test_a_step_s_cherenkov_photons_are_placed_as_g4cerenkov_places_them():
     assert float(ch.along_step(jnp.float32(0.3), 2.0, 2.0)) == pytest.approx(0.3)
 
 
+def test_a_step_s_places_are_drawn_at_the_reference_speeds():
+    """With the reference held and the speeds moved, every photon keeps its place and carries the live density over the
+    one it was drawn from (``along_step``'s)."""
+    from lumen.sources import cherenkov as ch
+
+    a, one, L, tab = np.zeros((1, 3)), np.ones(1), 0.01, FLAT(1.4)
+    src = S.CherenkovSteps("W", start=a, end=a + [0.0, 0.0, L], t_start=0 * one, t_end=one, beta_start=0.95 * one,
+                           beta_end=0.76 * one, charge=one)  # fmt: skip
+    ref = {"materials/W/RINDEX": tab}
+    base = src.emit(ref, KEY, 4096)
+    held = src.emit(ref | {"source/beta_end": 0.80 * one}, KEY, 4096, reference=ref)
+    np.testing.assert_array_equal(np.asarray(held.x), np.asarray(base.x))
+    f = np.asarray(held.x, np.float64)[:, 2] / L
+
+    def density(b1):
+        n0, n1 = (float(ch.photons_per_length((tab.energy, tab.value), b)) for b in (0.95, b1))
+        return 2.0 * (n0 + f * (n1 - n0)) / (n0 + n1)
+
+    w = np.asarray(held.w, np.float64) * density(0.76) / density(0.80)  # one weight, the index being constant
+    np.testing.assert_allclose(w, w[0], rtol=1e-5)
+
+
 def test_scintillation_reads_three_components_and_one():
     """G4Scintillation 11: three components with SCINTILLATIONCOMPONENT3 (shares y_i / s), one with only the first."""
     m = "materials/LS/"
