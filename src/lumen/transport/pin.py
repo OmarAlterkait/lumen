@@ -18,7 +18,8 @@ with the source. The weight takes exp(div V + h . V), h the drawn density's log 
   term out (docs/explanation/position-derivatives.md): so its radius is small.
 - The wall factor holds an end that meets the next wall: a co-moving share there would leave the scattering / wall
   switch's own term out.
-- c is ONE function of the chain's variables, so r is measured at the moved u.
+- c is ONE function of the chain's variables, so r is measured at the moved u, the origin's motion with u included
+  (``Chain.Ao``: a sharp cone's place): an origin held at the sample gives the divergence a spurious term.
 - J is inverted only where its determinant is resolved against J's own size (columns not parallel) and against the
   motions that formed them (``PIN_DET_REL``): an end that does not move with the variables, a path that retraces itself
   to the origin, co-moves.
@@ -165,6 +166,10 @@ def near_focus(J, m, r, ch, anchor=False):
         return w @ w @ (3.0 * unit - 2.0 * w) if jnp.ndim(z) else w * w * (3.0 - 2.0 * w)
 
     near, low = on & (lo < top), lo < 1.0
+    # both let go (P = 0): nothing reads the eigenvalues, as above. An anchor ~1e-7 m from the chain's origin has both
+    # near 0 and equal to rounding, where the derivative's 1 / gap^2 leaves float32: inf times ph = 0
+    both = hi < 1.0
+    K, lo, hi = jnp.where(both, one, K), jnp.where(both, 0.0, lo), jnp.where(both, 1.0, hi)
     split = (lo < 1.0) | (hi > top)  # the eigenvalues in different pieces: P by their projectors
     gap = jnp.where(split & (hi > lo), hi - lo, 1.0)
     ph = jnp.where(hi < 1.0, 0.0, jnp.where(hi > top, 1.0, held(jnp.clip(hi, 1.0, top))))
@@ -212,6 +217,7 @@ def surface_reference(ch, d, Y, Y2, y, n, on, motion, r0, anchor=False):  # noqa
     dr = [jnp.where(on, a, 0.0) for a in dr]
     y0 = jnp.where(on, y0, x0)
     Ys = [jnp.where(on, a, 0.0) for a in Ys]
+    Xo = [jnp.where(on, sg(ch.Ao[:, k]), 0.0) for k in range(2)]
     scale = sg(motion[0] * motion[1])
     ok = _inv2(M, scale)[1] & on
     M = jnp.where(ok, M, jnp.eye(2, dtype=M.dtype))  # a singular, vanishing or overflowing J: no inverse (masked)
@@ -221,7 +227,7 @@ def surface_reference(ch, d, Y, Y2, y, n, on, motion, r0, anchor=False):  # noqa
     Yo, one = jnp.stack(Ys, 1), jnp.eye(2, dtype=M.dtype)
 
     def dist(v):
-        return _dist(y0 + Ys[0] * v[0] + Ys[1] * v[1] - x0)
+        return _dist(y0 + (Ys[0] - Xo[0]) * v[0] + (Ys[1] - Xo[1]) * v[1] - x0)
 
     def focus(v):  # the end's whole motion: a curved surface's tangent plane turns with v
         J, dv = tube(held, ds, Yo, Y2o, v)
@@ -262,6 +268,7 @@ def volume_reference(ch, x, d, s, on, r0, sn=None, tex=None):  # noqa: PLR0913, 
     """
     s = jnp.where(on & jnp.isfinite(s), s, 0.0)  # off: no arithmetic on a masked free path (see surface_reference)
     A, B, CA, CB = ch.A, ch.B, sg(ch.CA), sg(ch.CB)
+    Ao = jnp.where(on, sg(ch.Ao), 0.0)  # the origin's columns: the distance to it at the moved u (surface_reference)
     fin = jnp.all(jnp.isfinite(sg(A))) & jnp.all(jnp.isfinite(sg(B))) & jnp.all(jnp.isfinite(CA)) \
         & jnp.all(jnp.isfinite(CB)) & jnp.all(jnp.isfinite(sg(x))) & jnp.all(jnp.isfinite(sg(d)))  # fmt: skip
     on = on & fin
@@ -313,7 +320,7 @@ def volume_reference(ch, x, d, s, on, r0, sn=None, tex=None):  # noqa: PLR0913, 
     e_f = T @ jnp.where(T_on, T[2], ds_)  # the coordinate the free path holds whatever u does (frame T)
 
     def dist(v):
-        return _dist(y0 + (As + s * Bs) @ v[:2] + ds_ * v[2] - x0)
+        return _dist(y0 + (As + s * Bs - Ao) @ v[:2] + ds_ * v[2] - x0)
 
     def focus(v, m):  # m the end's motion (frame T)
         dv = ds_ + Bs @ v[:2]

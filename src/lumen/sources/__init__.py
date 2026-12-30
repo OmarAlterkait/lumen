@@ -5,8 +5,8 @@
 
 Weights sum in expectation to the source's photons; fields are traced parameters ``source/<field>``; a field that moves
 where the light starts (``Source.MOVING``) has a derivative (the moving-source method,
-``lumen.transport.moving_source``) for a source with isotropic directions (``Source.isotropic``), and none
-for the others.
+``lumen.transport.moving_source``) for a source with isotropic directions (``Source.isotropic``) or on a sharp Cherenkov
+cone (``Source.cone``), and none for the others.
 A source of your own is one function, ``@lumen.source`` (``lumen.sources.function``).
 """
 

@@ -26,7 +26,8 @@ C++/OpenMP on the CPU; exact sums), and the GPU is expected where the environmen
 ``JAX_PLATFORMS=cuda``, Slurm's GPU variables); "cpu": the same on the CPU (tallymap's CPU
 target; on a GPU machine the loop's inputs are put on the CPU and its outputs back, ``on_device``); "xla": tallymap's
 plain-JAX backend, the same exact sums.
-Photon ``i`` uses the key ``fold_in(key, first_id + i)``.
+Photon ``i`` uses the key ``fold_in(key, first_id + i)`` (a sharp cone's boundary pair's second side its first
+side's: ``lumen.record.EdgeRow.mate``).
 tallymap's own names stay in this file.
 
 On the kernel backend the item is one top-level loop, so tallymap refills a lane per step (``SCHEDULE``): a photon's
@@ -326,6 +327,12 @@ def _health_sums(h, backend):
     return dict(tm.vmap(item, outputs=outputs, in_axes=0, backend=backend)(h).outputs)
 
 
+def _stream(pid, edge):
+    """Return the id whose key a row's transport draws from: its own, or a sharp cone's boundary pair's second side its
+    first side's (``lumen.record.EdgeRow.mate``: the pair at common random numbers)."""
+    return pid if edge is None or edge.mate is None else pid - edge.mate.astype(jnp.int32)
+
+
 def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR0913 -- the launch's operands
     model, max_vertices, diagnostics, backend, fields, capacity = static
     model, diagnostics = model(), tuple(dg() for dg in diagnostics)  # by their structures (``trace``)
@@ -340,7 +347,7 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
 
     def item(tl, x, b):
         o, k, fid = b
-        pkey = rng.photon_key(k, fid + x["id"])
+        pkey = rng.photon_key(k, _stream(fid + x["id"], x["row"].edge))
         w0 = x["row"].w  # the row's weight: the photon carries its weight relative to it (starting at 1)
 
         # the start's operands are only what it reads (the navigator): the cond that
@@ -381,7 +388,9 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
         live = lambda c: ~c[3] | (c[0].alive & (c[0].vertex < max_vertices))  # noqa: E731
         acc0 = jnp.zeros(len(HEALTH), jnp.float32)
         ph, tl, _, _, acc = jax.lax.while_loop(live, body, (ph0, tl, mem0, jnp.bool_(False), acc0))
-        rec = dict(vertices=ph.vertex, health=_photon_health(acc, ph, w0))
+        edge = x["row"].edge  # a boundary row is not a photon: no health (``lumen.record.EdgeRow``)
+        rec = dict(vertices=ph.vertex, health=_photon_health(acc, ph, w0 if edge is None else
+                                                             jnp.where(edge.on, 0.0, w0)))  # fmt: skip
         if model.analog:
             a = ph.analog
             rec = (
@@ -708,13 +717,16 @@ def trace(model, ops, rows, key, *, fields, capacity, max_vertices=MAX_VERTICES,
             "run: give the rows' analog weights (analog=) exactly when the model carries the analog photon"
         )
     first = jnp.asarray(first_id, jnp.int32)
-    rows = rows._replace(x=rows.x if model.step.moving_source else _START(rows.x), d=_DIRECTION(rows.d))
+    moving = model.step.moving_source
+    cone = moving and rows.chain is not None  # a sharp cone's rows: the method holds them through (place, azimuth)
+    rows = rows._replace(x=rows.x if moving else _START(rows.x), d=rows.d if cone else _DIRECTION(rows.d))
     return on_device(backend, lambda *a: _LOOP(static, *a), ops, rows, key, first, n_active, analog)
 
 
 # a tangent on where the photons start is differentiated only by the moving-source method (a step compiled with it,
 # ``lumen.transport.moving_source``, which holds every vertex): the plain step's pathwise derivative of a moving start
-# misses every edge a sliding path crosses; a tangent on their directions by neither
+# misses every edge a sliding path crosses; a tangent on their directions by neither, except a sharp cone's (its
+# direction a function of its axis and its drawn azimuth: the method's chain on place and azimuth, ``Photons.chain``)
 _START = refusing(
     "run: a tangent on the photons' start positions reaches a photon step without the moving-source "
     "method (its pathwise derivative misses every edge a sliding path crosses): take a source-position "

@@ -129,8 +129,9 @@ def start(row: Photons, vol, cls, *, gen=False, position=F32, moving=False) -> P
 
     The row carries ``pol`` (a source's rows always do). The optional part exists only when asked for: ``gen`` (the
     re-emission count, 0 at the start), ``moving`` (the moving-source chain: every row a moving run emits has an
-    isotropic direction, ``lumen.sources.Source.isotropic``). The reference weight starts at the weight.
-    ``position``: the position's dtype, the navigator's precision (every other field is float32).
+    isotropic direction, ``lumen.sources.Source.isotropic``, or a sharp cone's ``Photons.chain``; a boundary row on a
+    face starts on it: ``EdgeRow.srf``). The reference weight starts at the weight. ``position``: the position's dtype,
+    the navigator's precision (every other field is float32).
     """
     x, d = jnp.asarray(row.x, position), jnp.asarray(row.d, F32)
     pol = jnp.asarray(row.pol, F32)
@@ -141,5 +142,21 @@ def start(row: Photons, vol, cls, *, gen=False, position=F32, moving=False) -> P
                   alive=jnp.asarray(True), vertex=jnp.asarray(0, I32), er=pol[0], ei=pol[1], vol=jnp.asarray(vol, I32),
                   srf=srf, sn=sn, nz=jnp.asarray(0, I32), cls=jnp.asarray(cls, I32),
                   gen=jnp.asarray(0, I32) if gen else None,
-                  chain=moving_source.drawn_start(x.astype(F32), d) if moving else None,
+                  chain=_chain(row, x.astype(F32), d) if moving else None,
                   edge=row.edge if moving else None)  # fmt: skip
+
+
+def _chain(row, x, d):
+    """Return a moving run's first chain of a row: its direction's tangent variables (an isotropic row), or (place,
+    azimuth) on its cone (``Photons.chain``, ``moving_source.cone_start``)."""
+    if row.chain is None:
+        return moving_source.drawn_start(x, d)
+    from lumen.surfaces import polar
+
+    c = row.chain
+    a = jax.lax.stop_gradient(c.axis)
+
+    def state(dd):
+        return polar.cherenkov(dd, a), jnp.zeros(3, F32)
+
+    return moving_source.cone_start(x, d, c.axis, c.hf, c.tf, state)

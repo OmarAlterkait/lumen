@@ -511,7 +511,7 @@ sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).
 ## 34. Source-position derivatives by the moving-source method (replaces the 2026-11-20 removal)
 
 **Decision.** A tangent on a field that moves where the light starts (`Source.MOVING`) runs the moving-source method for a
-source whose photons are isotropic (`Source.isotropic`). One rule:
+source whose photons are isotropic (`Source.isotropic`) or on a sharp cone about a segment (`Source.cone`). One rule:
 every sampled density is read on the variables it was drawn on, at a point held where it was drawn. Three parts: the
 chain and its pinned ends (`transport/moving_source.py`, `pin.py`), the drawn outcomes read at them (`surface_event.py`,
 `medium.py`), and, for a source along segments, the emission layer (`emission.py`). First derivatives only.
@@ -543,10 +543,18 @@ from the wall and the sensor's rim; with the shares 1.00 at every size from 1 cm
 their costs do. A surface end's ball leaves out the edges inside it, and only a track that crosses a surface needs it
 (SBND's cathode, noise variance at 1 mm / 1 cm / 5 cm: 5-12 / 1.2-2 / 1). A free-path end's meets no edge the wall factor
 does not hold, and its noise variance falls as 1 / radius: 5 cm to 70 cm takes a factor 8 to 10 off a Super-K point's
-in the bulk, the slopes unchanged. Not kept: the distance to the nearest
+in the bulk, and 14 to 15 off a Cherenkov track's across its axis, the slopes unchanged. Not kept: the distance to the nearest
 surface (it switches the surface taper off, and a crossing track has no finite variance); a radius from the distance
 along the ray (it jumps where the ray passes a structure's outline: a term of its own); the end's distance to the edges
 of the face it is on (a sensor flush in a wall is an edge its face does not have).
+
+**A sharp cone** has one direction variable, so its first vertex is held through (place on the segment, azimuth). That
+moves the place, so the segments' ends, crossings and joints all carry a flux; half of the photon pairs are rows there
+(`CONE_BOUNDARY_SHARE`). The best share and the best draw among the boundaries depend on the derivative's own moments,
+which no value of the run carries: both are the minimax choice (at most twice the best one's variance). The two sides
+of a joint are a photon pair at common random numbers, so they cancel photon by photon where the steps agree. No joint
+is taken as agreeing from its axes: steps of one axis and different speeds have different cones, and a shortcut that
+skipped them had 25 times the noise; without it collinear steps are as good as their one segment (0.8-1.1 in noise).
 
 **Crossings in float64.** Whether a joint lies on a face, and on which side, is decided by the float64 navigator, in its
 own 64-bit scope, on the host; the photons stay float32. Float32 margins (up to 6 um) placed joints on the wrong side of
@@ -566,7 +574,8 @@ WCTE, IWCD and ANNIE give non-finite derivatives.
 660) and its slope was 0.933 +- 0.005, but a convex PMT that stretches a beam in one direction then looks like a focus in
 the other, and Super-K's sd near the wall rose from 0.7 to 44. A bound on the turn of the ray instead of the width: it
 depends on the detector's size (one PMT 15 m away passes 100). Letting stretched paths co-move instead of dropping them:
-WCTE's total came out at 1e19.
+WCTE's total came out at 1e19. A different draw among a list's joints: the noise is the number of joints whose sides disagree (it saturates by a
+turn of 1e-4 rad), not their allocation.
 
 **Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree. Positions under
 `jax.jit`: the walk's output has a data-dependent size, so it needs a fixed room per segment and a host callback.

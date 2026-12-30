@@ -29,7 +29,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.MadeRecipe.groups` | `property` |  |
 | `lumen.MadeRecipe.inputs` | `property` |  |
 | `lumen.Param` | `(unit, range, shape, default, method, note)` | A parameter's declaration: its unit, allowed range, shape, default, gradient method and a note. |
-| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): its derivative is the moving-source method's, for the sources it covers (``Source.isotropic``). |
+| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): its derivative is the moving-source method's, for the sources it covers (``Source.isotropic``, ``Source.cone``). |
 | `lumen.Param.available` | `property` | Return whether its derivative is available (a method neither pending nor "none"). |
 | `lumen.Param.value` | `(self)` | Return the default: a float, or a float32 array of the declared shape (None without a default). |
 | `lumen.Params` | `(values: 'dict', spec: 'Mapping', layers: 'dict')` | An immutable mapping of parameter values with their declared spec and the layer each value came from. |
@@ -39,7 +39,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Params.scale` | `(self, key, factor) -> 'Params'` | Return a copy with a key's values multiplied by ``factor`` (a table's values, not its energies). |
 | `lumen.Params.merged` | `(self, values: 'dict', spec: 'Mapping', layer: 'str') -> 'Params'` | Return a copy with new keys (their values and Param) from one layer; a key already here keeps its own. |
 | `lumen.Params.with_layer` | `(self, values: 'dict', layer: 'str') -> 'Params'` | Return a copy with several values replaced by one layer (a calibration, sensor defaults). |
-| `lumen.Photons` | `(x: ForwardRef('jax.Array'), d: ForwardRef('jax.Array'), t: ForwardRef('jax.Array'), lam: ForwardRef('jax.Array'), w: ForwardRef('jax.Array'), pol: ForwardRef('jax.Array \| None') = None, label: ForwardRef('jax.Array \| None') = None, edge: ForwardRef('EdgeRow \| None') = None)` | n photons (a batch, one row each); ``pol`` and ``label`` are optional. |
+| `lumen.Photons` | `(x: ForwardRef('jax.Array'), d: ForwardRef('jax.Array'), t: ForwardRef('jax.Array'), lam: ForwardRef('jax.Array'), w: ForwardRef('jax.Array'), pol: ForwardRef('jax.Array \| None') = None, label: ForwardRef('jax.Array \| None') = None, chain: ForwardRef('ChainStart \| None') = None, edge: ForwardRef('EdgeRow \| None') = None)` | n photons (a batch, one row each); ``pol`` and ``label`` are optional. |
 | `lumen.Recipe` | `(name, detector_volume, groups, decisions, inputs, sensor_columns, material_keys, precision)` | A detector's recipe (see the module docstring). |
 | `lumen.Recipe.apply` | `(self, df: 'schema.DetectorFile', inputs: 'dict \| None' = None)` | Return the ImportResult of a detector file read from its source under this recipe. |
 | `lumen.SensorGroup` | `(name, rule, lv, lv_pattern, settings, readout, where, values)` | One group of sensors: the logical volume(s) it binds, the counting rule, its settings and its value set. |
@@ -308,11 +308,15 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 |---|---|---|
 | `lumen.sources.PREFIX` | `str` | a value |
 | `lumen.sources.CherenkovSegment` | `(label, material, start, direction, length, beta, charge, time)` | A charge ``charge`` (e) from ``start`` (m) along the unit ``direction`` for ``length`` (m) at ``beta``, at ``start`` at ``time`` (ns), in ``material``; its light over the RINDEX table's span. |
+| `lumen.sources.CherenkovSegment.cone` | `property` | Return True: every photon is on the sharp cone about the segment (``Source.cone``). |
 | `lumen.sources.CherenkovSegment.reads` | `(self) -> 'tuple'` | Return the medium's RINDEX key. |
-| `lumen.sources.CherenkovSegment.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring). |
+| `lumen.sources.CherenkovSegment.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); with the segment's visible crossings (``CROSSINGS``, a moving run) its first chains on (place, azimuth) and a share of boundary rows (``cone_rows``). |
+| `lumen.sources.CherenkovSegment.emission_segments` | `(self, v)` | Return the segment the light is emitted along (start (1, 3), end (1, 3), lit (1,)) at the values ``v`` (``lumen.transport.emission.crossings`` walks it). |
 | `lumen.sources.CherenkovSteps` | `(label, material, start, end, t_start, t_end, beta_start, beta_end, charge, step_length)` | A step dump's Cherenkov light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m, ``t_start``, ``t_end`` (n,) ns, ``beta_start``, ``beta_end`` (n,), ``charge`` (n,) e, ``step_length`` (n,) m or None; its light over the RINDEX table's span. |
+| `lumen.sources.CherenkovSteps.cone` | `property` | Return True: every photon is on the sharp cone about its step (``Source.cone``). |
 | `lumen.sources.CherenkovSteps.reads` | `(self) -> 'tuple'` | Return the medium's RINDEX key. |
-| `lumen.sources.CherenkovSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``, with a defensive share (``_proposal``). |
+| `lumen.sources.CherenkovSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``, with a defensive share (``_proposal``); with the steps' visible crossings (``CROSSINGS``, a moving run) its first chains on (place, azimuth) and a share of boundary rows (``cone_rows``). |
+| `lumen.sources.CherenkovSteps.emission_segments` | `(self, v)` | Return the steps the light is emitted along (starts (N, 3), ends (N, 3), lit (N,): a step with charge, chord and speed) at the values ``v`` (``lumen.transport.emission.crossings`` walks them). |
 | `lumen.sources.FromArrays` | `(label, position, direction, time, lam, weight, polarisation)` | Photons from arrays (see the module docstring); emits rows first_id .. first_id + n - 1. |
 | `lumen.sources.FromArrays.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the rows (``key`` and ``samples`` are not used). |
 | `lumen.sources.FunctionSource` | `(label, fn, name, declared)` | A source given as one function (see the module docstring); hashed by its function and declaration. |
@@ -337,6 +341,7 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 | `lumen.sources.Source` | `(label)` | The base of every source; ``FIELDS``: {field: lumen.Param}, ``MOVING``: those that move it (``Param.moves``). |
 | `lumen.sources.Source.MOVING` | `property` | Return the fields that move where the light starts (declared ``method="moving_paths"``). |
 | `lumen.sources.Source.isotropic` | `property` | Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the moving-source method then differentiates the ``MOVING`` fields (default False: refused). |
+| `lumen.sources.Source.cone` | `property` | Return whether every photon lies on a sharp cone about the segment it is emitted along (its place drawn along the segment, its azimuth uniform; ``Photons.chain``): the moving-source method then differentiates the ``MOVING`` fields through (place, azimuth), the emission layer adding the flux through the segments' ends and crossings (default False). |
 | `lumen.sources.Source.check` | `(self, params=None) -> 'None'` | Check the source before a simulation (a source function's output at first use); its values are checked with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``). |
 | `lumen.sources.Source.spectra` | `(self) -> 'tuple'` | Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/"). |
 | `lumen.sources.Source.emission_segments` | `(self, v)` | Return the straight segments the source emits along at the values ``v`` (starts (N, 3), ends (N, 3), lit (N,) bool), whose visible crossings the emission layer walks in a moving run (``lumen.transport.emission.crossings``), None for a source that emits at points or from rows (the default). |

@@ -48,7 +48,8 @@ class Source:
     ``prefix``: its keys' prefix; ``check(params)``: checks run once before a simulation. A tangent on a ``MOVING``
     field runs the moving-source method (``lumen.transport.moving_source``) where the source's photons have isotropic
     directions (``isotropic``: the method holds each photon's first vertex through its direction's two drawn
-    variables). Elsewhere (a beam, a Cherenkov cone, given rows) it is refused (``GradientNotAvailable``).
+    variables) or lie on a sharp cone about a segment (``cone``: through its place along the segment and its azimuth).
+    Elsewhere (a beam, given rows) it is refused (``GradientNotAvailable``).
     """
 
     FIELDS: ClassVar[dict] = {}
@@ -64,6 +65,14 @@ class Source:
     def isotropic(self) -> bool:
         """Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the
         moving-source method then differentiates the ``MOVING`` fields (default False: refused)."""
+        return False
+
+    @property
+    def cone(self) -> bool:
+        """Return whether every photon lies on a sharp cone about the segment it is emitted along (its place drawn along
+        the segment, its azimuth uniform; ``Photons.chain``): the moving-source method then differentiates the
+        ``MOVING`` fields through (place, azimuth), the emission layer adding the flux through the segments' ends and
+        crossings (default False)."""
         return False
 
     def check(self, params=None) -> None:
@@ -124,13 +133,13 @@ class Source:
         return base.merged({PREFIX + f: getattr(self, f) for f in fs}, spec, f"source {type(self).__name__}")
 
     def _differentiable(self, f, crossed: bool = True) -> bool:
-        return self.FIELDS[f].available and (f not in self.MOVING or (self.isotropic and crossed))
+        return self.FIELDS[f].available and (f not in self.MOVING or ((self.isotropic or self.cone) and crossed))
 
     def emit(self, params, key, n: int, first_id=0, samples=None, *, reference=None):
         """Return the Photons of photons ``first_id .. first_id + n - 1`` of ``samples`` (default n).
 
         Their weights sum in expectation to the source's photons over the ``samples``. A tangent on a ``MOVING`` field
-        of a source not isotropic or with emission segments (whose derivative needs their visible
+        of a source neither isotropic nor a cone or with emission segments (whose derivative needs their visible
         crossings, which only ``lumen.simulate`` finds: ``emitter``), or on a field declared without a derivative
         (method "none"), raises ``GradientNotAvailable``. Every random choice
         (a wavelength from a spectrum, a component, a step) is drawn at ``reference`` (values of the same keys and
@@ -177,7 +186,7 @@ class Source:
         name = type(self).__name__
         # whether it has segments, from their shapes alone (computing them would compile per number of rows)
         crossed = crossings is not None or jax.eval_shape(self.emission_segments, v) is None
-        why = UNCROSSED if not crossed and self.isotropic else ""
+        why = UNCROSSED if not crossed and (self.isotropic or self.cone) else ""
         held = {k: refusing(_refusal(f"{name}.{k}", d, why))
                 for k, d in self.FIELDS.items() if not self._differentiable(k, crossed)}  # fmt: skip
         v = {k: held[k](a) if k in held else a for k, a in v.items()}
@@ -305,11 +314,11 @@ def _pad_rows(v, ranks, lightless):
 
 
 # the one refusal of a source-position derivative (a tangent on a field that moves where the light starts, of a source
-# whose directions are not isotropic)
+# whose directions are neither isotropic nor a sharp cone)
 MOVES = (
-    "moves where the light starts, and the source's directions are not drawn isotropically (a beam, a Cherenkov cone, "
-    "given rows): the moving-source method cannot hold its photons' first vertex "
-    "(docs/explanation/position-derivatives.md)"
+    "moves where the light starts, and the source's directions are neither drawn isotropically nor on a sharp cone (a "
+    "beam, given rows): the moving-source method cannot hold its photons' first vertex (docs/explanation/"
+    "position-derivatives.md)"
 )
 # a source emitting along segments, emitted without their visible crossings (``Source.emit``, not ``lumen.simulate``)
 UNCROSSED = (

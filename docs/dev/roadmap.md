@@ -5,6 +5,9 @@ What is not built yet, with no release planned. A release that builds an item re
 
 - Refractive-index derivatives.
 - The shadow term of the source-position derivatives (an edge a path passes between two vertices).
+- A `CherenkovSteps` that takes its position derivative through longer straight pieces of itself and its light from
+  every step (docs/explanation/position-derivatives.md, "Cherenkov tracks made of short steps"): the user merges the
+  steps today.
 - An emission-time profile carried to the readout instead of drawn per photon (less noise in each time bin).
 - WLS2 (G4OpWLS2); the LUT, LUTDAVIS, dichroic and latent-facet finishes.
 - Sensor electronics other than PMTs: SiPMs (X-ARAPUCA), LAPPDs with strips; afterpulses, cross-talk, saturation.

@@ -151,8 +151,8 @@ def test_a_source_field_of_a_pending_method_is_refused_like_rindex():
 
 def test_a_source_position_derivative_passes_isotropic_rows_and_is_refused_elsewhere():
     """An isotropic Point's rows carry its position's tangent (the moving-source method runs in the transport); a beam
-    refuses it, with its reason, and so does a source emitting along segments outside simulate (a scintillation
-    segment's rows need its visible crossings)."""
+    refuses it, with its reason, and so does a source emitting along segments outside simulate (a sharp Cherenkov
+    cone's rows need its segment's visible crossings, as a scintillation segment's do)."""
 
     def total(x, direction):
         e = S.Point(x, n_photons=3.0, lam=400.0, direction=direction).emit(None, KEY, 64)
@@ -161,9 +161,13 @@ def test_a_source_position_derivative_passes_isotropic_rows_and_is_refused_elsew
     x0 = jnp.asarray([0.0, 0.0, 1.0], F32)
     t = jnp.asarray([0.0, 0.0, 1.0], F32)
     assert float(jax.jvp(lambda x: total(x, None), (x0,), (t,))[1]) == pytest.approx(3.0, rel=1e-6)
-    with pytest.raises(S.GradientNotAvailable, match="not drawn isotropically"):
+    with pytest.raises(S.GradientNotAvailable, match="neither drawn isotropically nor on a sharp cone"):
         jax.jvp(lambda x: total(x, (0.0, 0.0, 1.0)), (x0,), (t,))
-    # a source emitting along segments: its derivative needs the segments' visible crossings, found by simulate only
+    ch = S.CherenkovSegment("Water", length=0.1, beta=0.99)
+    # a source emitting along segments (a sharp cone's included): its derivative needs the segments' visible
+    # crossings, found by simulate only
+    with pytest.raises(S.GradientNotAvailable, match="visible crossings"):
+        jax.jvp(lambda x: ch.emit({"materials/Water/RINDEX": WATER, "source/start": x}, KEY, 8).x, (x0,), (t,))
     src, p, f, *_ = steps("scintillation")
     a0 = jnp.asarray(f["start"], F32)
     with pytest.raises(S.GradientNotAvailable, match="visible crossings"):
@@ -232,9 +236,9 @@ def test_cherenkov_derivatives():
     src, p = cherenkov()
     dq = jax.jvp(lambda q: src.emit({**p, "source/charge": q}, KEY, 64).w.sum(), (F32(1.0),), (F32(1.0),))[1]
     assert float(dq) == pytest.approx(2.0 * float(src.emit(p, KEY, 64).w.sum()), rel=1e-5)
-    for f in ("start", "beta"):
+    for f in ("start", "beta"):  # moving fields of a sharp cone: the moving-source method's, through simulate only
         x0 = jnp.asarray(getattr(src, f), F32)
-        with pytest.raises(S.GradientNotAvailable):
+        with pytest.raises(S.GradientNotAvailable, match="visible crossings"):
             jax.jvp(lambda x, f=f: src.emit({**p, f"source/{f}": x}, KEY, 8).x, (x0,), (jnp.ones_like(x0),))
 
 
@@ -324,6 +328,94 @@ def test_geant4_steps_cherenkov_yield_and_cone():
     np.testing.assert_allclose(w[w > 0], w[w > 0][0], rtol=1e-6)  # n constant: every lit draw tot / ((1 - e) M)
     cosines = np.asarray(e.d)[w > 0] @ d.T  # each photon with light on its step's cone
     assert np.all(np.min(np.abs(cosines - 1 / (beta * 1.4)), 1) < 3e-6)
+
+
+def no_crossing(m):
+    """A walk's record (``emission.crossings``) of m segments without a crossing or a face."""
+    none, vol, zero = jnp.full((m, 1), -1), jnp.zeros(m, jnp.int32), jnp.zeros((m, 3))
+    return dict(s=jnp.zeros((m, 1)), n=jnp.zeros((m, 1, 3)), count=vol, vb=none, va=none, v0=vol, v1=vol, srf=none,
+                srf0=none[:, 0], srf1=none[:, 0], n0=zero, n1=zero)  # fmt: skip
+
+
+@pytest.mark.parametrize("last", [0.6, 0.0], ids=["below threshold", "at rest"])
+def test_a_step_that_ends_dark_has_finite_light_and_derivatives(last):
+    """A moving run of a step that ends below threshold (its photons' density falls to 0 there), another starting where
+    it ends: the rows at that joint have no light from the first and finite chains, and the light and times have finite
+    derivatives in the speeds, at rest too (1 / beta), in forward and in reverse mode."""
+    x = np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.1], [0.05, 0.0, 0.2]])
+    p, n = {"materials/W/RINDEX": FLAT(1.4)}, 1 << 10
+
+    def photons(b1):
+        src = S.CherenkovSteps("W", start=x[:-1], end=x[1:], t_start=np.zeros(2), t_end=np.ones(2),
+                               beta_start=jnp.asarray([0.98, 0.98]), beta_end=b1, charge=np.ones(2))  # fmt: skip
+        return src.emitter(p, KEY, n, crossings=no_crossing(2))(0, n)
+
+    b1 = jnp.asarray([last, 0.97])
+    e = photons(b1)
+    if last > 0.0:  # (at rest its mean speed is dark too: the first step has no photon)
+        dark = np.asarray(e.edge.on) & np.all(np.asarray(e.x) == np.float32(x[1]), 1) & ~np.asarray(e.edge.mate)
+        assert dark.any() and np.all(np.asarray(e.w)[dark] == 0.0)
+    assert all(np.all(np.isfinite(np.asarray(a))) for a in (e.w, e.t, e.chain.hf, e.chain.tf))
+
+    def total(b):
+        q = photons(b)
+        return jnp.sum(q.w * (1.0 + q.t))
+
+    fwd, rev = np.asarray(jax.jacfwd(total)(b1)), np.asarray(jax.grad(total)(b1))
+    assert np.all(np.isfinite(fwd)) and np.all(fwd[1:] != 0.0)
+    np.testing.assert_allclose(rev, fwd, rtol=1e-3, atol=1e-3 * np.abs(fwd).max())
+
+
+def test_a_segment_at_rest_has_no_light_and_no_derivative():
+    """beta = 0: no light, and finite times and derivatives in the speed."""
+    p, n = {"materials/W/RINDEX": FLAT(1.4)}, 1 << 8
+
+    def total(b):
+        q = S.CherenkovSegment("W", length=0.1, beta=b).emitter(p, KEY, n, crossings=no_crossing(1))(0, n)
+        return jnp.sum(q.w * (1.0 + q.t))
+
+    for f in (total, jax.jacfwd(total), jax.grad(total)):
+        assert float(f(jnp.float32(0.0))) == 0.0
+
+
+def test_a_moving_cherenkov_step_list_keeps_its_source_photons_draws_and_weights():
+    """A moving run's step list (its crossings walked: none here) keeps every source photon's draw and weight, divided
+    by the source photons' share (1 - the boundary rows'), whatever the scale of the step choice's shares (every step
+    lit: the shares are the raw light, not normalised); the other photons are boundary rows at the steps' ends."""
+    from lumen.rules.choices import CONE_BOUNDARY_SHARE
+
+    _, p, f, _, _ = steps("cherenkov")
+    src = S.CherenkovSteps("W", **(f | dict(beta_start=np.full(5, 0.97), beta_end=np.full(5, 0.96))))
+    n, cr = 1 << 12, no_crossing(5)
+    plain, moving = src.emit(p, KEY, n), src.emitter(p, KEY, n, crossings=cr)(0, n)
+    on = np.asarray(moving.edge.on)
+    assert abs(on.mean() - CONE_BOUNDARY_SHARE) < 0.05  # the pairs that are rows
+    np.testing.assert_allclose(np.asarray(moving.w)[~on] * (1.0 - CONE_BOUNDARY_SHARE), np.asarray(plain.w)[~on],
+                               rtol=1e-6)  # fmt: skip
+    np.testing.assert_array_equal(np.asarray(moving.x)[~on], np.asarray(plain.x)[~on])
+    assert np.all(np.isfinite(np.asarray(moving.w)))
+
+
+def test_a_cone_s_rows_start_in_their_side_s_volume_whatever_the_source():
+    """The boundary rows of a segment and of a one-step list keep the volume and the face the walk gave them: a
+    row at a face stands for its own side's light (the segment's were dropped, so both sides of a face were read from
+    whichever volume its place fell in)."""
+    i32 = jnp.int32
+    end = lambda x: jnp.full(1, x, i32)  # noqa: E731
+    up = jnp.asarray([[0.0, 0.0, -1.0]])
+    cr = dict(s=jnp.full((1, 1), 0.05), n=up[None], count=end(1), vb=jnp.full((1, 1), 3, i32),
+              va=jnp.full((1, 1), 4, i32), v0=end(3), v1=end(4), srf=end(8)[None],
+              srf0=end(7), srf1=end(-1), n0=up, n1=0.0 * up)  # fmt: skip
+    one, a = np.ones(1), np.zeros((1, 3))
+    segment = S.CherenkovSegment("W", start=a[0], direction=(0.0, 0.0, 1.0), length=0.1, beta=0.97)
+    step = S.CherenkovSteps("W", start=a, end=a + [0.0, 0.0, 0.1], t_start=0 * one, t_end=one, beta_start=0.97 * one,
+                            beta_end=0.97 * one, charge=one)  # fmt: skip
+    for src in (segment, step):
+        e = src.emitter({"materials/W/RINDEX": FLAT(1.4)}, KEY, 1 << 12, crossings=cr)(0, 1 << 12)
+        on, z, vol, face = (np.asarray(v) for v in (e.edge.on, e.x[:, 2], e.edge.vol, e.edge.srf))
+        rows = {(round(float(p), 3), int(v), int(f)) for p, v, f in zip(z[on], vol[on], face[on], strict=True)}
+        assert rows == {(0.0, 3, 7), (0.05, 3, 8), (0.05, 4, 8), (0.1, 4, -1)}
+        assert np.all(vol[~on] == -1) and np.all(face[~on] == -1)
 
 
 def test_geant4_steps_scintillation_yield():

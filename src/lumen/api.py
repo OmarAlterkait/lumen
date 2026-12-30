@@ -901,14 +901,14 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         follows from which values carry a tangent (one ``custom_jvp`` rule, symbolic zeros kept). A tangent on a field
         (or ``source/<field>`` key) that moves where the light starts (``source.MOVING``: a position) runs the
         moving-source method (``lumen.transport.moving_source``) for a source with isotropic directions
-        (``source.isotropic``), with the exact walk (``Light.provenance`` speed "exact (source-position derivative)");
-        for any other source (a beam, a Cherenkov cone, given rows) it raises ``GradientNotAvailable``
-        (docs/explanation/position-derivatives.md); first derivatives only: a second derivative through a position (a
-        nested ``jax.jvp``, ``jax.hessian``) raises it. A
+        (``source.isotropic``) or on a sharp Cherenkov cone (``source.cone``), with the exact walk (``Light.provenance``
+        speed "exact (source-position derivative)"); for any other source (a beam, given rows) it raises
+        ``GradientNotAvailable`` (docs/explanation/position-derivatives.md); first
+        derivatives only: a second derivative through a position (a nested ``jax.jvp``, ``jax.hessian``) raises it. A
         value-only run and the primal of a derivative are the same, bitwise, except under a source-position derivative.
         Its primal is the moving-source run's own light: the exact walk with a share of the photons boundary rows of
         value 0, so the same expectation as a value run but other photons, and not the bits of an exact-walk value run
-        (``_jump=False``) either where a segment has rows (a crossing segment). A segment or step
+        (``_jump=False``) either where a segment has rows (a crossing segment, every sharp cone). A segment or step
         source's position derivative needs concrete positions outside the derivative (its segments' crossings are found
         on the host: not under ``jax.jit`` or a ``jax.vmap`` over the positions). A traced value must reach the run as a
         source field or in ``params`` (a source function closing over a tracer is refused). Traced values that a
@@ -1068,6 +1068,8 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
             end=fill.histogram_cells([x.layout for x in layouts if x.group is not None]) * ro.CELL_BYTES * copies,
         )
         size = size0 if chunk is not None or probes else plan.photons(size0, _row_bytes(emit) * copies)
+        least_rows = 2 if cross is not None and source.cone else 1  # a sharp cone's rows come in pairs: never split
+        size += size % least_rows  # (an odd chunk's launches: one row more)
         emit_rows = lambda first, count: _active(emit(first, size), count)  # noqa: E731
         first_rows = emit_rows(0, min(size, int(samples)))  # emitted once: the checks read it, the first launch runs it
         if jax.core.is_concrete(first_rows.t):  # float32 times resolve the time nodes (``check_times``)
@@ -1130,11 +1132,11 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                     continue
                 # (a wrapped count, need None, is a lower bound of 2 * slots: it keeps the halving's divisor positive)
                 appended = max(appended, 2 * slots) if need is None else appended
-                if chunk is not None or probes or size == 1:
+                if chunk is not None or probes or size == least_rows:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
                                       f"smaller chunk ({why()})") from None  # fmt: skip
-                size = max(1, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
+                size = max(least_rows, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
                 first_rows, cap = None, None
                 continue  # the same photons again, in launches of the size that fits
             first_rows = None

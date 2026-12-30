@@ -35,6 +35,9 @@ from lumen.units import C_VACUUM
 sg = jax.lax.stop_gradient
 F32, I32 = jnp.float32, jnp.int32
 LAYOUT = rng.Layout(path=1, channel=1, outcome=1, lobe=rng.LOBE_UNIFORMS, roulette=1, reemit=rng.REEMIT_UNIFORMS)
+# a sharp cone's boundary row's Deposit weights that are fates (``lumen.api.Health``), 0: it is not a photon
+EDGE_ZEROED = ("lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface", "rouletted",
+               "reweighted", "pushed", "unheld")  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -225,7 +228,9 @@ class PinnedEnd(NamedTuple):
     ``f`` weight factor; ``dist`` distance (m); ``wi``, ``er``, ``ei`` direction and Jones vector; ``dt`` time shift
     (ns); ``pr`` the continuing shares, ``detect`` the detect deposit; ``reach`` exp(-mu dist); ``att`` exp(-mu_abs
     dist); ``n`` normal; ``x`` the crossing point (m; the drawn point's value, the pinned point's derivative); ``jets``
-    the segment function's jets. Every value is the met crossing's: the pin carries only derivatives.
+    the segment function's jets; ``vf`` the source's place move (``moving_source.place_move``, value 0); ``free``: the
+    ray lies in the surface met, so the end is not held (``lumen.geometry.surface_id.in_face``). Every value is the met
+    crossing's: the pin carries only derivatives.
     """
 
     f: Any
@@ -241,6 +246,8 @@ class PinnedEnd(NamedTuple):
     n: Any
     x: Any
     jets: Any
+    vf: Any
+    free: Any
 
 
 class StepContext(NamedTuple):
@@ -388,9 +395,9 @@ def _pinned_end(model, ops, ph, sc):
 
     x32 = ph.x.astype(F32)
     G, G1, G2 = ms.jet(seg, x32, ph.d, chain)
-    pinned = q["hit"] & ph.alive
-    du, f = ms.surface_end(chain, ph.d, G["y"], q["normal"], [g["y"] for g in G1], [g["y"] for g in G2], pinned, G["t"],
-                          model.taper[0])  # fmt: skip
+    end, free = q["hit"] & ph.alive, geom.in_face(q, x32, ph.d)
+    du, f = ms.surface_end(chain, ph.d, G["y"], q["normal"], [g["y"] for g in G1], [g["y"] for g in G2], end, G["t"],
+                          model.taper[0], free)  # fmt: skip
     t_c = _held(sc.dist_att, ms.moved(sc.dist_att, jnp.where(sc.zero_ev, 0.0, ms.col(G1, "t")), du))
     wi_c = ms.moved(ph.d, chain.B, du)
     er_c, ei_c = ms.moved(ctx["er"], chain.Er, du), ms.moved(ctx["ei"], chain.Ei, du)
@@ -401,7 +408,7 @@ def _pinned_end(model, ops, ph, sc):
     m, ma = sc.mu, sc.mu_abs
     return PinnedEnd(f=f, dist=t_c, wi=wi_c, er=er_c, ei=ei_c, dt=jnp.sum(sg(chain.ht) * du), pr=ev_c.probs,
                      detect=ev_c.detect, reach=jnp.exp(-m * t_c), att=jnp.exp(-ma * t_c), n=n_c, x=x_c,
-                     jets=(G, G1, G2))  # fmt: skip
+                     jets=(G, G1, G2), vf=ms.place_move(chain, du), free=free)  # fmt: skip
 
 
 def _free_end(model, ops, ph, sc):
@@ -536,13 +543,13 @@ def _moved_outcome(model, ops, sc, out, sens):
     rule_ctx = se.RuleContext(tables=model.tables, pk=ops.params["surfaces"], row=sc.row, ctx=sc.ctx,
                               mu_tot=sc.mu + sc.mu_abs, v_g=sc.v_g, zero=sc.zero_ev)  # fmt: skip
     ch_d = se.propagate(sc.chain, (G, G1, G2), sc.os_, rule_ctx)
-    ch_f = ms.drawn_start(sg(x_hit).astype(F32), d_new, sens[0], E=(sens[1], sens[2]))
+    ch_f = ms.drawn_start(sg(x_hit).astype(F32), d_new, sens[0], E=(sens[1], sens[2]), vf=E.vf)
     dtime = jnp.where(delta_o, sc.dist_att / sc.v_g, E.dt + E.dist / sc.v_g)
     # the gauge of u re-anchored where the chain continues (value 0): the vertex just met pinned, every chain-carried
     # field moved with it, so the photon's own derivative stays O(1); the move's divergence kept on the chain (paid at
-    # the next end, times its co-moving share)
-    dua, DU = ms.anchor_field(ch_d, G["y"], G["n"], delta_o & ok, ms.motion(sc.chain, G["t"]), (sc.chain, sc.ctx["wi"]),
-                              model.taper[0])  # fmt: skip
+    # the next end, times its co-moving share). A ray in the face is not anchored: its crossing point has no slope
+    dua, DU = ms.anchor_field(ch_d, G["y"], G["n"], delta_o & ok & ~E.free, ms.motion(sc.chain, G["t"]),
+                              (sc.chain, sc.ctx["wi"]), model.taper[0])  # fmt: skip
     ch_d = ch_d._replace(DU=DU)
     x_hit = x_hit + jnp.sum(sg(ch_d.A) * dua, -1).astype(x_hit.dtype)
     d_new = ms.moved(d_new, ch_d.B, dua)
@@ -550,7 +557,8 @@ def _moved_outcome(model, ops, sc, out, sens):
     er_n, ei_n = ms.moved(er_n, ch_d.Er, dua), ms.moved(ei_n, ch_d.Ei, dua)
     dtime = dtime + jnp.sum(sg(ch_d.ht) * dua)
     ch_d = ms.regauge(ms.rebase(ch_d, dua))
-    far = ~(ms.widening(ch_d) <= MAGNIFICATION) & delta_o  # the chain is forgotten: its ray no longer moves
+    # the chain is forgotten, its ray no longer moves: too wide, or sent on from a point that left the face
+    far = (~(ms.widening(ch_d) <= MAGNIFICATION) | E.free) & delta_o
     div = jnp.where(far & jnp.all(jnp.isfinite(sg(ch_d.DU))), jnp.trace(ch_d.DU), 0.0)  # the vertex is its last end
     w_lobe = w_lobe * jnp.exp(div - sg(div))
     ch_d = jax.tree_util.tree_map(lambda a, b: jnp.where(far, a, b), ms.forget(ch_d), ch_d)
@@ -604,8 +612,9 @@ def _bulk(model, ops, ph, sc):
                           sn=q["normal"].astype(F32), outcome=jnp.int32(-1), er=er_n, ei=ei_n,
                           reemitted=b.reemitted, fates=fates, far=jnp.bool_(False)), \
             sg(sg(ph.wr) * w_r * b.yield_r * jnp.exp(-sc.mu_abs_r * L))  # fmt: skip
-    # the next chain carries the drawn direction's log-density gradient and the state's sensitivity to it
-    chain = ms.drawn_start(F.x, b.wo, b.sens[0], E=b.sens[1:]) if moving else None
+    # the next chain carries the drawn direction's log-density gradient and the state's sensitivity to it; the
+    # source's place move held from the free-path end that drew it
+    chain = ms.drawn_start(F.x, b.wo, b.sens[0], E=b.sens[1:], vf=F.vf) if moving else None
     return state.Next(x=x_s, d=b.wo, w=ph.w * w * rl * b.yield_w, cls=next_cls,
                       ok=jnp.bool_(True), lam=b.lam, dtime=dt0 + b.delay,
                       sn=q["normal"].astype(F32), outcome=jnp.int32(-1), er=b.er, ei=b.ei,
@@ -767,13 +776,31 @@ def step(model, ops, ph, key):
                   abandoned=af.abandoned, escaped=escaped, distance_cut=distance_cut, absorbed_bulk=a_bulk,
                   absorbed_surface=a_surf, rouletted=af.rouletted, reweighted=reweighted, pushed=pushed, unheld=unheld,
                   event=event, pair=pair, share=share, **local)  # fmt: skip
-    if tables.born_pair is not None:
-        ph2, dep = _born(model, ops, ph, ph2, dep)
+    return _row_rules(model, ops, ph, ph2, dep, sc.end)
+
+
+def _row_rules(model, ops, ph, ph2, dep, end):
+    """Return (photon, Deposit) of a step after its row's own rules: a photon born in a sensor volume (``_born``), a
+    sharp cone's boundary row (``_edge``; a moving run's, ``end`` its PinnedEnd)."""
+    born = jnp.bool_(False)
+    if model.tables.born_pair is not None:
+        ph2, dep, born = _born(model, ops, ph, ph2, dep)
+    if ph.edge is not None and ph.edge.flux is not None:  # (a deposit at the emission is at no end: no move yet)
+        dep = _edge(ph, dep, jnp.where(born, ph.chain.Vf, end.vf))
     return ph2, dep
 
 
+def _edge(ph, dep, vf):
+    """Return the Deposit of a sharp cone's boundary row (``Photon.edge``): its deposit times flux - vf (value 0: the
+    emission domain's boundary flux, ``lumen.transport.emission``), its fates 0 (not a photon's); any other row's as it
+    is. ``vf``: the source's place move at the step's end (a deposit at the emission, ``_born``'s: none moved yet)."""
+    on = ph.edge.on
+    zero = {k: jnp.where(on, 0.0, getattr(dep, k)) for k in EDGE_ZEROED}
+    return dep._replace(q=jnp.where(on, dep.q * (ph.edge.flux - vf), dep.q), **zero)
+
+
 def _born(model, ops, ph, ph2, dep):
-    """Return (photon, Deposit) of a step, a photon emitted inside a sensor volume counted at its emission.
+    """Return (photon, Deposit, born) of a step, a photon emitted inside a sensor volume counted at its emission.
 
     A sensor group counting by volume (Geant4's sensitive detector: every step in the volume, the first included;
     ``lumen.rules.sensors.counts_born``) deposits at its first step what its entry would detect (the entry's detect
@@ -810,7 +837,7 @@ def _born(model, ops, ph, ph2, dep):
                        reweighted=pick(zero, dep.reweighted),
                        **{k: pick(v, getattr(dep, k)) for k, v in local.items()},
                        share=None if dep.share is None else pick(ph.w * d, dep.share))  # fmt: skip
-    return ph2, dep
+    return ph2, dep, born
 
 
 def _sensor_dep(model, ops, dpre, q):

@@ -7,9 +7,9 @@ method moves the variables instead, by a field V (value 0) that holds each verte
 discontinuity stays fixed, and the weight takes the change of measure exp(div V + h . V), h the drawn density's log
 gradient. ONE rule: every sampled density is evaluated on the variables it was drawn on, at the moved point.
 
-A vertex whose direction is drawn starts a CHAIN with 2 free variables u (the direction's tangent coordinates). Through
-the deterministic outcomes after it (straight, refraction, mirror) the photon carries its path's sensitivities to u
-(``Chain``). At the chain's END (a deposit, the next drawn vertex) u is
+A vertex whose direction is drawn starts a CHAIN with 2 free variables u (the direction's tangent coordinates; a sharp
+cone's first: its place and azimuth). Through the deterministic outcomes after it (straight, refraction, mirror) the
+photon carries its path's sensitivities to u (``Chain``). At the chain's END (a deposit, the next drawn vertex) u is
 moved so that the end stays where it was drawn (``lumen.transport.pin``). Every correction is exactly 0 in value.
 
 Float32: u is re-anchored at every deterministic vertex (``anchor_field``, ``rebase``), a value-zero move that pins the
@@ -43,7 +43,14 @@ ANCHOR_COND = ANCHOR_ULPS * EPS32  # the anchor's 2x2 determinant, relative to |
 
 class Chain(NamedTuple):
     """The chain's sensitivities to its free variables u (see the module docstring); ``xo`` its live origin; ``DU``
-    (value 0) dU/du of the anchors' composed move U, which the next end that is not pinned pays (``anchor_field``)."""
+    (value 0) dU/du of the anchors' composed move U, which the next end that is not pinned pays (``anchor_field``);
+    ``Vf`` (value 0) the move of the source's place variable f its anchors made, and ``Lf`` (2,) df/du (0 unless the
+    chain's variables include f: a sharp cone's first chain, ``cone_start``). At an end with move du the source's f
+    moved by Vf + Lf . du (``place_move``): the flux of the field through the emission domain's boundary
+    (``lumen.transport.emission``); after a drawn vertex Vf is held at the move of the end that drew it. ``Ao``
+    (3, 2) d xo / du (values): 0 where the direction is drawn at a fixed point, the place's column where the origin
+    moves with u (a sharp cone's, ``cone_start``); the pins' taper measures the end's distance from the origin at the
+    moved u (``lumen.transport.pin``)."""
 
     A: jax.Array  # (3, 2) dx / du
     B: jax.Array  # (3, 2) dd / du
@@ -55,6 +62,9 @@ class Chain(NamedTuple):
     Ei: jax.Array  # (3, 2) d ei / du
     xo: jax.Array  # (3,)
     DU: jax.Array  # (2, 2) dU_i / du_j
+    Vf: jax.Array  # ()
+    Lf: jax.Array  # (2,)
+    Ao: jax.Array  # (3, 2) d xo / du (values)
     G: jax.Array  # (2,) its segments' squared widths along u0, summed (values; ``lumen.transport.pin.spread``)
     No: jax.Array  # (3,) |straight light's end columns|^2 at distance r: (No0 + r^2 No1, r^2 No2) (``pin.near_focus``)
     Q: jax.Array  # (2, 2) d u / d u0 (values): u0 the variables the chain started with (``regauge``)
@@ -62,7 +72,8 @@ class Chain(NamedTuple):
 
 
 class FreePathEnd(NamedTuple):
-    """The free path's end: weight factor, length s (m), direction, Jones vector, time shift dt (ns), position x (m)."""
+    """The free path's end: weight factor, length s (m), direction, Jones vector, time shift dt (ns), position x (m),
+    the source's place move ``vf`` (``place_move``)."""
 
     f: Any
     s: Any
@@ -71,6 +82,7 @@ class FreePathEnd(NamedTuple):
     ei: Any
     dt: Any
     x: Any
+    vf: Any
 
 
 def col(fs, k):
@@ -91,11 +103,12 @@ def sensitivity(state_fn, d):
     return tuple(sg(jnp.stack([t[c] for t in tans], 1)) for c in range(2))
 
 
-def drawn_start(x, d, g=None, E=None):
+def drawn_start(x, d, g=None, E=None, vf=None):
     """Return the chain of a direction d drawn from a density in solid angle at x.
 
     u are the tangent-plane coordinates of d(u) = unit(d + u1 e1 + u2 e2); g the drawing density's log gradient in
-    the outgoing direction (None: isotropic); E = (Er, Ei) the polarisation's sensitivity to the direction (None: none).
+    the outgoing direction (None: isotropic); E = (Er, Ei) the polarisation's sensitivity to the direction (None: none);
+    ``vf`` the source's place move held from the end that drew it (None: 0).
     """
     d = sg(d)
     e1, e2 = frames.basis(d)
@@ -104,8 +117,41 @@ def drawn_start(x, d, g=None, E=None):
     Er, Ei = (jnp.zeros((3, 2), d.dtype),) * 2 if E is None else E
     return Chain(A=jnp.zeros((3, 2), d.dtype), B=jnp.stack([e1, e2], 1), CA=jnp.zeros((3, 3), d.dtype),
                  CB=jnp.stack([-d, z3, -d], 1), h=h, ht=jnp.zeros(2, d.dtype), Er=Er, Ei=Ei, xo=x,
-                 DU=jnp.zeros((2, 2), d.dtype), G=jnp.zeros(2, d.dtype), No=jnp.ones(3, d.dtype).at[0].set(0.0),
+                 DU=jnp.zeros((2, 2), d.dtype), Vf=jnp.zeros((), d.dtype) if vf is None else jnp.asarray(vf, d.dtype),
+                 Lf=jnp.zeros(2, d.dtype), Ao=jnp.zeros((3, 2), d.dtype), G=jnp.zeros(2, d.dtype),
+                 No=jnp.ones(3, d.dtype).at[0].set(0.0),
                  Q=jnp.eye(2, dtype=d.dtype), L=jnp.zeros((), d.dtype))  # fmt: skip
+
+
+def cone_start(x, d, axis, hf, tf, pol):
+    """Return the chain of a photon drawn on a sharp cone about ``axis`` at place f along a segment: u = (f, phi).
+
+    ``axis`` = dx/df (the segment's direction times its length), d(phi) on the cone about it (dd/dphi = a x d, a the
+    unit axis; d2d/dphi2 = (a . d) a - d), ``hf`` d log(density of f)/df, ``tf`` d(emission time)/df, ``pol(d)`` the
+    Jones vector (er, ei) as a function of the direction (its phi-derivative along dd/dphi). Lf = (1, 0): the source's
+    place variable is u_1. The columns A, B are live (``jet``): a segment that turns or stretches moves them, unlike an
+    isotropic start's (its direction's tangent frame and A = 0 move with nothing).
+    """
+    ln = jnp.sqrt(jnp.sum(axis * axis))
+    a = axis / jnp.where(sg(ln) > 0.0, ln, 1.0)
+    b2 = jnp.cross(a, d)
+    ds, a_s, b2s = sg(d), sg(a), sg(b2)
+    z3, z = jnp.zeros(3, ds.dtype), jnp.zeros((), ds.dtype)
+    er1, ei1 = jax.jvp(pol, (ds,), (b2s,))[1]
+    ax, dx = sg(axis), jnp.sum(sg(axis) * ds)  # the place's width across the ray: the chain's first increment
+    G = jnp.zeros(2, ds.dtype).at[0].set(jnp.sum(ax * ax) - dx * dx)
+    return Chain(A=jnp.stack([axis, z3], 1), B=jnp.stack([z3, b2], 1), CA=jnp.zeros((3, 3), ds.dtype),
+                 CB=jnp.stack([z3, z3, jnp.sum(a_s * ds) * a_s - ds], 1), h=jnp.stack([sg(hf), z]),
+                 ht=jnp.stack([sg(tf), z]), Er=sg(jnp.stack([z3, er1], 1)), Ei=sg(jnp.stack([z3, ei1], 1)), xo=x,
+                 DU=jnp.zeros((2, 2), ds.dtype), Vf=z, Lf=jnp.stack([jnp.ones((), ds.dtype), z]),
+                 Ao=sg(jnp.stack([axis, z3], 1)), G=G,
+                 No=sg(jnp.stack([jnp.sum(ax * ax) - dx * dx, z, jnp.sum(b2s * b2s)])),
+                 Q=jnp.eye(2, dtype=ds.dtype), L=z)  # fmt: skip
+
+
+def place_move(ch, du):
+    """Return the source's place move at an end of the chain whose variables move by du: Vf + Lf . du (value 0)."""
+    return ch.Vf + jnp.sum(sg(ch.Lf) * du)
 
 
 def jet(f, x, d, ch):
@@ -185,13 +231,21 @@ def _anchor_share(ch, w0, ok, valid):
 
 
 def rebase(ch, du):
-    """Return the chain's first-order fields at u + du (A, B moved by CA, CB; value unchanged, du of value 0)."""
+    """Return the chain's first-order fields at u + du (A, B moved by CA, CB; value unchanged, du of value 0), the
+    source's place moved with it (``Vf``).
+
+    A chain whose second derivatives left float32 is forgotten after this (``widening``, ``forget``), by a ``where`` on
+    its columns: in reverse mode their zero cotangents would still meet CA, CB here (0 * inf). It is moved by du's
+    value only.
+    """
     CA, CB = sg(ch.CA), sg(ch.CB)
+    held = jnp.all(jnp.isfinite(CA)) & jnp.all(jnp.isfinite(CB))
+    dx = jnp.where(held, du, sg(du))
 
     def m(C):
-        return jnp.stack([C[:, 0] * du[0] + C[:, 1] * du[1], C[:, 1] * du[0] + C[:, 2] * du[1]], 1)
+        return jnp.stack([C[:, 0] * dx[0] + C[:, 1] * dx[1], C[:, 1] * dx[0] + C[:, 2] * dx[1]], 1)
 
-    return ch._replace(A=ch.A + m(CA), B=ch.B + m(CB))
+    return ch._replace(A=ch.A + m(CA), B=ch.B + m(CB), Vf=place_move(ch, du))
 
 
 def regauge(ch):
@@ -201,7 +255,7 @@ def regauge(ch):
     are invariant under it. L is the inverse of K's Gram-Schmidt factor, a stop-gradient function of the values. A chain
     carried through many deterministic vertices grows by the paths' magnification at each (past float32's range after
     ~20 bounces between convex windows) and turns its two columns towards one direction (grazing reflections), where a
-    pinned end's solve reads rounding. Columns (A, B, Er, Ei) transform as X L, the second derivatives
+    pinned end's solve reads rounding. Columns (A, B, Er, Ei, Ao, the row Lf) transform as X L, the second derivatives
     as L^T C L per row, the covectors h, ht as L^T h, DU as L^-1 DU L, Q as L^-1 Q. Columns with no finite,
     independent directions stay. G is kept along u0, which no gauge changes.
     """
@@ -229,7 +283,7 @@ def regauge(ch):
         return jnp.stack([(X[0] + a * X[1]) / c1, X[1] / c2])
 
     return ch._replace(A=cols(ch.A), B=cols(ch.B), CA=sec(ch.CA), CB=sec(ch.CB), h=cols(ch.h), ht=cols(ch.ht),
-                       Er=cols(ch.Er), Ei=cols(ch.Ei),
+                       Er=cols(ch.Er), Ei=cols(ch.Ei), Lf=cols(ch.Lf), Ao=cols(ch.Ao),
                        DU=rows(cols(ch.DU)), Q=rows(ch.Q))  # fmt: skip
 
 
@@ -248,7 +302,7 @@ def widening(ch):
 def forget(ch):
     """Return the chain of a ray that no longer depends on its variables (every column 0: its ends do not move)."""
     z = jax.tree_util.tree_map(jnp.zeros_like, ch)
-    return z._replace(xo=sg(ch.xo), Q=sg(ch.Q), No=sg(ch.No), L=sg(ch.L))
+    return z._replace(xo=sg(ch.xo), Vf=ch.Vf, Q=sg(ch.Q), No=sg(ch.No), L=sg(ch.L))
 
 
 def forgotten(ch):
@@ -301,4 +355,4 @@ def free_path_end(ch, ray, s, pol0, valid, r0, sn=None, tex=None):  # noqa: PLR0
     y_m = moved(y_s, Y, du_s) + sg(d) * ds_s
     return FreePathEnd(f=f_s, s=s + ds_s, wi=moved(d, ch.B, du_s), er=moved(er0, ch.Er, du_s),
                        ei=moved(ei0, ch.Ei, du_s), dt=jnp.sum(sg(ch.ht) * du_s),
-                       x=sg(y_s) + jnp.where(valid, y_m - sg(y_m), 0.0))  # fmt: skip
+                       x=sg(y_s) + jnp.where(valid, y_m - sg(y_m), 0.0), vf=place_move(ch, du_s))  # fmt: skip

@@ -12,8 +12,11 @@ its flux through every boundary b of f's domain: sum_b (df_b/dtheta - V(f_b)) [W
 The field (``comoving``): on a segment with crossings the photons move with them, elsewhere they stay. So no crossing
 term remains, an optically thick film's boundary layer moves with its photons, and no divergence grows near a segment's
 end. The flux through those segments' two ends is estimated by rows: a share of the photons emitted there, 0 in value.
-A row at a face starts on it in its side's volume and is read as that side's one-sided limit
-(``lumen.transport.step``). Reasons: docs/dev/decisions.md, 34.
+A sharp cone (``cone_boundary``) moves its photons' places further by its pin's field
+(``lumen.transport.moving_source.cone_start``), so its rows sit at every segment's ends and on both sides of every
+crossing; the two sides of a crossing and of a step list's joint are a photon pair at common random numbers. A row at a
+face starts on it as a photon that has just met it does, in its side's volume with the face's code and normal, and is
+read as that side's one-sided limit (``lumen.transport.step``). Reasons: docs/dev/decisions.md, 34.
 """
 
 from __future__ import annotations
@@ -25,9 +28,10 @@ import jax.numpy as jnp
 
 from lumen._core import rng
 from lumen._core.rng import EDGE_STREAM, EDGE_UNIFORMS
-from lumen._core.safe import traced
+from lumen._core.safe import safe_div, traced
 from lumen.record import EdgeRow
 from lumen.rules import navigation
+from lumen.rules.choices import CONE_BOUNDARY_SHARE as CONE_SHARE
 from lumen.rules.choices import EMISSION_BOUNDARY_SHARE as SHARE
 from lumen.rules.choices import EMISSION_SEGMENT_CROSSINGS as SEGMENT_CROSSINGS
 
@@ -240,16 +244,18 @@ def _take(a, k):
 
 
 def uniforms(key, n: int, first_id=0):
-    """Return (n, 2): photon first_id + i's boundary uniforms (``boundary``), from its own key
+    """Return (n, 2): photon first_id + i's boundary uniforms (``boundary``, ``cone_boundary``), from its own key
     folded with ``EDGE_STREAM``: none of the source's own uniforms changes."""
     ids = jnp.asarray(first_id, I32) + jnp.arange(n, dtype=I32)
     return jax.vmap(lambda i: rng.uniforms(jax.random.fold_in(rng.photon_key(key, i), EDGE_STREAM), EDGE_UNIFORMS))(ids)
 
 
 class Rows(NamedTuple):
-    """Each photon's emission by ``boundary``: its segment ``i``, place ``f`` (a source photon's moved with its
-    segment's crossings: live), weight ``factor`` (times the source's own weight of a photon at (i, f))
-    and its ``edge`` (``lumen.record.EdgeRow``: a flux row or not, its side's volume and face)."""
+    """Each photon's emission by ``boundary`` or ``cone_boundary``: its segment ``i``, place ``f`` (a source photon's
+    moved with its segment's crossings: live), weight ``factor`` (times the source's own weight of a photon at (i, f))
+    and its ``edge`` (``lumen.record.EdgeRow``: a flux row or not, its side's volume, its face; a cone's its flux and
+    pair). ``stretch`` (a cone's; value 1): d f / d g of the moved place f = g + Delta(g) over the drawn g. A chain that
+    holds the place as a variable holds g, so its columns along the segment are those in f times it."""
 
     i: jax.Array
     f: jax.Array
@@ -294,7 +300,7 @@ def comoving(cr, i, f, fk):
 
 
 class _Moved(NamedTuple):
-    """What ``boundary`` reads (``_moved``): the crossings with a source's padded rows, the unit
+    """What ``boundary`` and ``cone_boundary`` share (``_moved``): the crossings with a source's padded rows, the unit
     axes, each segment's light per length and last crossing, the crossings' places ``fk``; per source photon whether its
     segment has a crossing, its moved place ``f`` and the field's divergence ``slope``."""
 
@@ -378,4 +384,144 @@ def boundary(u, i, f, cr, a, b, light, p) -> Rows:  # noqa: PLR0913 -- the photo
                 edge=_row(on, _end(cr, j, at_end)))  # fmt: skip
 
 
-__all__ = ["Rows", "boundary", "comoving", "crossings", "place", "uniforms"]
+def pairs(n, first_id, samples):
+    """Return ((n,) bool, (n,) int): the photons first_id + j whose pair (ids 2m, 2m + 1) lies in this batch and in the
+    run's ``samples`` photons, and each one's side of its pair (0, 1). ``cone_boundary``'s rows come in pairs; an
+    unpaired photon is a source photon."""
+    ids = jnp.asarray(first_id, I32) + jnp.arange(n, dtype=I32)
+    side = ids & 1
+    base = jnp.arange(n, dtype=I32) - side
+    return ((ids ^ 1) < samples) & (base >= 0) & (base + 1 < n), side
+
+
+def _sizes(cr, fk, axis, per_len, density, node):
+    """Return ((N K + 2N,), (N K + 2N,)): the sizes of each boundary of ``cone_boundary`` (crossings, segment starts,
+    segment ends) under the two bounds of its pair's second moment.
+
+    A boundary's term is the light per length lambda on each side times the photons' field and deposit there, X = V G:
+    lambda_- X_- - lambda_+ X_+ (a free end: lambda_+ = 0). A pair at common random numbers has the second moment
+    M (lambda_-^2 + lambda_+^2 - 2 lambda_- lambda_+ c), c in [0, 1] the correlation of its two sides' X (M the second
+    moment of X, alike along a track); a free end's row M lambda^2. The variance-optimal draw is q proportional to the
+    root of the second moment, but c (how far the two sides' photons decorrelate: one meets a sensor, the other
+    misses, beyond a kink) is a property of the transport, a moment of the tangents that no value of the run carries.
+    Its two bounds: independent sides (c = 0), size ``u`` = sqrt(lambda_-^2 + lambda_+^2), and coinciding sides
+    (c = 1), size ``l`` = |lambda_- - lambda_+|. No node is taken as coinciding from its axes: two steps of one axis
+    and different speeds have different cones (such nodes, drawn by ``l`` alone, gave 25 times the noise). A crossing's
+    two sides share the segment and its lambda (u = sqrt(2) lambda, l = 0), each over |n . a| (the crossing's speed in
+    f); 0 at a segment's start that is a node's second side and at an unlit segment's ends (``axis``: the segments'
+    unit axes). Values: the rows' terms are 0 in value, so a probability's derivative would enter only at second
+    order."""
+    nseg, kmax = fk.shape
+    segs = jnp.arange(nseg, dtype=I32)
+    nxt = jnp.minimum(segs + 1, nseg - 1)
+    jk = jnp.repeat(segs, kmax)
+    na = jnp.abs(jnp.sum(cr["n"] * axis[:, None], -1)).reshape(-1)
+    lit = per_len > 0.0
+    into = jnp.concatenate([jnp.zeros(1, bool), node[:-1]])  # a segment's start that is a node's second side
+    lam_c = per_len[jk] * jax.vmap(density)(jk, sg(fk).reshape(-1)) / jnp.where(na > 0.0, na, 1.0)
+    lam0 = per_len * jax.vmap(density)(segs, jnp.zeros(nseg, F32))
+    lam1 = per_len * jax.vmap(density)(segs, jnp.ones(nseg, F32))
+    jump = jnp.abs(lam1 - lam0[nxt])
+    u_node = jnp.sqrt(lam1 * lam1 + lam0[nxt] * lam0[nxt])
+    cross = (jnp.arange(kmax)[None] < cr["count"][:, None]).reshape(-1) & (na > 0.0)
+    start = jnp.where(lit & ~into, lam0, 0.0)
+
+    def sizes(m_cross, m_node):
+        return jnp.concatenate([jnp.where(cross, m_cross, 0.0), start,
+                                jnp.where(lit, jnp.where(node, m_node, lam1), 0.0)])  # fmt: skip
+
+    # values: a draw's probabilities (a live size's square root at 0, an unlit step's, would make reverse mode NaN)
+    return sg(sizes(jnp.sqrt(F32(2.0)) * lam_c, u_node)), sg(sizes(jnp.zeros_like(lam_c), jump))
+
+
+def cone_boundary(u, i, f, cr, a, b, light, p, density, pair):  # noqa: PLR0913 -- photons, crossings, segments
+    """Return the photons' ``Rows``: a source whose first chain moves its place f (a sharp cone,
+    ``lumen.transport.moving_source.cone_start``). Its photons' places move with their segment's crossings
+    (``comoving``) and the pin's field V_f moves them further, so the field crosses every boundary of f's domain: each
+    lit segment's two ends and every visible crossing. The term at each is (df_b/dtheta - Delta(f_b) - V_f) [rho F], V_f
+    each row's own field, applied by the transport to each deposit (``lumen.record.EdgeRow``): ``flux`` = -Delta(f_e) at
+    an end, 0 at a crossing (the co-moving field is the crossing's own motion there). A row moves with the co-moving
+    field as the source's photons at its place do, so its pin gives their field (taper share included). The crossings
+    are ``crossings``' (a face at a node counted once, the later segment's), and a row at a face (a crossing's side, an
+    end a face lies at) starts on the face, in its side's volume (its one-sided limit).
+
+    A boundary has two sides, and its term is the difference of the field's flux out of one and into the other: a
+    crossing's two sides (before, after), and a NODE: a segment's end where the next segment starts (b_j = a_{j+1},
+    both lit), whose out-flux (j at f = 1) and in-flux (j + 1 at f = 0) are the two sides of one boundary. Its rows come
+    in pairs (photons 2m, 2m + 1, ``pairs``: the even one decides) evaluated at common random numbers: the same
+    wavelength and transport stream, the azimuth carried by the minimal rotation from one side's axis to the other's
+    (the source maps it: ``lumen.sources.cherenkov.mated``). Where the two sides coincide (collinear segments, the
+    same light per length) the pair's deposits cancel photon by photon; at a kink of angle alpha they differ by
+    O(alpha). A free end (the other side has no light) is a pair of two independent rows of it.
+
+    The pairs are rows with probability ``CONE_BOUNDARY_SHARE`` (the share), and a row pair's boundary is drawn with
+    probability q = (q_u + q_l) / 2, q_u and q_l proportional to its sizes under the two bounds of its pair's second
+    moment (``_sizes``: sides independent, sides coinciding). The variance-optimal q (proportional to the root of each
+    boundary's second moment) and share (rows' to source photons' root second moments) are moments of the tangents,
+    which no value of the run carries; these are the minimax choices under that ignorance, each at most doubling the
+    variance of the optimum it stands for, for any detector. A free end is a node to no light (lambda), and every
+    boundary with a nonzero term has q > 0 (exact). A side takes -+ p_j rho_j(f_b) / (share q / 2) (- at f = 0 and after
+    a crossing, + at f = 1 and before), a free end's row -+ p_j rho_j(f_b) / (share q) (each photon of the pair is one
+    with probability share q). ``density(j, f)``: the density of f on segment j (normalised on (0, 1)); ``light``,
+    ``p``: as ``boundary``; ``pair``: ``pairs`` (paired, side).
+    """
+    m = _moved(i, f, cr, a, b, light)
+    cr, fk, nseg = m.cr, m.fk, m.per_len.shape[0]
+    n, kmax = i.shape[0], fk.shape[1]
+    nk = nseg * kmax
+    lit = sg(light) > 0.0
+    segs = jnp.arange(nseg, dtype=I32)
+    nxt = jnp.minimum(segs + 1, nseg - 1)
+    node = (segs < nseg - 1) & jnp.all(sg(b) == sg(a)[nxt], -1) & lit & lit[nxt]
+    has = cr["count"] > 0  # one owner per face (``crossings``: a face at a node is the later segment's)
+    m_u, m_l = _sizes(cr, fk, m.axis, m.per_len, density, node)
+    tot_u, tot_l = jnp.sum(m_u), jnp.sum(m_l)
+    # the minimax draw under the unknown correlation: half by each bound's sizes (a variance at most twice the better
+    # bound's); the minimax share for the unknown ratio of the rows' variance to the source photons' (at most twice the
+    # optimal share's)
+    beta = jnp.where(tot_u > 0.0, F32(CONE_SHARE), F32(0.0))
+    q_u = m_u / jnp.where(tot_u > 0.0, tot_u, 1.0)
+    q = jnp.where(tot_l > 0.0, 0.5 * (q_u + m_l / jnp.where(tot_l > 0.0, tot_l, 1.0)), q_u)
+    paired, side = pair
+    side = jnp.where(paired, side, 0)  # 0: the pair's first photon, 1: its second
+    up = u[jnp.arange(n, dtype=I32) - side]  # the pair's decisions: its first photon's uniforms
+    on = paired & (up[:, 0] < beta)
+    k = _pick(q, up[:, 1])
+    cross = k < nk
+    kc = jnp.minimum(k, nk - 1)
+    jc, sc = kc // kmax, kc % kmax  # a crossing's segment and slot
+    js = jnp.clip(k - nk, 0, nseg - 1)  # a start's segment
+    je = jnp.clip(k - nk - nseg, 0, nseg - 1)  # an end's segment
+    is_end = k >= nk + nseg
+    two = cross | (is_end & node[je])  # a boundary with two sides (else a free end: two independent rows of it)
+    second = two & (side == 1)
+    j = jnp.where(cross, jc, jnp.where(is_end, jnp.where(second, nxt[je], je), js))
+    fb = jnp.where(cross, sg(fk)[jc, sc], jnp.where(is_end & ~second, 1.0, 0.0))  # the boundary's place on j
+    at_end = ~cross & (fb > 0.5)
+    # a row stands for the photons of its side's piece at the boundary: it starts ON the boundary (a crossing's place,
+    # a segment's end), in its side's volume (a crossing's before / after, an end's own piece: the float64 walk's), on
+    # its face where it lies on one, and is evaluated as that side's one-sided limit (``state.start``)
+    vol, srf, sn = _end(cr, j, at_end)
+    vol = jnp.where(cross, jnp.where(second, cr["va"][jc, sc], cr["vb"][jc, sc]), vol)
+    srf, sn = jnp.where(cross, cr["srf"][jc, sc], srf), jnp.where(cross[:, None], cr["n"][jc, sc], sn)
+    sign = jnp.where(cross, jnp.where(second, -1.0, 1.0), jnp.where(at_end, 1.0, -1.0))
+    # each photon is a given side of a two-sided boundary with probability beta q / 2 (its parity), a free end's row
+    # with probability beta q: an end's two rows are two samples of it
+    share = jnp.where(two, 0.5, 1.0) * jnp.where(on, beta, 1.0) * jnp.where(q[k] > 0.0, q[k], 1.0)
+    edge = sign * sg(p)[j] * jax.vmap(density)(j, fb) / share
+    # a moved photon: the change of measure of f -> f + Delta, (1 + Delta') rho(f + Delta) / rho(f) (value 1)
+    rho_m = jnp.where(m.on, safe_div(jax.vmap(density)(i, m.f), sg(jax.vmap(density)(i, f))), 1.0)
+    stretch = jnp.where(m.on, 1.0 + m.slope, 1.0)
+    src = stretch * rho_m / jnp.where(paired, 1.0 - beta, 1.0)
+    kn = jnp.where(at_end, m.last[j], 0)  # the crossing nearest a segment's end
+    end_move = jnp.where(has[j], fk[j, kn] - sg(fk[j, kn]), 0.0)  # the co-moving field at a segment's end
+    flux = jnp.where(on & ~cross, -end_move, 0.0)
+    # a row moves with the co-moving field as the source's photons at its place do (its pin then gives the same field
+    # V_f: the flux needs the field of the photons at the boundary, taper share included)
+    f_row = fb + jnp.where(has[j], comoving(cr, j, fb, fk)[0], 0.0)
+    row = _row(on, (vol, srf, sn), flux=flux, mate=on & second)
+    return Rows(i=jnp.where(on, j, i), f=jnp.where(on, f_row, m.f), factor=jnp.where(on, edge, src), edge=row,
+                stretch=jnp.where(on, 1.0, stretch))  # fmt: skip
+
+
+__all__ = ["Rows", "boundary", "comoving", "cone_boundary", "crossings", "pairs", "place", "uniforms"]

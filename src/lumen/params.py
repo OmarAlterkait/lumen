@@ -71,7 +71,7 @@ class Param:
     @property
     def moves(self) -> bool:
         """Return whether the parameter moves where the light starts (method "moving_paths..."): its derivative is the
-        moving-source method's, for the sources it covers (``Source.isotropic``)."""
+        moving-source method's, for the sources it covers (``Source.isotropic``, ``Source.cone``)."""
         return self.method.startswith("moving_paths")
 
     @property

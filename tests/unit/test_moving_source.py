@@ -205,6 +205,66 @@ def test_a_film_s_far_wall_inside_the_taper_is_exact(case):
     assert abs(d.mean()) < z_limit() * d.std(ddof=1) / math.sqrt(len(d)), (d.mean(), d.std(ddof=1))
 
 
+def test_a_cone_s_place_move_is_the_gauge_s_invariant():
+    """A sharp cone's first chain (u = (place, azimuth)): the source's place move at an end, Vf + Lf . du, is the same
+    in any gauge of u (``regauge``: du transforms with the columns), and an anchor's
+    move (rebase) adds its own; a chain after a drawn vertex holds the move it was given and moves no place."""
+    d = jnp.asarray([0.6, 0.0, 0.8], jnp.float32)
+    axis = jnp.asarray([0.0, 0.0, 0.3], jnp.float32)  # dx/df: a 0.3 m segment along z
+
+    def pol(dd):
+        return jnp.cross(dd, jnp.asarray([0.0, 1.0, 0.0], jnp.float32)), jnp.zeros(3, jnp.float32)
+
+    ch = ms.cone_start(jnp.zeros(3, jnp.float32), d, axis, jnp.float32(0.2), jnp.float32(1.5), pol)
+    assert np.allclose(np.asarray(ch.A[:, 0]), np.asarray(axis)) and float(jnp.sum(ch.B[:, 0] ** 2)) == 0.0
+    assert abs(float(jnp.sum(ch.B[:, 1] * d))) < 1e-7 and float(jnp.sum(ch.B[:, 1] ** 2)) == pytest.approx(0.36, 1e-6)
+    du = jnp.asarray([0.3, -0.7], jnp.float32)
+    base = float(ms.place_move(ch, du))
+    assert base == pytest.approx(0.3)
+    skew = ch._replace(A=jnp.stack([ch.A[:, 0], ch.A[:, 0] * 1.0001], 1), B=jnp.stack([ch.B[:, 1], ch.B[:, 1]], 1))
+    f32 = jnp.float32
+    G, DU = jnp.asarray([2.0, 1.0], f32), jnp.asarray([[0.4, -0.2], [0.1, 0.7]], f32)
+    for c in (ch, ch._replace(A=ch.A * 1e3, B=ch.B * 1e3), skew):
+        c = c._replace(G=G, DU=DU, L=jnp.ones((), f32))
+        r = ms.regauge(c)
+        if np.linalg.cond(np.concatenate([c.A, c.B])) < 1e2:  # its width and divergence too
+            assert float(ms.widening(r)) == pytest.approx(float(ms.widening(c)), rel=1e-4)
+            assert float(jnp.trace(r.DU)) == pytest.approx(1.1, rel=1e-4)
+        K, K0 = (np.concatenate([np.asarray(x.A), np.asarray(x.B)]) for x in (r, c))
+        Q = np.asarray(K0, np.float64) / np.linalg.norm(np.asarray(K0, np.float64), axis=0)
+        sin = np.sqrt(np.linalg.det(Q.T @ Q))  # of the columns' angle: one pass leaves a rounding over it
+        assert np.allclose(K.T @ K, np.eye(2), atol=4 * np.finfo(np.float32).eps / sin)
+        L = np.linalg.lstsq(K0, K, rcond=None)[0]
+        assert float(ms.place_move(r, jnp.asarray(np.linalg.solve(L, np.asarray(du)), jnp.float32))) == pytest.approx(
+            float(ms.place_move(c, du)), rel=1e-3
+        )
+    moved = ms.rebase(ch, du)
+    assert float(moved.Vf) == pytest.approx(base) and float(ms.place_move(moved, du)) == pytest.approx(2 * base)
+    drawn = ms.drawn_start(jnp.zeros(3, jnp.float32), d, vf=moved.Vf)
+    assert float(ms.place_move(drawn, jnp.asarray([5.0, 5.0], jnp.float32))) == pytest.approx(base)
+
+
+def test_an_end_that_is_not_held_pays_its_anchors_whole():
+    """A ray in the face it meets (``free``): its crossing point keeps its distance, so its columns leave the face, and
+    a solve in the face divides by the slope (here 1e-4: a factor's derivative above 1e3). The end co-moves: no move of
+    u, and the factor is the anchors' whole divergence."""
+    f32 = jnp.float32
+    d, n = jnp.asarray([np.sqrt(1.0 - 1e-8), 0.0, 1e-4], f32), jnp.asarray([0.0, 0.0, -1.0], f32)
+    div = jnp.asarray([[0.7, 0.2], [-0.1, 0.5]], f32)
+
+    def end(th, free):
+        x = jnp.asarray([0.1, 0.2, 0.0], f32) + th * jnp.asarray([0.3, -0.4, 1.0], f32)
+        ch = ms.drawn_start(x, d)._replace(DU=th * div)
+        G, G1, G2 = ms.jet(lambda x_, d_: dict(y=x_ + 0.5 * d_, t=f32(0.5)), x, d, ch)  # the distance has no slope
+        return ms.surface_end(ch, d, G["y"], n, [g["y"] for g in G1], [g["y"] for g in G2], jnp.bool_(True), G["t"],
+                              f32(0.01), jnp.bool_(free))  # fmt: skip
+
+    (du, f), (ddu, df) = jax.jvp(lambda th: end(th, True), (f32(0.0),), (f32(1.0),))
+    assert np.all(np.asarray(du) == 0.0) and np.all(np.asarray(ddu) == 0.0) and float(f) == 1.0
+    assert float(df) == pytest.approx(1.2)  # tr dU/du
+    assert abs(float(jax.jvp(lambda th: end(th, False), (f32(0.0),), (f32(1.0),))[1][1])) > 1e3
+
+
 def test_an_end_back_at_its_chain_s_origin_co_moves():
     """A path that retraces itself (d -> -d at a backscatter) meets its chain's origin again for every u: the end's
     Jacobian vanishes (float32 leaves it at rounding, 1e-10 against motions of ~1 m, which a test against J's own size
@@ -290,6 +350,24 @@ def test_a_second_derivative_through_a_position_is_refused(toy_det):
             run()
 
 
+def test_a_track_s_position_derivative_needs_no_64_bit_mode_and_is_refused_under_jit(toy_det):
+    """A segment's crossings are walked in float64 in their own scope, on the host: its derivative through simulate
+    runs with JAX's 64-bit mode off, and under jax.jit it is refused with the reason."""
+    import lumen
+
+    def light(x):
+        src = lumen.sources.CherenkovSegment("Water", start=x, direction=(0.0, 0.0, 1.0), length=0.1, beta=0.98)
+        return lumen.simulate(toy_det, src, samples=256, seed=1, gate=(0.0, 150.0), backend="xla").arrivals.sum()
+
+    assert not jax.config.jax_enable_x64
+    x0 = jnp.asarray(INSIDE, jnp.float32)
+    value, slope = jax.jvp(light, (x0,), (EZ,))
+    assert value.dtype == slope.dtype == jnp.float32 and float(value) > 0.0 and np.isfinite(float(slope))
+    assert float(slope) != 0.0
+    with pytest.raises(NotImplementedError, match="positions must be concrete"):
+        jax.jit(lambda x: jax.jvp(light, (x,), (EZ,)))(x0)
+
+
 @pytest.mark.slow
 def test_the_health_comes_out_of_a_gradient_as_values(toy_det):
     """``value_and_grad(..., has_aux=True)`` with the run's health as the aux: numbers, not the derivative's tracers."""
@@ -304,6 +382,42 @@ def test_the_health_comes_out_of_a_gradient_as_values(toy_det):
 
     (value, health), slope = jax.value_and_grad(light, has_aux=True)(jnp.float32(1.0))
     assert float(value) > 0.0 and np.isfinite(float(slope)) and int(health.nonfinite) == 0
+
+
+def _segment_light(det, x, **kw):
+    import lumen
+
+    src = lumen.sources.CherenkovSegment("Water", start=x, direction=(0.0, 0.0, 1.0), length=0.1, beta=0.98)
+    return lumen.simulate(det, src, samples=256, seed=1, gate=(0.0, 150.0), backend="xla", **kw).arrivals.sum()
+
+
+@pytest.mark.slow
+def test_a_launch_never_splits_a_cone_s_boundary_pair(toy_det):
+    """The photons are the same whatever the launches' size, so is the derivative: also for an odd ``chunk``."""
+    x0 = jnp.asarray(INSIDE, jnp.float32)
+    whole, odd = (
+        float(jax.jvp(lambda x, k=k: _segment_light(toy_det, x, chunk=k), (x0,), (EZ,))[1]) for k in (256, 31)
+    )
+    assert whole != 0.0 and abs(odd - whole) < 1e-4 * abs(whole)
+
+
+def test_a_detector_is_released_after_a_track_s_derivative(tmp_path):
+    import gc
+    import weakref
+
+    from test_api import RECIPE, _toy, write
+
+    import lumen
+
+    def run():
+        det = lumen.load(lumen.convert(write(tmp_path, _toy()), tmp_path / "toy.lumen", recipe=RECIPE))
+        jax.jvp(lambda x: _segment_light(det, x), (jnp.asarray(INSIDE, jnp.float32),), (EZ,))
+        return weakref.ref(det.parts)
+
+    parts = run()
+    jax.clear_caches()
+    gc.collect()
+    assert parts() is None
 
 
 def test_a_position_tangent_reaching_a_step_without_the_method_is_refused(toy_det):
@@ -330,6 +444,81 @@ def test_a_position_tangent_reaching_a_step_without_the_method_is_refused(toy_de
     rows = lumen.sources.Point(INSIDE, lam=400.0, direction=(0.0, 0.0, 1.0)).emit(None, jax.random.PRNGKey(0), 64)
     with pytest.raises(lumen.sources.GradientNotAvailable, match="start directions"):
         jax.jvp(lambda d: loop(rows._replace(d=d)).count, (rows.d,), (jnp.ones_like(rows.d),))
+
+
+# ------------------------------------------------------------- a sharp cone: its origin moves with its place variable
+CONE_AXIS, CONE_COS = np.array([0.4, 0.0, 0.0]), 0.75  # dx/df: a 0.4 m segment along x at height H; the cone's cosine
+CONE_MOVE = np.array([0.5, 0.3, -0.4])  # the segment's motion per unit theta
+
+
+def _cone_dir(phi):
+    s = math.sqrt(1.0 - CONE_COS**2)
+    return jnp.stack([CONE_COS + 0.0 * phi, s * jnp.cos(phi), s * jnp.sin(phi)], -1)
+
+
+def _cone_end(th, f, phi):
+    """(pin factor, the pinned end y, the source's place move) of the cone photon at (f, phi): its first chain on
+    (place, azimuth), ended on the plane z = 0 (well inside the taper ball where the segment passes near it)."""
+    a = jnp.array([0.0, 0.0, H]) + th * jnp.asarray(CONE_MOVE)
+    axis = jnp.asarray(CONE_AXIS)
+    x0, d0 = a + f * axis, _cone_dir(phi)
+    ch = ms.cone_start(x0, d0, axis, jnp.zeros(()), jnp.zeros(()), lambda dd: (jnp.cross(dd, axis), 0.0 * dd))
+
+    def seg(x_, d_):
+        return dict(y=x_ + (-x_[2] / d_[2]) * d_, t=-x_[2] / d_[2])
+
+    G, G1, G2 = ms.jet(seg, x0, d0, ch)
+    n = jnp.array([0.0, 0.0, 1.0])
+    du, fac = ms.surface_end(ch, d0, G["y"], n, [g["y"] for g in G1], [g["y"] for g in G2], jnp.bool_(True), G["t"], R0)
+    return fac, ms.moved(G["y"], ms.col(G1, "y"), du), ms.place_move(ch, du)
+
+
+def _cone_truth(n=400):
+    """d/dtheta int_0^1 df (1 / 2 pi) int dphi F(y(f, phi)) over the downward azimuths (quadrature, central
+    difference)."""
+    gx, gw = np.polynomial.legendre.leggauss(n)
+    f, wf = 0.5 * (gx + 1), 0.5 * gw
+    phi, wp = 0.5 * math.pi * (gx + 1) + math.pi, 0.5 * math.pi * gw  # sin(phi) < 0: the cone's downward half
+
+    def expect(th):
+        a = np.array([0.0, 0.0, H]) + th * CONE_MOVE
+        x = a[None, None] + f[:, None, None] * CONE_AXIS[None, None]
+        s = math.sqrt(1.0 - CONE_COS**2)
+        d = np.stack([np.full_like(phi, CONE_COS), s * np.cos(phi), s * np.sin(phi)], -1)[None]
+        y = x + (-x[..., 2:] / d[..., 2:]) * d
+        return float(np.sum(wf[:, None] * wp[None] * np.exp(-(y[..., 0] ** 2 + y[..., 1] ** 2) / (2 * SIG**2))))
+
+    h = 1e-5
+    return (expect(h) - expect(-h)) / (2 * h) / (2 * math.pi)
+
+
+def test_a_sharp_cone_s_pin_is_exact_inside_the_taper_ball():
+    """A sharp cone's first chain moves its origin with its place f (dx/df = the segment), so the taper about the
+    origin is a function of the end's distance from the origin at the MOVED u (``Chain.Ao``): one field over (f, phi)
+    for every sample. The photons' derivative (pin factor times F at the pinned end) plus the field's flux through the
+    segment's two ends (F times the place move, + at f = 0, - at f = 1) is the quadrature's, with the segment 2 cm
+    above the plane (ends well inside the 5 cm taper ball). With the origin held at the sample: 0.219 vs 0.352,
+    z -32."""
+    with jax.experimental.enable_x64():
+        rng = np.random.default_rng(7)
+        f = jnp.asarray(rng.random(N))
+        phi = jnp.asarray(math.pi + math.pi * rng.random(N))  # the downward half; the upward half scores 0
+
+        def photon(f_, p_):
+            return jax.jvp(lambda th: (lambda r: r[0] * _f(r[1]))(_cone_end(th, f_, p_)), (0.0,), (1.0,))[1]
+
+        def row(f_, p_):  # F at the end times the derivative of the place move there (value 0)
+            (_, y, _), (_, _, dvf) = jax.jvp(lambda th: _cone_end(th, f_, p_), (0.0,), (1.0,))
+            return _f(y) * dvf
+
+        e = 0.5 * np.asarray(jax.jit(jax.vmap(photon))(f, phi))  # the downward half is half the azimuths
+        pr = jnp.asarray(math.pi + math.pi * rng.random(N))
+        r0 = 0.5 * np.asarray(jax.jit(jax.vmap(lambda p_: row(0.0, p_)))(pr))
+        r1 = 0.5 * np.asarray(jax.jit(jax.vmap(lambda p_: row(1.0, p_)))(pr))
+        est = e.mean() + r0.mean() - r1.mean()
+        se = math.sqrt(e.var(ddof=1) / N + np.var(r0 - r1, ddof=1) / N)
+        want = _cone_truth()
+        assert abs(est - want) < z_limit() * se, (est, se, want)
 
 
 def test_a_grazing_end_s_factor_is_finite():
@@ -454,3 +643,80 @@ def test_a_beam_s_widening_is_free_of_the_detector_s_size():
         want = math.sqrt(a * a + (b * (1 + 2 * a / R)) ** 2) / (a + b)
         assert float(ms.widening(beam(a, b, R))) == pytest.approx(want, rel=1e-5)
     assert np.isinf(float(ms.widening(beam(1.0, 1.0, 1.0)._replace(CA=jnp.full((3, 3), jnp.inf, jnp.float32)))))
+
+
+@pytest.mark.parametrize("t", [1e-4, 1e-6, 9e-8, 1e-9, 1e-11])
+def test_an_anchor_next_to_the_chain_s_origin_is_finite(t):
+    """A mirror met a distance t after the chain's start, in one float32 point with it: the two widths are near 0 and
+    equal to rounding, and the move's derivative divided by their gap squared. The chain's DU was NaN, the chain then
+    forgotten (forward mode finite), and reverse mode NaN for all parameters: 5 of 200 seeds of a 1 GeV muon in Super-K
+    (2^18 photons)."""
+    f32 = jnp.float32
+    o = jnp.asarray([6.2441821, -15.6617994, 14.8124008], f32)
+    n = jnp.asarray([-0.90203422, 0.04092991, 0.42971975], f32)
+    d = np.random.default_rng(8).normal(size=(200, 3))
+    d = d / np.linalg.norm(d, axis=1, keepdims=True) * np.where(d @ np.asarray(n) < 0, 1.0, -1.0)[:, None]
+
+    def check(d):
+        ch = ms.drawn_start(o, d)
+
+        def hit(x, v):  # the plane mirror through the first ray's point at t
+            t_ = (jnp.sum((o - x) * n) + f32(t) * jnp.sum(d * n)) / jnp.sum(v * n)
+            return dict(y=x + t_ * v, d=v - 2.0 * jnp.sum(v * n) * n)
+
+        def anchor(x):
+            G, G1, G2 = ms.jet(hit, x, d, ch)
+            CA, CB = (jax.lax.stop_gradient(ms.col(G2, k)) for k in ("y", "d"))
+            end = ch._replace(A=ms.col(G1, "y"), B=ms.col(G1, "d"), CA=CA, CB=CB)
+            return ms.anchor_field(end, G["y"], n, jnp.bool_(True), ms.motion(ch, f32(t)), (ch, d), f32(0.07))
+
+        out, pull = jax.vjp(anchor, o)
+        return out, [pull((jnp.full(2, c, f32), jnp.full((2, 2), c, f32)))[0] for c in (0.0, 1.0)]
+
+    (du, DU), pulls = jax.jit(jax.vmap(check))(jnp.asarray(d, f32))
+    assert np.all(np.asarray(du) == 0.0)
+    for a in (DU, *pulls):
+        assert np.all(np.isfinite(np.asarray(a)))
+
+
+@pytest.mark.parametrize("field", ["CA", "CB"])
+@pytest.mark.parametrize("size", [1.0, jnp.inf])
+def test_a_forgotten_chain_s_overflow_does_not_reach_reverse_mode(field, size):
+    """The step moves a chain by the anchor's du (``rebase``), then forgets it where float32 no longer holds it. Its
+    columns have cotangent 0 there, which met its infinite second derivatives: NaN for all parameters."""
+    f32 = jnp.float32
+    ch = ms.drawn_start(jnp.zeros(3, f32), jnp.asarray([0.0, 0.0, 1.0], f32))
+    ch = ch._replace(A=0.5 * ch.B, L=f32(1.0), **{field: jnp.full((3, 3), size, f32)})
+
+    def kept(p):  # as in step._moved_outcome: du has value 0 and a derivative
+        du = jnp.asarray([2.0, -1.0], f32) * (p - jax.lax.stop_gradient(p))
+        r = ms.regauge(ms.rebase(ch, du))
+        far = ~(ms.widening(r) <= 10.0)
+        r = jax.tree_util.tree_map(lambda a, b: jnp.where(far, a, b), ms.forget(r), r)
+        return jnp.sum(r.A * jnp.arange(1.0, 7.0).reshape(3, 2)) + jnp.sum(r.B) + 3.0 * p, far
+
+    (_, far), g = jax.value_and_grad(kept, has_aux=True)(f32(0.3))
+    assert bool(far) == (not np.isfinite(size))
+    forward = jax.jvp(lambda p: kept(p)[0], (f32(0.3),), (f32(1.0),))[1]
+    assert float(g) == pytest.approx(float(forward), rel=1e-5)
+    assert (float(g) == 3.0) == bool(far)  # the derivative of a chain that is kept still goes through the move
+
+
+@pytest.mark.parametrize("t", [1e-6, 1e-5, 1e-3])
+def test_a_cone_s_width_after_a_thin_film_is_straight_light_s(t):
+    """A track's chain is as wide as the segment along the place and t sin(theta) along the azimuth: after a film's
+    first micrometres the second is far below the first's rounding. Summed in the gauge's mixed coordinates it was
+    noise, read as a stretched beam and forgotten (a track through a 10 um film: d/dbeta 8 % low)."""
+    f32 = jnp.float32
+    rng = np.random.default_rng(5)
+    for _ in range(50):
+        a, phi = rng.normal(size=3), rng.uniform(0, 2 * np.pi)
+        a = a / np.linalg.norm(a)
+        e1 = np.cross(a, [0.3, 0.5, 0.8]) / np.linalg.norm(np.cross(a, [0.3, 0.5, 0.8]))
+        d = jnp.asarray(0.8 * a + 0.6 * (np.cos(phi) * e1 + np.sin(phi) * np.cross(a, e1)), f32)
+        ch = ms.cone_start(jnp.zeros(3, f32), d, jnp.asarray(a, f32), f32(0), f32(0), lambda v: (v, v))
+        skew = ch._replace(A=jnp.stack([ch.A[:, 0], 0.7 * ch.A[:, 0]], 1),
+                           B=jnp.stack([ch.B[:, 0], ch.B[:, 1]], 1), Q=ch.Q.at[0, 1].set(-0.7))  # fmt: skip
+        r = ms.regauge(skew)
+        end = r._replace(G=pin.spread(r, d, f32(t)), L=f32(t))
+        assert float(ms.widening(ms.regauge(end))) == pytest.approx(1.0, abs=0.02)

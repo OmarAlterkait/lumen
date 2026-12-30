@@ -3,7 +3,8 @@ on a step list through planes where the response jumps (a 1D toy with a closed-f
 their step's crossings plus the flux rows at those steps' ends are unbiased, also where the response has a boundary
 layer far thinner than any step (an optically thick film: the layer moves with the photons), and their variance does
 not grow as a crossing nears a step's end, the list's end or another crossing; a crossing's place moves as the
-surface's own crossing does."""
+surface's own crossing does; a sharp cone's rows come in pairs, a node's two sides at common random numbers, a face on
+a node is one crossing (the later step's), and a row at a face starts on it, in its side's piece."""
 
 import jax
 import jax.numpy as jnp
@@ -265,3 +266,76 @@ def test_every_crossing_is_recorded_and_the_walk_refuses_a_trace(film):
     # which segments are lit may be traced (a jax.vmap over a charge): every one is walked
     lit = jax.vmap(lambda q: api._crossings(*film, (a[:1], b[:1], q[None] != 0.0), "xla")["count"])
     assert np.array_equal(np.asarray(lit(jnp.asarray([1.0, 2.0]))), np.full((2, 1), len(faces)))
+
+
+def _cone_rows(kink, n=1 << 16):
+    """A sharp cone's rows on four unit steps: 0-1 and 2-3 collinear nodes, 1-2 a node turned by ``kink``, a gap after
+    step 2 (free ends); no crossing."""
+    t = np.array([np.cos(kink), np.sin(kink), 0.0])
+    a = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [3.5, 0, 0]], np.float32)
+    b = np.array([[1, 0, 0], [2, 0, 0], [2, 0, 0], [4.5, 0, 0]], np.float32)
+    b[2] = a[2] + t
+    light = jnp.asarray([1.0, 1.0, 1.0, 2.0], F32)
+    u = jax.random.uniform(jax.random.PRNGKey(3), (n, 2))
+    e = emission.cone_boundary(u, jnp.zeros(n, jnp.int32), jnp.full(n, 0.5, F32), _none(4), jnp.asarray(a),
+                               jnp.asarray(b), light, light / light.sum(), lambda j, f: jnp.ones((), F32),
+                               emission.pairs(n, 0, n))  # fmt: skip
+    return e, np.asarray(light / light.sum())
+
+
+@pytest.mark.parametrize("kink", [0.0, 0.1])
+def test_a_cone_s_rows_come_in_pairs_and_carry_every_boundary_s_term(kink):
+    """Each pair (photons 2m, 2m + 1) is rows or not as one; a node's second side (``mate``) is the photon after its
+    first side, on the next step at f = 0; every side's weights sum, in expectation, to its term -+ p_j (the density
+    1), a collinear node's too: its two steps may have different speeds, so different cones."""
+    e, p = _cone_rows(kink)
+    on, mate, i, f, w = (np.asarray(x) for x in (e.edge.on, e.edge.mate, e.i, e.f, e.factor))
+    n = on.size
+    assert np.array_equal(on[0::2], on[1::2])
+    m = np.flatnonzero(mate)
+    assert np.all(m % 2 == 1) and np.all(on[m - 1]) and np.all(f[m - 1] == 1.0) and np.all(f[m] == 0.0)
+    assert np.all(i[m] == i[m - 1] + 1)
+    for j in range(4):
+        for fb in (0.0, 1.0):
+            x = np.where(on & (i == j) & (f == fb), w, 0.0)
+            assert abs(x.mean() - (1.0 if fb else -1.0) * p[j]) < z_limit(8) * x.std() / np.sqrt(n)
+
+
+def _none(nseg):
+    """A walk's record of ``nseg`` segments without a crossing."""
+    i32 = jnp.int32
+    none, vol, zero = jnp.full((nseg, 1), -1, i32), jnp.zeros(nseg, i32), jnp.zeros((nseg, 3))
+    off = none[:, 0]
+    return dict(s=jnp.zeros((nseg, 1), F32), n=jnp.zeros((nseg, 1, 3), F32), count=vol, vb=none, va=none, v0=vol,
+                v1=vol, srf=none, srf0=off, srf1=off, n0=zero, n1=zero)  # fmt: skip
+
+
+def test_a_face_on_a_cone_s_node_is_one_crossing_and_its_rows_start_on_it_in_their_side_s_volume():
+    """A plane on a node is ONE crossing, of the later step (``crossings``; a second copy would count its term twice).
+    Every row starts at its boundary; one at a face (both sides of each crossing, the node's two ends) starts
+    on it (its code ``srf`` and normal ``sn``) and carries its side's volume: before and after a crossing, and
+    at the node the volume before the plane on both its steps (the crossing at s = 0 holds the jump)."""
+    n = 1 << 16
+    a, b = jnp.asarray(np.stack([A0, 0 * A0, 0 * A0], 1), F32), jnp.asarray(np.stack([B0, 0 * B0, 0 * B0], 1), F32)
+    on_node, inside = float(A0[7]), float(A0[12] + 0.004)
+    cr = _crossings([on_node, inside])
+    assert list(np.asarray(cr["count"])[[6, 7, 12]]) == [0, 1, 1]  # the walk's record: the node's later step
+    u = jax.random.uniform(jax.random.PRNGKey(5), (n, 2))
+    i, f = jax.random.randint(jax.random.PRNGKey(6), (n,), 0, 20), jax.random.uniform(jax.random.PRNGKey(7), (n,))
+    e = emission.cone_boundary(u, i, f, cr, a, b, jnp.asarray(W, F32), jnp.asarray(P, F32),
+                               lambda j, g: jnp.ones((), F32), emission.pairs(n, 0, n))  # fmt: skip
+    on, mate, ii, ff, vol, srf, sn = (np.asarray(x) for x in (e.edge.on, e.edge.mate, e.i, e.f, e.edge.vol, e.edge.srf,
+                                                              e.edge.sn))  # fmt: skip
+    x = A0[ii] + ff * (B0[ii] - A0[ii])  # where each row starts (m)
+
+    def rows(at, face):  # {(step, second side, volume)} of the rows that start on the plane at ``at``
+        c = on & (np.abs(x - at) < 1e-8)
+        assert np.all(srf[c] == face) and np.all(sn[c] == [-1.0, 0.0, 0.0])
+        return set(zip(ii[c].tolist(), mate[c].tolist(), vol[c].tolist(), strict=True))
+
+    assert rows(inside, 1) == {(12, False, 1), (12, True, 2)}  # a crossing: before the plane, after it
+    # the plane on the node: a crossing of step 7 only, and the node's two ends, both before the plane
+    assert rows(on_node, 0) == {(7, False, 0), (7, True, 1), (6, False, 0), (7, True, 0)}
+    other = on & (np.abs(x - inside) > 1e-8) & (np.abs(x - on_node) > 1e-8)
+    assert other.any() and np.all((ff[other] == 0.0) | (ff[other] == 1.0)) and np.all(srf[other] == -1)
+    assert np.all(srf[~on] == -1) and np.all(sn[~on] == 0.0) and np.all(vol[~on] == -1)

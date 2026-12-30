@@ -22,7 +22,9 @@ Scintillation: the material's light read as ``ScintillationSegment.of`` reads it
 Geant4's unit) quenched by Birks' law over the step. Its photons are isotropic: a tangent on the steps' places runs the
 moving-source method: on a step with visible crossings each photon's place moves with them (no photon crosses one), and
 a share of the photons are emitted at those steps' ends with the flux of that motion (the emission layer's boundary
-term, ``lumen.transport.emission``).
+term, ``lumen.transport.emission``). Cherenkov's sharp cone runs it with each photon's first chain on (place, azimuth),
+and the boundary rows at each step's ends and crossings carry the flux of its field
+(``lumen.sources.cherenkov.cone_rows``).
 """
 
 from __future__ import annotations
@@ -34,13 +36,22 @@ import jax
 import jax.numpy as jnp
 
 from lumen._core import rng
-from lumen._core.safe import ratio, safe_div
+from lumen._core.safe import safe_div
 from lumen.params import Param
-from lumen.record import Photons
+from lumen.record import ChainStart, Photons
 from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.sources import scintillation as sc
 from lumen.sources._base import CROSSINGS, F32, INF, POSITION, TIME, Source, lit, photon_uniforms
-from lumen.sources.cherenkov import LAYOUT, CherenkovSegment, along_step, bounds, cone, photons_per_length
+from lumen.sources.cherenkov import (
+    LAYOUT,
+    CherenkovSegment,
+    along_step,
+    bounds,
+    cone,
+    cone_rows,
+    mated,
+    photons_per_length,
+)
 from lumen.transport import emission
 from lumen.units import C_VACUUM
 
@@ -106,6 +117,11 @@ class CherenkovSteps(Source):
     ROWS = {**STEP_ROWS, "beta_start": 0, "beta_end": 0, "charge": 0}
     LIGHTLESS = ("charge",)  # a padding step: q^2 = 0
 
+    @property
+    def cone(self) -> bool:
+        """Return True: every photon is on the sharp cone about its step (``Source.cone``)."""
+        return True
+
     def reads(self) -> tuple:
         """Return the medium's RINDEX key."""
         return (f"materials/{self.material}/RINDEX",)
@@ -132,13 +148,17 @@ class CherenkovSteps(Source):
 
     def draw(self, v, ref, key, n, first_id, samples):
         """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``,
-        with a defensive share (``_proposal``)."""
+        with a defensive share (``_proposal``); with the steps' visible crossings (``CROSSINGS``, a moving run) its
+        first chains on (place, azimuth) and a share of boundary rows (``cone_rows``)."""
+        v = dict(v)
+        cr = v.pop(CROSSINGS, None)
         a, b, t0, q = v["start"], v["end"], v["t_start"], v["charge"]
         length, path = _paths(v)
         beta = 0.5 * (v["beta_start"] + v["beta_end"])
         lay = rng.Layout(step=1, **dict(LAYOUT.sizes))
         rand = lay.split(photon_uniforms(key, lay.n, n, first_id))
-        i, scale = _steps(self._proposal(ref), rand["step"][:, 0], samples)
+        prop = self._proposal(ref)
+        i, scale = _steps(prop, rand["step"][:, 0], samples)
         index = v[self.reads()[0]]
         axis = (b - a) / jnp.where(length > 0.0, length, 1.0)[:, None]
         tab = (index.energy, index.value)
@@ -156,16 +176,38 @@ class CherenkovSteps(Source):
         tab_r = (sg(ref[self.reads()[0]].energy), sg(ref[self.reads()[0]].value))
         n0r, n1r = per_length(sg(ref["beta_start"]), tab_r), per_length(sg(ref["beta_end"]), tab_r)
         f = along_step(rand["pos"][:, 0], n0r[i], n1r[i])
+        e = None
+        if cr is not None:
+            p = safe_div(prop, jnp.sum(prop))  # the step probabilities (the shares need not be normalised)
+            e = cone_rows(cr, key, n, first_id, samples, i, f, (a, b), self._reference_light(ref), p,
+                          lambda j, g: _density(n0r[j], n1r[j], g))  # fmt: skip
+            i, f, rand = e.i, e.f, mated(rand, e, axis)
+            scale = safe_div(jnp.ones((), F32), samples * p[i]) * e.factor
         x, d, lam, w, er, _ = jax.vmap(lambda u_, j: cone(u_, tab, a[j], axis[j], length[j], beta[j], q[j], lo, hi,
                                                           1.0))(dict(rand, pos=f[:, None]), i)  # fmt: skip
-        w = w * ratio(_density(n0[i], n1[i], f), _density(n0r[i], n1r[i], f))
-        vel = C_VACUUM * (b0[i] + f * (b1[i] - b0[i]) * 0.5)
-        t, pol = t0[i] + f * path[i] / vel, jnp.stack([er, jnp.zeros_like(er)], 1)
+        # both at the live place: a place that moves with a crossing carries the drawing density's change in ``factor``
+        w = w * safe_div(_density(n0[i], n1[i], f), _density(n0r[i], n1r[i], f))
+
+        def time(g, j):
+            return t0[j] + safe_div(g * path[j], C_VACUUM * (b0[j] + g * (b1[j] - b0[j]) * 0.5))  # (at rest: no light)
+
+        t, pol = jax.vmap(time)(f, i), jnp.stack([er, jnp.zeros_like(er)], 1)
         if (
             v.get("step_length") is not None
         ):  # the cone counts over the chord it emits along: rescale to the true length
             w = w * safe_div(path[i], length[i])
-        return Photons(x=x, d=d, t=t, lam=lam, w=w * scale, pol=pol, label=_labels(v, i, n))
+        out = {}
+        if e is not None:
+            tf = jax.vmap(lambda g, j: jax.jvp(lambda gg: time(gg, j), (g,), (jnp.ones((), F32),))[1])(f, i)
+            hf = safe_div(n1[i] - n0[i], n0[i] + f * (n1[i] - n0[i]))  # d log _density / df; 0 where there is no light
+            out = dict(chain=ChainStart(axis=e.stretch[:, None] * (b - a)[i], hf=hf, tf=tf), edge=e.edge)
+        return Photons(x=x, d=d, t=t, lam=lam, w=w * scale, pol=pol, label=_labels(v, i, n), **out)
+
+    def emission_segments(self, v):
+        """Return the steps the light is emitted along (starts (N, 3), ends (N, 3), lit (N,): a step with charge, chord
+        and speed) at the values ``v`` (``lumen.transport.emission.crossings`` walks them)."""
+        lit_ = (v["charge"] != 0.0) & (_paths(v)[0] > 0.0) & (v["beta_start"] + v["beta_end"] > 0.0)
+        return v["start"], v["end"], lit_
 
 
 @dataclasses.dataclass(frozen=True)

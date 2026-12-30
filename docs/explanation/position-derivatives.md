@@ -1,7 +1,7 @@
 # Derivatives in the source position
 
-A tangent on a value that moves where the light starts (a source's position, a segment's ends) runs the moving-source
-method inside `lumen.simulate`:
+A tangent on a value that moves where the light starts (a source's position, a track's direction or length, a
+charge's speed) runs the moving-source method inside `lumen.simulate`:
 
 ```python
 def light(x):
@@ -19,7 +19,8 @@ lets the photon's weight take the change instead, so an edge met at a vertex add
 | source | position derivative |
 |---|---|
 | `Point` (isotropic), `ScintillationPoint`, `ScintillationSegment`, `ScintillationSteps` | yes |
-| `Point` with a `direction`, `CherenkovSegment`, `CherenkovSteps`, `FromArrays`, a source function's `method="moving_paths"` parameter | refused: a beam, a sharp cone, or directions with no declared density, leave no drawn variable to hold a vertex with |
+| `CherenkovSegment`, `CherenkovSteps` (position, direction, length, speeds) | yes |
+| `Point` with a `direction`, `FromArrays`, a source function's `method="moving_paths"` parameter | refused: a beam, or directions with no declared density, leave no drawn variable to hold a vertex with |
 
 ## What is exact
 
@@ -31,7 +32,7 @@ lets the photon's weight take the change instead, so an edge met at a vertex add
 - **Start time, light yield and other weights** taken together with a position: the same run gives them.
 
 Against finite differences (Fisher-projected, 32 seeds): an isotropic point in Super-K 0.96-1.03 +- 0.03, a step list
-inside SBND 0.96-1.01 +- 0.03.
+inside SBND 0.96-1.01 +- 0.03, Super-K's one-segment muon position 0.995-1.004 and energy 0.998 +- 0.003.
 
 ## What is not
 
@@ -66,6 +67,8 @@ root-mean-square of derivative minus difference over that of the difference, in 
 
 | source | scale towards the wall | scale along it | left over | total light, towards the wall: derivative, difference |
 |---|---|---|---|---|
+| Cherenkov, 5 m long, bulk (3 tracks) | | 0.99-1.02 | 2-10 % | |
+| the same, 0.75 m from the barrel, parallel | 0.99 | 1.01-1.02 | 10 %, 3-5 % | +22400, +16900 |
 | point, 1.7 m from a PMT | 0.96 | 0.97-0.99 | 16 %, 5-14 % | +24900, +18200 |
 | point, 0.5 m from the barrel's PMTs | 0.81 | 0.97-0.99 | 38 %, 8-10 % | +106500, +38400 |
 | point, 0.6 m under the top cap | 0.67 | 0.97-0.98 | 52 %, 10 % | +91100, +4500 |
@@ -143,6 +146,23 @@ that uses the slope for a cathode-crossing muon quotes an energy error about 20 
 same. For such a track take the x column from a difference of runs about one standard error (2 cm) to either side, with
 the same seed and `reference=` held.
 
+## Cherenkov tracks made of short steps
+
+The light of a step list is right at any step length. The noise of its position derivative is not: each joint between
+two steps carries two large terms that cancel only as far as the two steps send light the same way. A muon in SBND,
+noise relative to a difference of runs over 2 cm:
+
+| step length | 1 mm | 4 mm | 17 mm | 50 mm | 132 mm | whole track |
+|---|---|---|---|---|---|---|
+| noise variance, against the difference's | 230-410 | 26-48 | 2-3 | 0.4-0.6 | 0.2 | 0.2-0.4 |
+| light, against 1 mm steps | - | 0.0 % | -0.1 % | -0.2 % | +0.1 % | -9 % |
+
+Secondary electrons (short steps, large bends) carry most of the noise and a small share of the light. For a muon's
+position and direction, merge its steps into straight pieces of 5 to 15 cm (first point to last point) for the
+derivative, and keep the full list, electrons included, for the light: leaving the electrons out of the light moves a
+fitted start time by 0.3 to 0.9 of its error. Scintillation needs none of this: its noise does not depend on the step
+length.
+
 ## What is refused, and why
 
 - **A second derivative through a position** (`jax.hessian`, a nested `jax.jvp`): the method carries first derivatives
@@ -159,8 +179,8 @@ the same seed and `reference=` held.
 ## The run
 
 The method follows every scatter (no diffusion jump; `Light.provenance` speed `"exact (source-position derivative)"`),
-and a share of its photons weighs nothing in value (1/32 for segments that cross a surface), so the light it
-returns has a value run's expectation but not its bits. One column on SBND takes about 12 s
+and a share of its photons weighs nothing in value (1/32 for scintillation segments that cross a surface, half for
+Cherenkov), so the light it returns has a value run's expectation but not its bits. One column on SBND takes about 12 s
 for 2^20 photons on a 2080 Ti, a value run 2 s; columns share the photons, so one `jax.jacfwd` over all of them is the
 cheapest where its arrays fit: each column holds the readout's cells once more (Super-K's timed hits, 13 columns of
 2^18 photons: a peak of 4.3 GB, on an 11 GB card); where they do not, take fewer columns at a time. `jax.grad` needs

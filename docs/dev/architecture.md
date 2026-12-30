@@ -462,7 +462,7 @@ positions, seed, samples) and asserts zero new compilations.
 | Method | Parameters | How | 0.1 |
 |---|---|---|---|
 | reweight | absorption, Rayleigh, Mie and WLS lengths, Mie g and ratio, reflectivities and fractions, σα, polish, source time, intensity and spectrum | reweighting, with the edge rule | forward mode (`jacfwd` per key) the default |
-| moving_paths | source position and direction | the moving-source method: vertices held, exact walk, boundary rows | available for an isotropic source (`Source.isotropic`); else `GradientNotAvailable` (`sources._base.MOVES`) |
+| moving_paths | source position and direction, a track's length and speed | the moving-source method: vertices held, exact walk, boundary rows | available for an isotropic source (`Source.isotropic`) or a sharp cone (`Source.cone`); else `GradientNotAvailable` (`sources._base.MOVES`) |
 | moving_paths+reweight | a medium's RINDEX, a point source's wavelength (`Point.lam`) | – | `GradientNotAvailable` (one rule, `lumen.params.PENDING`, for detector keys and source fields) |
 | after_tracking | QE, CE, efficiency, time offset, TTS, gain, pulse, dark rate, threshold, front end | plain JAX on the readout functions | available |
 | – | geometry | not a parameter | – |
@@ -482,14 +482,16 @@ positions, seed, samples) and asserts zero new compilations.
   rather than gates its exactness (a fixed-reference finite difference sees square-root terms at every step).
 
 **Source-position derivatives** (decisions.md, 34). Each photon carries a chain (`Photon.chain`,
-`transport/moving_source.py`): the sensitivities of its path to the two variables its last direction was drawn on, propagated by forward mode through every
+`transport/moving_source.py`): the sensitivities of its path to the two variables its last direction was drawn on (a
+sharp cone's first chain: its place on the segment and its azimuth), propagated by forward mode through every
 deterministic outcome. At each end (a crossing, a free-path end) those variables move by a field of value zero that
 holds the end where it was drawn (`transport/pin.py`), and the weight takes the change of measure; the surface met is
 re-evaluated live without walking (`navigate.surface_at`). Near the chain's origin the end moves with it instead
 (`TAPER_SURFACE`, `TAPER_VOLUME`, shares of the geometry's size: a finite variance). A drawn outcome reads its density at the held end on the variables
 it was drawn on (`surface_event._facet_hold`). A source along segments has its visible crossings walked once per run, in
 float64 on the host (`api._crossings`, `transport/emission.crossings`); its photons' places move with them, and rows
-of value zero at the segments' ends carry the flux of that motion (`emission.boundary`).
+of value zero at the segments' ends (a cone's: and on both sides of each crossing) carry the flux of that motion
+(`emission.boundary`, `emission.cone_boundary`, `step._edge`).
 
 User-facing text for these limits: `docs/explanation/known-limits.md`, `docs/explanation/position-derivatives.md`.
 

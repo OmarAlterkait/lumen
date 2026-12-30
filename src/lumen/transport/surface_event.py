@@ -133,7 +133,7 @@ def propagate(ch, jets, o, rule_ctx):
     h = sg(ch.h) - sg(mu_tot) * t_u + lp_u
     G_ = pin.spread(ch, ctx["wi"], G["t"])
     return ms.Chain(A=A, B=B, CA=CA, CB=CB, h=h, ht=sg(ch.ht) + t_u / sg(v_g), Er=Er, Ei=Ei, xo=ch.xo, DU=ch.DU,
-                    G=G_, No=ch.No, Q=ch.Q,
+                    Vf=ch.Vf, Lf=ch.Lf, Ao=ch.Ao, G=G_, No=ch.No, Q=ch.Q,
                     L=sg(ch.L) + sg(G["t"]))  # fmt: skip
 
 

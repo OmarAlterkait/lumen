@@ -54,8 +54,8 @@ print(float(light.arrivals.sum()))
 energy deposit (MeV), reading the material's yield, spectra and time constants from the detector's parameters; the
 toy tank's water does not scintillate, so they need a detector with a scintillator.
 
-The positions of the scintillation sources have derivatives; a Cherenkov source's are refused ([derivatives in the source
-position](../explanation/position-derivatives.md)).
+The positions of all these sources have derivatives, as have a Cherenkov source's direction, length and speed
+([derivatives in the source position](../explanation/position-derivatives.md)).
 
 ## A Geant4 step dump: `CherenkovSteps`, `ScintillationSteps`
 
