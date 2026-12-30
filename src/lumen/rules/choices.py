@@ -75,7 +75,12 @@ Derived:
 bound), below which the gauge is not moved; ``PIN_DET_REL``, a pin's Jacobian is inverted only where |det J| exceeds
 this times both |J|_F^dim and the product of the motions that formed its columns (|A_i| + t |B_i|): else the end
 co-moves (columns parallel, or a J that vanishes against its motions: an end that does not move with the chain's
-variables).
+variables). ``EMISSION_SEGMENT_CROSSINGS`` (choice, sets only
+the memory): the visible crossings the emission layer's walk has room for per segment at first
+(``lumen.transport.emission.crossings``: doubled until every crossing fits), above any detector's count along one step
+(SBND's cathode: 6). ``EMISSION_BOUNDARY_SHARE`` (choice; exact at any value in (0, 1), sets only the variance): the
+share of a moving run's photons emitted as flux rows at the ends of the segments with visible crossings (none when no
+segment has one: every photon the source's own).
 
 **Inputs.** ``UNIT_TOL`` (choice): a direction given by a user (a source field declared DIRECTION, a source
 function's draw) may have | |d| - 1 | up to this: decimal input to about three digits; it is normalised after.
@@ -137,6 +142,8 @@ MAGNIFICATION = 10.0  # a beam's width against straight light's beyond which its
 BLEND_REACH = 0.5  # the facet hold at a glossy vertex: rho < BLEND_REACH |w_in . n|
 ANCHOR_ULPS = 8  # the anchor determinant is resolved above this many float32 ulps of its Hadamard bound
 PIN_DET_REL = 1e-12  # a pin's |det J| below this times max(|J|_F^dim, its columns' motions' product): co-moves
+EMISSION_SEGMENT_CROSSINGS = 16  # the walk's first room for visible crossings per emission segment (it doubles)
+EMISSION_BOUNDARY_SHARE = 0.03125  # the share of a moving run's photons emitted at its segments' crossings
 
 # inputs
 UNIT_TOL = 1e-3  # | |d| - 1 | allowed in a user's direction

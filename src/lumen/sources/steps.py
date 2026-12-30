@@ -19,7 +19,10 @@ Cherenkov: a step's speed is the mean of its ends (G4Cerenkov's). Its photons ar
 them (PostStepDoIt): at a fraction f of the step drawn from the density linear between the photon numbers at the pre-
 and post-step speeds (``cherenkov.photons_per_length``), at time t_start + f L / (v_pre + f (v_post - v_pre) / 2).
 Scintillation: the material's light read as ``ScintillationSegment.of`` reads it, the energy deposited ``edep`` (MeV,
-Geant4's unit) quenched by Birks' law over the step.
+Geant4's unit) quenched by Birks' law over the step. Its photons are isotropic: a tangent on the steps' places runs the
+moving-source method: on a step with visible crossings each photon's place moves with them (no photon crosses one), and
+a share of the photons are emitted at those steps' ends with the flux of that motion (the emission layer's boundary
+term, ``lumen.transport.emission``).
 """
 
 from __future__ import annotations
@@ -36,8 +39,9 @@ from lumen.params import Param
 from lumen.record import Photons
 from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.sources import scintillation as sc
-from lumen.sources._base import F32, INF, POSITION, TIME, Source, lit, photon_uniforms
+from lumen.sources._base import CROSSINGS, F32, INF, POSITION, TIME, Source, lit, photon_uniforms
 from lumen.sources.cherenkov import LAYOUT, CherenkovSegment, along_step, bounds, cone, photons_per_length
+from lumen.transport import emission
 from lumen.units import C_VACUUM
 
 sg = jax.lax.stop_gradient
@@ -188,14 +192,33 @@ class ScintillationSteps(sc._Scintillation):
         return sc.visible_energy(r["edep"], _paths(r)[1], r["birks"])
 
     def draw(self, v, ref, key, n, first_id, samples):
-        """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``."""
+        """Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``;
+        with the steps' visible crossings (``CROSSINGS``, a moving run) their places move with the crossings and a share
+        of them are flux rows (``lumen.transport.emission.boundary``)."""
+        v, ref = dict(v), dict(ref)
+        cr = v.pop(CROSSINGS, None)
         a, b, t0, t1 = v["start"], v["end"], v["t_start"], v["t_end"]
         y, light = self.light_of(v)
         light_ref = self.light_of(ref)[1]
         vis = sc.visible_energy(v["edep"], _paths(v)[1], v["birks"])
         lay = rng.Layout(step=1, **dict(sc.layout(True, self.rises).sizes))
         rand = lay.split(photon_uniforms(key, lay.n, n, first_id))
-        i, scale = _steps(self._reference_light(ref), rand["step"][:, 0], samples)
+        e_ref = self._reference_light(ref)
+        i, scale = _steps(e_ref, rand["step"][:, 0], samples)
+        e = None
+        if cr is not None:
+            e = emission.boundary(emission.uniforms(key, n, first_id), i, rand["pos"][:, 0], cr, a, b, e_ref,
+                                  safe_div(e_ref, jnp.sum(e_ref)))  # fmt: skip
+            i, rand = e.i, dict(rand, pos=e.f[:, None])
+            scale = safe_div(jnp.sum(e_ref), samples * e_ref[i]) * e.factor
         x, d, t, lam, w = jax.vmap(lambda u_, j: sc.flash(u_, a[j], b[j], t0[j], t1[j], y * vis[j], light, light_ref,
                                                           1.0))(rand, i)  # fmt: skip
-        return Photons(x=x, d=d, t=t, lam=lam, w=w * scale, pol=jnp.zeros((n, 2, 3), F32), label=_labels(v, i, n))
+        if e is not None:  # a flux row at its step's end: held there
+            x = jnp.where(e.edge.on[:, None], sg(x), x)
+        return Photons(x=x, d=d, t=t, lam=lam, w=w * scale, pol=jnp.zeros((n, 2, 3), F32), label=_labels(v, i, n),
+                       edge=None if e is None else e.edge)  # fmt: skip
+
+    def emission_segments(self, v):
+        """Return the steps the light is emitted along (starts (N, 3), ends (N, 3), lit (N,): a step with visible
+        energy) at the values ``v`` (``lumen.transport.emission.crossings`` walks them)."""
+        return v["start"], v["end"], sc.visible_energy(v["edep"], _paths(v)[1], v["birks"]) > 0.0

@@ -512,9 +512,9 @@ sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).
 
 **Decision.** A tangent on a field that moves where the light starts (`Source.MOVING`) runs the moving-source method for a
 source whose photons are isotropic (`Source.isotropic`). One rule:
-every sampled density is read on the variables it was drawn on, at a point held where it was drawn. Two parts: the
-chain and its pinned ends (`transport/moving_source.py`, `pin.py`) and the drawn outcomes read at them
-(`surface_event.py`, `medium.py`). First derivatives only.
+every sampled density is read on the variables it was drawn on, at a point held where it was drawn. Three parts: the
+chain and its pinned ends (`transport/moving_source.py`, `pin.py`), the drawn outcomes read at them (`surface_event.py`,
+`medium.py`), and, for a source along segments, the emission layer (`emission.py`). First derivatives only.
 
 **Why each piece stays.** Each was switched off and measured:
 
@@ -534,6 +534,7 @@ chain and its pinned ends (`transport/moving_source.py`, `pin.py`) and the drawn
 | the polarisation's and a scatter's own sensitivities | 1-3 % shifts, z 10-17; 0.1 % |
 | the pin's guards, scaled inverses | non-finite derivatives on SBND |
 | the zero-length rule in opaque films | one run's x derivative off by more than itself |
+| the photons' places moving with the crossings | the cathode's film: 0.13 of the true x derivative |
 
 **The taper's radius** is a share of the geometry's size, not a length: 1/1000 for a surface end, 1/100 for a free-path
 end (SBND 1 and 10 cm, Super-K 7 and 70 cm). It was 5 cm for both. In a black cube with a flush sensor, slope against
@@ -547,6 +548,14 @@ surface (it switches the surface taper off, and a crossing track has no finite v
 along the ray (it jumps where the ray passes a structure's outline: a term of its own); the end's distance to the edges
 of the face it is on (a sensor flush in a wall is an edge its face does not have).
 
+**Crossings in float64.** Whether a joint lies on a face, and on which side, is decided by the float64 navigator, in its
+own 64-bit scope, on the host; the photons stay float32. Float32 margins (up to 6 um) placed joints on the wrong side of
+SBND's cathode films (x -0.9 %). A face at a joint is told by the volumes on its two sides, not by its code: two
+touching bodies' common face has two codes, and comparing codes lost the crossing and its whole term. A row at a face is
+its own side's limit, and starts on it as a photon that has just met it does, with the face's code and normal
+(`EdgeRow.srf`, `sn`): its float32 place is on either side of the face, and read by its distance alone a row one ulp past
+it crossed the face unrefracted (a track through a glass shell: d/dbeta -26 %).
+
 **Focus and stretching.** Both are measured against straight light's width (1 in empty space at any detector size), and
 both constants trade bias for noise: nothing derives them. The order of acceptance was Super-K and SBND no worse than
 without the rules, the toys exact, everything finite, and only then WCTE, IWCD and ANNIE; so the rules make those finite
@@ -559,4 +568,5 @@ the other, and Super-K's sd near the wall rose from 0.7 to 44. A bound on the tu
 depends on the detector's size (one PMT 15 m away passes 100). Letting stretched paths co-move instead of dropping them:
 WCTE's total came out at 1e19.
 
-**Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree.
+**Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree. Positions under
+`jax.jit`: the walk's output has a data-dependent size, so it needs a fixed room per segment and a host callback.

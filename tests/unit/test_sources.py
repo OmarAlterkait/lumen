@@ -151,7 +151,8 @@ def test_a_source_field_of_a_pending_method_is_refused_like_rindex():
 
 def test_a_source_position_derivative_passes_isotropic_rows_and_is_refused_elsewhere():
     """An isotropic Point's rows carry its position's tangent (the moving-source method runs in the transport); a beam
-    refuses it, with its reason."""
+    refuses it, with its reason, and so does a source emitting along segments outside simulate (a scintillation
+    segment's rows need its visible crossings)."""
 
     def total(x, direction):
         e = S.Point(x, n_photons=3.0, lam=400.0, direction=direction).emit(None, KEY, 64)
@@ -160,8 +161,16 @@ def test_a_source_position_derivative_passes_isotropic_rows_and_is_refused_elsew
     x0 = jnp.asarray([0.0, 0.0, 1.0], F32)
     t = jnp.asarray([0.0, 0.0, 1.0], F32)
     assert float(jax.jvp(lambda x: total(x, None), (x0,), (t,))[1]) == pytest.approx(3.0, rel=1e-6)
-    with pytest.raises(S.GradientNotAvailable, match="moves where the light starts"):
+    with pytest.raises(S.GradientNotAvailable, match="not drawn isotropically"):
         jax.jvp(lambda x: total(x, (0.0, 0.0, 1.0)), (x0,), (t,))
+    # a source emitting along segments: its derivative needs the segments' visible crossings, found by simulate only
+    src, p, f, *_ = steps("scintillation")
+    a0 = jnp.asarray(f["start"], F32)
+    with pytest.raises(S.GradientNotAvailable, match="visible crossings"):
+        jax.jvp(lambda a: dataclasses.replace(src, start=a).emit(p, KEY, 8).x, (a0,), (jnp.ones_like(a0),))
+    pt = S.ScintillationPoint.of(p, "LS", position=(0.0, 0.0, 0.0), energy=1.0)
+    dx = jax.jvp(lambda x: dataclasses.replace(pt, position=x).emit(p, KEY, 8).x, (x0,), (t,))[1]
+    np.testing.assert_array_equal(np.asarray(dx), np.broadcast_to(np.asarray(t), (8, 3)))  # a point: its rows move
     # time and intensity are reweight parameters of every source: d t / d time = 1, d w / d n = w / n
     src = S.Point((0.0, 0.0, 0.0), n_photons=2.0, lam=400.0, direction=(1.0, 0.0, 0.0))
     dt = jax.jvp(lambda tm: src.emit({"source/time": tm}, KEY, 8).t, (F32(1.0),), (F32(1.0),))[1]

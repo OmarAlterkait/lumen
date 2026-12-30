@@ -101,7 +101,7 @@ def test_a_source_position_derivative_through_simulate(pmt_sphere):
     ad = np.asarray(ad)
     want = on_axis(Z0, L_ABS)[1]
     assert abs(ad.mean() - want) < z_limit(df=7) * ad.std(ddof=1) / np.sqrt(8), (ad.mean(), want)
-    with pytest.raises(sources.GradientNotAvailable, match="moves where the light starts"):
+    with pytest.raises(sources.GradientNotAvailable, match="not drawn isotropically"):
         jax.jvp(lambda z: arrivals(z, 1, (0.0, 0.0, 1.0)), (F32(Z0),), (F32(1.0),))
 
 

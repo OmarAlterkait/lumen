@@ -102,7 +102,8 @@ src/lumen/
 ├── lobes.py                   direction lobes (shared by the media's phase functions and the surfaces' facets)
 ├── media/                     laws, bulk, phase (Rayleigh, Mie), spectra, spec
 ├── surfaces/                  outcomes, fresnel, polar, facets, types (the Geant4 surface types)
-├── transport/                 state, step, medium, surface_event, estimator, item, fastpath, moving_source, pin
+├── transport/                 state, step, medium, surface_event, estimator, item, fastpath, moving_source, pin,
+│                              emission
 ├── run.py                     the tallymap runner: the only `import tallymap`
 ├── sources/                   point, cherenkov, scintillation, steps, arrays, function (source functions)
 ├── readout/, sensors/         grid (the histograms' cells and memory), fill, detection, waveform, hits, events,
@@ -461,7 +462,7 @@ positions, seed, samples) and asserts zero new compilations.
 | Method | Parameters | How | 0.1 |
 |---|---|---|---|
 | reweight | absorption, Rayleigh, Mie and WLS lengths, Mie g and ratio, reflectivities and fractions, σα, polish, source time, intensity and spectrum | reweighting, with the edge rule | forward mode (`jacfwd` per key) the default |
-| moving_paths | source position and direction | the moving-source method: vertices held, exact walk | available for an isotropic source (`Source.isotropic`); else `GradientNotAvailable` (`sources._base.MOVES`) |
+| moving_paths | source position and direction | the moving-source method: vertices held, exact walk, boundary rows | available for an isotropic source (`Source.isotropic`); else `GradientNotAvailable` (`sources._base.MOVES`) |
 | moving_paths+reweight | a medium's RINDEX, a point source's wavelength (`Point.lam`) | – | `GradientNotAvailable` (one rule, `lumen.params.PENDING`, for detector keys and source fields) |
 | after_tracking | QE, CE, efficiency, time offset, TTS, gain, pulse, dark rate, threshold, front end | plain JAX on the readout functions | available |
 | – | geometry | not a parameter | – |
@@ -471,7 +472,8 @@ positions, seed, samples) and asserts zero new compilations.
   is not a symbolic zero, so every guard inside sees symbolic zeros as symbolic; a value only traced is a value run.
   A tangent on a field that moves where the light starts builds the run with the moving-source method (`api._moving`,
   `StepConfig.moving_source`; the jump off). It raises `GradientNotAvailable` on a source without one (a refusing custom
-  JVP on each such input), in a loop built without the method (`run.trace`) and under an enclosing derivative (`api._with_rule`: first derivatives only).
+  JVP on each such input), on a segment's rows emitted without their crossings (`Source.emit`), in a loop built without
+  the method (`run.trace`) and under an enclosing derivative (`api._with_rule`: first derivatives only).
 - **Both AD modes** are supported: forward (`jax.jvp`, `jax.jacfwd`) is the default for optics; reverse (`jax.grad`
   through `simulate`) costs about 3x the value call and is gated against the fixed-reference finite difference on SK
   and SBND (the gradient check's reverse row).
@@ -485,7 +487,9 @@ deterministic outcome. At each end (a crossing, a free-path end) those variables
 holds the end where it was drawn (`transport/pin.py`), and the weight takes the change of measure; the surface met is
 re-evaluated live without walking (`navigate.surface_at`). Near the chain's origin the end moves with it instead
 (`TAPER_SURFACE`, `TAPER_VOLUME`, shares of the geometry's size: a finite variance). A drawn outcome reads its density at the held end on the variables
-it was drawn on (`surface_event._facet_hold`).
+it was drawn on (`surface_event._facet_hold`). A source along segments has its visible crossings walked once per run, in
+float64 on the host (`api._crossings`, `transport/emission.crossings`); its photons' places move with them, and rows
+of value zero at the segments' ends carry the flux of that motion (`emission.boundary`).
 
 User-facing text for these limits: `docs/explanation/known-limits.md`, `docs/explanation/position-derivatives.md`.
 

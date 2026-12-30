@@ -666,6 +666,25 @@ def _model(det, local: tuple = (), analog=False, jump: bool = False, moving: boo
     return models[k]
 
 
+def _crossings(det, ops, segments, backend):
+    """Return the visible crossings of a source's emission ``segments`` (``lumen.transport.emission.crossings``), walked
+    by the detector's navigator in float64 (every face a step list's row or joint is placed by is decided in float64)
+    in JAX's 64-bit mode whatever the caller's; the photons' own arrays stay float32."""
+    from jax.experimental import enable_x64
+
+    from lumen.build import tracked
+    from lumen.transport import emission
+    from lumen.transport import step as steps
+
+    with enable_x64():
+        models = _MODELS.setdefault(det.parts, {})
+        if "crossings" not in models:
+            geom = tracked.from_parts(det.parts, cache=True, precision="float64")
+            models["crossings"] = steps.Model(geom, det.parts.optics, steps.StepConfig())
+        m64 = models["crossings"]
+        return emission.crossings(m64, ops._replace(nav=m64.geometry.nav.operands()), *segments, backend=backend)
+
+
 @jax.jit
 def _active_w(w, count):
     return jnp.where(jnp.arange(w.shape[0]) < count, w, 0.0)
@@ -883,13 +902,17 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         (or ``source/<field>`` key) that moves where the light starts (``source.MOVING``: a position) runs the
         moving-source method (``lumen.transport.moving_source``) for a source with isotropic directions
         (``source.isotropic``), with the exact walk (``Light.provenance`` speed "exact (source-position derivative)");
-        for any other source (a beam, light along a segment, given rows) it raises ``GradientNotAvailable``
+        for any other source (a beam, a Cherenkov cone, given rows) it raises ``GradientNotAvailable``
         (docs/explanation/position-derivatives.md); first derivatives only: a second derivative through a position (a
-        nested ``jax.jvp``, ``jax.hessian``) raises it. A value-only run and the primal of a
-        derivative are the same, bitwise, except under a source-position derivative. Its primal is the moving-source
-        run's own light: the exact walk, so the same expectation as a value run but not the same bits as the default's.
-        A traced value must reach the run as a source field or in ``params`` (a source function closing over a tracer
-        is refused). Traced values that a concrete one would be refused for are counted in ``health.invalid``.
+        nested ``jax.jvp``, ``jax.hessian``) raises it. A
+        value-only run and the primal of a derivative are the same, bitwise, except under a source-position derivative.
+        Its primal is the moving-source run's own light: the exact walk with a share of the photons boundary rows of
+        value 0, so the same expectation as a value run but other photons, and not the bits of an exact-walk value run
+        (``_jump=False``) either where a segment has rows (a crossing segment). A segment or step
+        source's position derivative needs concrete positions outside the derivative (its segments' crossings are found
+        on the host: not under ``jax.jit`` or a ``jax.vmap`` over the positions). A traced value must reach the run as a
+        source field or in ``params`` (a source function closing over a tracer is refused). Traced values that a
+        concrete one would be refused for are counted in ``health.invalid``.
     samples : int, optional
         Monte Carlo photons (the effort). The physics, the photons emitted, is the source's ``n_photons``. A source of
         one photon per row (``FromArrays``, a ``Point`` with per-row fields) emits exactly its rows: leave it out (or
@@ -1021,7 +1044,15 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         key = jax.random.key_data(jax.random.PRNGKey(seed if traced(seed) else int(seed)))
         skey = jax.random.fold_in(key, SOURCE_STREAM)
         acc, nonfinite, bad = None, jnp.int32(0), _roulette_invalid(controls.roulette)
-        emit = source.emitter(params, skey, int(samples), reference=reference)
+        cross = None
+        seg = source.emission_segments(jax.tree_util.tree_map(jax.lax.stop_gradient, source.values(params))) \
+            if moving else None  # fmt: skip
+        if seg is not None:  # the segments' visible crossings at the run's values: the emission layer's boundary rows
+            cross = _crossings(det, ops, seg, backend)
+        # ``crossings`` only to a source that declared emission segments: a source overriding ``emitter`` without it
+        # (``FunctionSource``, a user's own) keeps working
+        more = {} if cross is None else {"crossings": cross}
+        emit = source.emitter(params, skey, int(samples), reference=reference, **more)
         fields = runner.record_fields(model.local, bool(n_ev))
         # the run's memory (``lumen._memory``): every array it holds once per copy, a derivative's tangents and
         # every jax.vmap member (``lumen.run.copies``); a launch's records by tallymap's statement of ``batch`` members

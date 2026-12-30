@@ -291,6 +291,7 @@ class StepContext(NamedTuple):
     zero_ev: Any = None
     end: PinnedEnd | None = None
     free: Any = None
+    inside: Any = False  # a boundary row's first event: its side's bulk before the zero-length crossing of its face
 
 
 def _recover(model, ops, ph):
@@ -406,9 +407,12 @@ def _pinned_end(model, ops, ph, sc):
 def _free_end(model, ops, ph, sc):
     """Return the FreePathEnd of the free path, pinned in the volume by the moving-source method."""
     pol = (sc.ctx["er"], sc.ctx["ei"])
-    sn = jnp.where(ph.srf >= 0, sg(ph.sn), 0.0)  # the segment starts on a surface (its frame; pin.volume_reference)
+    # the segment starts on a surface and moves in it (its frame; pin.volume_reference); a boundary row still on the
+    # face it started on moves with its source, off that face's plane
+    fixed = ph.srf >= 0 if ph.edge is None else (ph.srf >= 0) & (ph.edge.srf < 0)
+    sn = jnp.where(fixed, sg(ph.sn), 0.0)
     G, G1, _ = sc.end.jets  # the segment's far wall (the crossing beyond the free path): the wall factor's
-    hit = sc.q["hit"]
+    hit = sc.q["hit"] & ~sc.inside  # a row's own face is behind its one-sided limit's free path: no wall
     tex = (jnp.where(hit, sg(G["t"]), jnp.inf), jnp.where(hit, sg(ms.col(G1, "t")), 0.0))
     return ms.free_path_end(sc.chain, (ph.x.astype(F32), ph.d), sc.s, pol, ph.alive & sc.scatter,
                             model.taper[1], sn, tex)  # fmt: skip
@@ -444,7 +448,16 @@ def _step_context(model, ops, ph, key):
     zero_ev = ((q["win"][3] > 0) & q["hit"] & ((jnp.sum(mu_c) + mu_abs) * b0 > 1.0)) if moving else None
     dist_att = jnp.where(zero_ev, sg(dist), dist) if moving else dist
     zero = sg(dist) <= navigation.ZERO_STEP_BANDS * b0  # a zero-length step: below one float32 ulp of the coordinates
-    surf = _surface(model, q, zero)
+    # a boundary row on a face (``EdgeRow.srf``) stands for its side's photons just behind the face, at depths beyond
+    # the navigator's zero length. So a free path of zero length (an optically thick side) ends in the side before the
+    # row's zero-length crossing of its own face (``inside``), and that crossing is a real step to the face, not the
+    # straight pass of a zero-length one (an opaque side absorbs it there, as Geant4 does beyond kCarTolerance)
+    inside, passed = jnp.bool_(False), zero
+    if ph.edge is not None:
+        first = (ph.edge.srf >= 0) & (ph.vertex == 0)
+        inside = first & q["hit"] & zero & (s <= navigation.ZERO_STEP_BANDS * b0) & (mu_r > 0.0) & ph.alive
+        passed = zero & ~first
+    surf = _surface(model, q, passed)
     row, cont = surf
     ctx, live_eval = _crossing(model, ops.params, ph, q, surf, n1, (er0, ei0))
     ref_eval = live_eval if shared else _crossing(model, ops.reference, ph, q, surf, n1_r, (er0, ei0))[1]
@@ -460,8 +473,8 @@ def _step_context(model, ops, ph, key):
                      att_if=jnp.exp(-mu_abs * dist_att), att_r=jnp.exp(-mu_abs_r * sg(dist)), row=row, cont=cont,
                      live_eval=live_eval, sigma_r=ref_eval.sigma_alpha, p_draw=p_draw, p_proposal=p_proposal, o=o,
                      os_=jnp.maximum(o, 0), drawn=o >= 0, ctx=ctx,
-                     scatter=(mu_r > 0.0) & (s < sg(dist)) & ph.alive, chain=chain, dist_att=dist_att,
-                     zero_ev=zero_ev)  # fmt: skip
+                     scatter=((mu_r > 0.0) & (s < sg(dist)) & ph.alive) | inside, chain=chain, dist_att=dist_att,
+                     zero_ev=zero_ev, inside=inside)  # fmt: skip
     if moving:
         sc = sc._replace(end=_pinned_end(model, ops, ph, sc))
         sc = sc._replace(free=_free_end(model, ops, ph, sc))
@@ -682,7 +695,7 @@ def step(model, ops, ph, key):
     tables = model.tables
     ph, b0, sc = _step_context(model, ops, ph, key)
     q, scatter = sc.q, sc.scatter
-    at_if = q["hit"] & ph.alive & (sc.row >= 0)
+    at_if = q["hit"] & ph.alive & (sc.row >= 0) & ~sc.inside  # a row's side's bulk event first: its face not reached
     inv_an = sc.live_eval.inv_an  # 1 / A_n of a type read per normal incidence, else 1 (types.per_normal)
     p_det = sc.live_eval.detect
     moving = model.step.moving_source
@@ -744,6 +757,7 @@ def step(model, ops, ph, key):
         analog=af.analog,
         gen=gen,
         chain=None if nx.chain is None else jax.tree_util.tree_map(lambda a: a.astype(F32), nx.chain),
+        edge=None if ph.edge is None else ph.edge._replace(srf=jnp.where(held, ph.edge.srf, -1)),
     )
     event, pair = jnp.where(scatter, -2, nx.outcome).astype(I32), cb * jnp.asarray(tables.row_of).shape[0] + c_k
     # the stuck rule pushed this photon at the step's start (_recover): a layer the navigator does not resolve

@@ -8,9 +8,10 @@ now, and what to do.
 ### Added
 
 - **Source-position derivatives, back** (docs/explanation/position-derivatives.md; docs/dev/decisions.md, 34). A tangent
-  on a value that moves where the light starts is a derivative for the isotropic `Point`. It was
-  `GradientNotAvailable`, which every other source still raises. First derivatives only. The shadow of a structure on a
-  sensor is left out: that page gives its measured size. Value runs are unchanged, bit for
+  on a value that moves where the light starts is a derivative for the isotropic `Point` and the scintillation sources.
+  It was `GradientNotAvailable`, which a beam, the Cherenkov sources, `FromArrays` and source functions still raise.
+  First derivatives only, and for a source along segments not under `jax.jit`. The
+  shadow of a structure on a sensor is left out: that page gives its measured size. Value runs are unchanged, bit for
   bit; the light returned by a run with a position tangent has the same expectation, not the same bits.
 - `health.unheld`: the detected light whose position derivative is not followed to its end, because curved surfaces
   stretched its beam. It is 0 to 5 % in Super-K, where it is harmless, and 5 % in WCTE and IWCD, whose position

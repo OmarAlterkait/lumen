@@ -1,7 +1,7 @@
 # Derivatives in the source position
 
-A tangent on a value that moves where the light starts (a source's position) runs the moving-source method
-inside `lumen.simulate`:
+A tangent on a value that moves where the light starts (a source's position, a segment's ends) runs the moving-source
+method inside `lumen.simulate`:
 
 ```python
 def light(x):
@@ -18,16 +18,20 @@ lets the photon's weight take the change instead, so an edge met at a vertex add
 
 | source | position derivative |
 |---|---|
-| `Point` (isotropic) | yes |
-| `ScintillationPoint`, `ScintillationSegment`, `ScintillationSteps` | refused: not covered |
+| `Point` (isotropic), `ScintillationPoint`, `ScintillationSegment`, `ScintillationSteps` | yes |
 | `Point` with a `direction`, `CherenkovSegment`, `CherenkovSteps`, `FromArrays`, a source function's `method="moving_paths"` parameter | refused: a beam, a sharp cone, or directions with no declared density, leave no drawn variable to hold a vertex with |
 
 ## What is exact
 
 - **Edges met at a vertex:** sensor rims, walls, the switch between scattering first and reaching a wall first.
+- **A track that crosses a surface** (a film, SBND's cathode, a wall): the photons' places move with the crossing, and a
+  share of the photons starts at the segments' ends and crossings to carry the rest. Every crossing is found, however
+  many a segment has. A step list's joint that lies on a face is one crossing. Where the light per length differs
+  between the two steps at that joint, the light has a kink there and the derivative is a one-sided one.
 - **Start time, light yield and other weights** taken together with a position: the same run gives them.
 
-Against finite differences (Fisher-projected, 32 seeds): an isotropic point in Super-K 0.96-1.03 +- 0.03.
+Against finite differences (Fisher-projected, 32 seeds): an isotropic point in Super-K 0.96-1.03 +- 0.03, a step list
+inside SBND 0.96-1.01 +- 0.03.
 
 ## What is not
 
@@ -45,6 +49,8 @@ black 8 cm foil in front of a 0.5 m sensor in a 1 m cell, slope of the sensor's 
 
 | you want | source | trust the derivative? |
 |---|---|---|
+| light per sensor, a track | more than 0.5 m from any structure | yes, to 0-5 % |
+| light per sensor, a track | 0.1 to 0.5 m from a wall or PMTs | along the wall to 10 %; towards it single sensors are off by a third |
 | light per sensor, a point | more than 1 m away | yes, to 2-8 % |
 | light per sensor, a point | 0.2 to 0.6 m away | along the wall to 3 % (Super-K), 15-25 % (SBND); towards it 15-35 % low |
 | light per sensor, a point | less than 0.2 m away | no |
@@ -69,6 +75,8 @@ SBND, sensors on the source's side of the cathode:
 
 | source | scale towards the structure | scale along it | left over | total light, towards it: derivative, difference |
 |---|---|---|---|---|
+| scintillating track, 0.5 m or more from everything | 0.95 +- 0.02 | 1.00-1.04 +- 0.02 | up to 12 % | +317000, +329000 +- 17000 |
+| the same, 0.1 m in front of the PMTs, parallel | 0.94 | 0.91 | 32 %, 10-11 % | +2130000, +1010000 |
 | point, 1 m from everything | 0.98 +- 0.03 | 0.93-1.02 +- 0.03 | up to 16 % | +21300, +17100 +- 1600 |
 | point, 0.6 m from the cathode | 0.88 +- 0.11 | 1.02-1.12 +- 0.06 | up to 26 % | +9100, +8200 +- 800 |
 | point, 0.17 m from the field cage | 0.9 +- 0.2 | 0.85-0.91 +- 0.03 | up to 29 % | -6300, -9700 +- 1600 |
@@ -77,7 +85,8 @@ SBND, sensors on the source's side of the cathode:
 | point, 9 cm from the cathode's foil | not resolved | 0.9-1.2 +- 0.15 | up to 36 % | -25400, -6600 +- 1300 |
 | point, 4 cm from the cathode's foil | not resolved | 0.6-0.7 +- 0.3 | up to 55 % | -48700, -8200 +- 3600 |
 
-A scale's error is below 0.01 where none is given.
+A scale's error is below 0.01 where none is given. A track that crosses the cathode was not resolved: a difference over
+the 3 mm its distance allows is 20 times noisier than the derivative.
 
 The sensors **beyond SBND's cathode** see 0.3 to 0.7 % of a point's light, through gaps. Their light changes by its own
 size when the source moves a few centimetres, and the derivative says it hardly changes: for a point 0.6 m from the
@@ -118,19 +127,40 @@ geometry: Super-K 7 cm, SBND 1 cm, a 5 cm cell 0.2 mm) the end of a path moves w
 which keeps the noise finite for a track that crosses a surface. A sensor's rim inside that distance leaves its term
 out; one outside it is exact. A world volume much larger than the detector makes this distance larger with it.
 
+A ray that runs in a face to 0.02 degrees is not held there either (its crossing point is rounding in float32), so an
+edge in that face that a source sees at such an angle leaves its term out of the slope across the face: a point under a
+flush 0.5 m sensor, slope towards it per metre: 3.47 +- 0.10 at 50 um, where 2.04 is true, 1.96 +- 0.11 at 200 um and
+2.01 +- 0.05 at 1 mm.
+
 **Linearly polarised light on a rough metal** near grazing: 15 % on a toy. Unpolarised light is right.
+
+## A slope is local: tracks that cross the cathode
+
+The derivative is the slope at the point. Where a step list crosses SBND's cathode, each step has its own energy loss,
+so the light beyond the cathode is a broken line in x with a corner at every joint, and the slope holds over less than
+a step (about 0.5 mm). Over the 1 to 20 mm a fit moves, the light changes 10 to 15 % less than the slope says, and a fit
+that uses the slope for a cathode-crossing muon quotes an energy error about 20 % too small. The fitted values are the
+same. For such a track take the x column from a difference of runs about one standard error (2 cm) to either side, with
+the same seed and `reference=` held.
 
 ## What is refused, and why
 
 - **A second derivative through a position** (`jax.hessian`, a nested `jax.jvp`): the method carries first derivatives
   only. A fit's metric from first derivatives (Gauss-Newton) needs none.
-- **A position tangent that reaches a photon loop outside `simulate`** (`lumen.run`).
-- **Wavelength and refractive index**: a refraction point slides as the index changes, which this method does not hold.
+- **`jax.jit`, or a `jax.vmap` over the positions, of a segment's or a step list's derivative.** The surfaces a segment
+  crosses are found on the host, in 64-bit numbers, before the photons run, so its positions must be concrete:
+  `jax.jvp`, `jax.jacfwd` and `jax.grad` of `simulate` work; the same under `jax.jit` raises `NotImplementedError`. A
+  `Point` or `ScintillationPoint` works under `jax.jit` too. JAX's 64-bit mode need not be on.
+- **A position tangent that reaches a photon loop outside `simulate`** (`lumen.run`, `Source.emit` of a segment).
+- **Wavelength and refractive index**: a refraction point slides as the index changes, which this method does not hold (in
+  a slab toy the plain derivative of the sampled paths missed 19 % of the wavelength derivative, from paths carrying 4 %
+  of the light).
 
 ## The run
 
 The method follows every scatter (no diffusion jump; `Light.provenance` speed `"exact (source-position derivative)"`),
-so the light it returns has a value run's expectation but not its bits. One column on SBND takes about 12 s
+and a share of its photons weighs nothing in value (1/32 for segments that cross a surface), so the light it
+returns has a value run's expectation but not its bits. One column on SBND takes about 12 s
 for 2^20 photons on a 2080 Ti, a value run 2 s; columns share the photons, so one `jax.jacfwd` over all of them is the
 cheapest where its arrays fit: each column holds the readout's cells once more (Super-K's timed hits, 13 columns of
 2^18 photons: a peak of 4.3 GB, on an 11 GB card); where they do not, take fewer columns at a time. `jax.grad` needs

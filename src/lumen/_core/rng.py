@@ -24,7 +24,8 @@ ANALOG_STREAM = 0x7A4A1061  # the photon key's fold of its analog uniform (lumen
 DETECT_STREAM = 0x7A4A1062  # the photon key's fold of its detection uniform (lumen.readout.truth)
 JUMP_STREAM = 0x7A11  # the vertex key's fold that draws the diffusion jump's own uniforms (lumen.transport.fastpath)
 POLARISATION_STREAM = 0x9017  # the vertex key's fold that draws an unpolarised photon's linear state
-STREAMS = (int(SOURCE_STREAM), ANALOG_STREAM, DETECT_STREAM, JUMP_STREAM, POLARISATION_STREAM)
+EDGE_STREAM = 0x7A4A1063  # the photon key's fold of its emission-boundary uniforms (lumen.transport.emission)
+STREAMS = (int(SOURCE_STREAM), ANALOG_STREAM, DETECT_STREAM, JUMP_STREAM, POLARISATION_STREAM, EDGE_STREAM)
 assert len(set(STREAMS)) == len(STREAMS)
 # a facet's own key's fold of the GLISUR shell choice (lumen.surfaces.facets): that key's other folds are the redraws'
 # uint32 counters, which reach it only after 2^32 draws; the same number as SOURCE_STREAM, which folds another key
@@ -38,6 +39,7 @@ FRESNEL_STREAM = SHELL_STREAM - 1
 # component: lumen.media.bulk.Channel refuses more)
 LOBE_UNIFORMS = 3
 REEMIT_UNIFORMS = 2
+EDGE_UNIFORMS = 2  # a source photon's emission-boundary uniforms: a flux row or not, its end
 
 
 class Layout:

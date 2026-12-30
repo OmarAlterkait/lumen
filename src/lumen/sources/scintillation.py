@@ -7,7 +7,10 @@ time and share, read as G4Scintillation reads them (``components``, ``shares``):
 ...TIMECONSTANTi, ...YIELDi, i = 1..3 (a GDML's Geant4-10 keys are read as these at import,
 ``lumen.build.import_rules.geant4_11_keys``).
 A segment is quenched by Birks' law E / (1 + kB E / L), kB ``birks`` (m/MeV; never set by a GDML: 0); a point is not.
-Photons are isotropic, uniform along a segment, delayed by their component's time profile
+Photons are isotropic (a position derivative runs the moving-source method: ``Source.isotropic``), uniform along a
+segment (in a moving run each moved with the segment's visible crossings, and a share of them emitted at the
+segment's ends: the emission layer's boundary term, ``lumen.transport.emission``), delayed by their component's time
+profile
 (``lumen.media.emission.TimeProfile``): its decay, and with the material's SCINTILLATIONRISETIMEi (read only under
 the optics setting ``scint_finite_rise_time``, Geant4's finite-rise-time switch: ``lumen.rules.optics``) the rise.
 Random numbers: ``layout``.
@@ -28,7 +31,8 @@ from lumen.media.emission import TimeProfile
 from lumen.params import Param
 from lumen.record import Photons
 from lumen.rules.keys import G4_10_KEYS, SCINTILLATION_KEYS, components
-from lumen.sources._base import F32, POSITION, TIME, Source, lit, photon_uniforms, wavelength
+from lumen.sources._base import CROSSINGS, F32, POSITION, TIME, Source, lit, photon_uniforms, wavelength
+from lumen.transport import emission
 from lumen.transport.estimator import defensive_q
 from lumen.units import INF, TWO_PI
 
@@ -104,6 +108,11 @@ class _Scintillation(Source):
     rises: bool = dataclasses.field(default=False, kw_only=True)  # the material has its components' rise times
     SEGMENT: ClassVar[bool] = False
 
+    @property
+    def isotropic(self) -> bool:
+        """Return True: every photon's direction is uniform in solid angle."""
+        return True
+
     @classmethod
     def of(cls, params, material: str, **fields):
         """Return the source of ``material``'s light, its structure (the components) from the keys ``params`` has.
@@ -147,14 +156,19 @@ class _Scintillation(Source):
         f = shares(lambda key, d: v.get(m + key, d), self.components)
         taus = tuple(v[m + k["times"][i]] for i in self.components)
         rises = tuple(v[m + k["rises"][i]] for i in self.components) if self.rises else None
-        return v[m + "SCINTILLATIONYIELD"], (f, taus, tuple(v[m + k["spectra"][i]] for i in self.components), rises)
+        spectra = tuple(v[m + k["spectra"][i]] for i in self.components)
+        return v[m + "SCINTILLATIONYIELD"], (f, taus, spectra, rises)
 
     def spectra(self) -> tuple:
         """Return the keys of the spectra drawn (each component's)."""
         return tuple(f"materials/{self.material}/{KEYS['spectra'][i]}" for i in self.components)
 
     def draw(self, v, ref, key, n, first_id, samples):
-        """Return the Photons (see the module docstring)."""
+        """Return the Photons (see the module docstring); with the segment's visible crossings (``CROSSINGS``, a moving
+        run) their places move with the crossings and a share of them are flux rows
+        (``lumen.transport.emission.boundary``)."""
+        v, ref = dict(v), dict(ref)
+        cr = v.pop(CROSSINGS, None)
         y, light = self.light_of(v)
         light_ref = self.light_of(ref)[1]
         if self.SEGMENT:
@@ -163,9 +177,26 @@ class _Scintillation(Source):
         else:
             x0, x1, t0, t1, n_ph = v["position"], None, v["time"], None, y * v["energy"]
         lay = layout(self.SEGMENT, self.rises)
-        x, d, t, lam, w = jax.vmap(lambda r: flash(lay.split(r), x0, x1, t0, t1, n_ph, light, light_ref, samples))(
-            photon_uniforms(key, lay.n, n, first_id))  # fmt: skip
-        return Photons(x=x, d=d, t=t, lam=lam, w=w, pol=jnp.zeros((n, 2, 3), F32))
+        rand = lay.split(photon_uniforms(key, lay.n, n, first_id))
+        e = None
+        if cr is not None:
+            one = jnp.ones(1, F32)
+            e = emission.boundary(emission.uniforms(key, n, first_id), jnp.zeros(n, jnp.int32), rand["pos"][:, 0], cr,
+                                  x0[None], x1[None], one, one)  # fmt: skip
+            rand = dict(rand, pos=e.f[:, None])
+        x, d, t, lam, w = jax.vmap(lambda r: flash(r, x0, x1, t0, t1, n_ph, light, light_ref, samples))(rand)
+        if e is not None:  # a flux row at its segment's end: held there (its tangent is its weight's)
+            x, w = jnp.where(e.edge.on[:, None], sg(x), x), w * e.factor
+        return Photons(x=x, d=d, t=t, lam=lam, w=w, pol=jnp.zeros((n, 2, 3), F32),
+                       edge=None if e is None else e.edge)  # fmt: skip
+
+    def emission_segments(self, v):
+        """Return the segment the light is emitted along (starts (1, 3), ends (1, 3), lit (1,)) at the values ``v``
+        (``lumen.transport.emission.crossings`` walks it); None for a point."""
+        if not self.SEGMENT:
+            return None
+        x0, x1 = jnp.asarray(v["start"], F32), jnp.asarray(v["end"], F32)
+        return x0[None], x1[None], jnp.asarray(v["energy"] > 0.0)[None]
 
 
 @dataclasses.dataclass(frozen=True)

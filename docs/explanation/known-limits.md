@@ -116,9 +116,11 @@ values and its gradient).
 ## Derivatives in the source position
 
 [Derivatives in the source position](position-derivatives.md) says which sources have one, what is exact and what is
-refused. Its limits in short: the shadow of a structure on a sensor is left out. Per sensor that is 20 to 30 % for a
-point half a metre from a wall and more for one nearer; the slope of the *total* light near a wall, and of the light on the far side of SBND's cathode, is
-wrong. An edge closer to the emission point than a thousandth of the detector's size is not followed.
+refused. Its limits in short: the shadow of a structure on a sensor is left out. Per sensor that is up to 5 %
+for a track in SBND's bulk, 20 to 30 % for a point half a metre from a wall and
+more for one nearer; the slope of the *total* light near a wall, and of the light on the far side of SBND's cathode, is
+wrong. An edge closer to the emission point than a thousandth of the detector's size is not followed; the slope of a step list that crosses SBND's
+cathode holds over less than a step.
 
 ## A reference far from the live values
 

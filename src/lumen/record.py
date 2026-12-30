@@ -21,6 +21,17 @@ DEPOSIT_FIELDS = {"pos": ((3,), jnp.float32), "dir": ((3,), jnp.float32), "norma
 VECTOR_FIELDS = tuple(k for k, (shape, _) in DEPOSIT_FIELDS.items() if shape == (3,))  # the geometric ones
 
 
+class EdgeRow(NamedTuple):
+    """The boundary rows of a source along segments in a moving run (``lumen.transport.emission``), (n,) each: ``on``
+    bool, ``vol`` int32 a row's start volume, its side's (-1, no row: located at its start), ``face`` bool a row on a
+    face (its side's one-sided limit, ``state.start``)."""
+
+    on: jax.Array
+    vol: jax.Array
+    srf: jax.Array
+    sn: jax.Array
+
+
 class Photons(NamedTuple):
     """n photons (a batch, one row each); ``pol`` and ``label`` are optional.
 
@@ -28,7 +39,8 @@ class Photons(NamedTuple):
     in expectation the photons the source stands for), ``pol`` (n, 2, 3) the Jones vector's real and imaginary parts
     (None or zeros: unpolarised; the loop's rows always carry it), ``label`` (n,) int32 each photon's label (None: no
     labels; the deposit's ``label``: the event axis's event, truth rows' label; the row is the photon's for its whole
-    life, so a re-emitted photon keeps it).
+    life, so a re-emitted photon keeps it). In a moving run (else None): ``edge`` (``EdgeRow``) the boundary rows of a
+    source along segments.
     """
 
     x: jax.Array
@@ -38,3 +50,4 @@ class Photons(NamedTuple):
     w: jax.Array
     pol: jax.Array | None = None
     label: jax.Array | None = None
+    edge: EdgeRow | None = None

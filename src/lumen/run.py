@@ -201,6 +201,31 @@ def vmap_runner(item, outputs, backend):
     return tm.vmap(item, outputs=outputs, in_axes=0, backend=backend)
 
 
+def per_segment(item, model, ops, rows, *, static=(), steps: int, backend="auto"):  # noqa: PLR0913 -- the walk, its operands
+    """Return ``item(geometry, reach, row, *static)`` per row of ``rows`` (a pytree of (N, ...) arrays): one tallymap
+    item per row, on the photon loop's engine and backend, reading the model's geometry bound to the operands'
+    navigator and the step's ``max_distance`` (``reach``) as operands (nothing closed over), its one top-level loop
+    capped at ``steps`` (a guard: ``item`` bounds its own loop). ``lumen.transport.emission.crossings``' walk."""
+    check_device(backend)
+    key = (model.static, item, tuple(static), int(steps), backend)
+    return on_device(backend, lambda *a: _PER_SEGMENT(key, *a), ops.nav, ops.controls.max_distance, rows)
+
+
+def _per_segment(key, nav, reach, rows):
+    model_static, item, static, steps, backend = key
+    model = model_static()
+
+    def body(tl, row, b):
+        return tl, item(model.geometry.bind(b[0]), b[1], row, *static)
+
+    vm = tm.vmap(body, outputs={"rows": tm.Sum((1,), fixed_point=False)}, max_steps=steps,
+                 backend=resolve_backend(backend)[0], in_axes=(0, None))  # fmt: skip
+    return vm(rows, (nav, reach)).per_item
+
+
+_PER_SEGMENT = jax.jit(_per_segment, static_argnums=0)
+
+
 def sum_output(cells: int):
     """Return a tallymap float sum of ``cells`` cells (no fixed point), an output of ``vmap_runner``."""
     return tm.Sum((cells,), fixed_point=False)

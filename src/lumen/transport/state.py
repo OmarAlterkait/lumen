@@ -24,7 +24,7 @@ from typing import NamedTuple
 import jax
 import jax.numpy as jnp
 
-from lumen.record import DEPOSIT_FIELDS, Photons
+from lumen.record import DEPOSIT_FIELDS, EdgeRow, Photons
 from lumen.transport import moving_source
 
 F32, I32 = jnp.float32, jnp.int32
@@ -91,6 +91,7 @@ class Photon(NamedTuple):
     analog: Analog | None = None
     gen: jax.Array | None = None
     chain: moving_source.Chain | None = None  # the moving-source method's (StepConfig.moving_source)
+    edge: EdgeRow | None = None  # a moving run's boundary row (``lumen.record.EdgeRow``; srf: while it is still on it)
 
 
 class Next(NamedTuple):
@@ -133,10 +134,12 @@ def start(row: Photons, vol, cls, *, gen=False, position=F32, moving=False) -> P
     """
     x, d = jnp.asarray(row.x, position), jnp.asarray(row.d, F32)
     pol = jnp.asarray(row.pol, F32)
-    m1 = jnp.asarray(-1, I32)
+    held = moving and row.edge is not None
+    srf, sn = (row.edge.srf, row.edge.sn) if held else (jnp.asarray(-1, I32), jnp.zeros(3, F32))
     w, t = jnp.asarray(row.w, F32), jnp.asarray(row.t, F32)
     return Photon(x=x, d=d, t=t, lam=jnp.asarray(row.lam, F32), w=w, wr=jax.lax.stop_gradient(w),
                   alive=jnp.asarray(True), vertex=jnp.asarray(0, I32), er=pol[0], ei=pol[1], vol=jnp.asarray(vol, I32),
-                  srf=m1, sn=jnp.zeros(3, F32), nz=jnp.asarray(0, I32), cls=jnp.asarray(cls, I32),
+                  srf=srf, sn=sn, nz=jnp.asarray(0, I32), cls=jnp.asarray(cls, I32),
                   gen=jnp.asarray(0, I32) if gen else None,
-                  chain=moving_source.drawn_start(x.astype(F32), d) if moving else None)  # fmt: skip
+                  chain=moving_source.drawn_start(x.astype(F32), d) if moving else None,
+                  edge=row.edge if moving else None)  # fmt: skip
