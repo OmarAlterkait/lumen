@@ -24,11 +24,16 @@ VECTOR_FIELDS = tuple(k for k, (shape, _) in DEPOSIT_FIELDS.items() if shape == 
 class ChainStart(NamedTuple):
     """The variables a row's direction was drawn on when they are not its direction's own (a sharp Cherenkov cone: the
     place f along its segment and the azimuth, ``lumen.transport.moving_source.cone_start``): ``axis`` (n, 3) dx/df,
-    ``hf`` (n,) d log(density of f)/df, ``tf`` (n,) d(emission time)/df."""
+    ``hf`` (n,) d log(density of f)/df, ``tf`` (n,) d(emission time)/df. Where the cone's angle changes along the
+    segment (a charge that slows down; None: it does not), (n, 3) each: ``df`` dd/df at a fixed azimuth, ``dff`` and
+    ``dfp`` d2d/df2 and d2d/(df dphi)."""
 
     axis: jax.Array
     hf: jax.Array
     tf: jax.Array
+    df: jax.Array | None = None
+    dff: jax.Array | None = None
+    dfp: jax.Array | None = None
 
 
 class EdgeRow(NamedTuple):

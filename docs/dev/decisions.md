@@ -535,6 +535,10 @@ chain and its pinned ends (`transport/moving_source.py`, `pin.py`), the drawn ou
 | the pin's guards, scaled inverses | non-finite derivatives on SBND |
 | the zero-length rule in opaque films | one run's x derivative off by more than itself |
 | the photons' places moving with the crossings | the cathode's film: 0.13 of the true x derivative |
+| the chain's place columns times that move's stretch (`Rows.stretch`) | a track through a glass shell: x + 14 %; one that crosses it twice: the wrong sign |
+| beam widths summed along the chain's first variables (`pin.spread`) | a track through a 10 um film: d/dbeta 8 % low, 18 % at 1 um |
+| no slope at a crossing in the face to sqrt(eps) (`surface_id.live_t`) | NaN for a joint on a glass face met at 3 degrees |
+| nothing held at such a crossing, its anchors' divergence still paid (`surface_id.in_face`) | a point 50 um under a sensor: a slope of 1800 +- 130 for -3e-4; SBND's tracks through the cathode: noise variance x 1e6 to 3e7 |
 
 **The taper's radius** is a share of the geometry's size, not a length: 1/1000 for a surface end, 1/100 for a free-path
 end (SBND 1 and 10 cm, Super-K 7 and 70 cm). It was 5 cm for both. In a black cube with a flush sensor, slope against
@@ -574,7 +578,8 @@ WCTE, IWCD and ANNIE give non-finite derivatives.
 660) and its slope was 0.933 +- 0.005, but a convex PMT that stretches a beam in one direction then looks like a focus in
 the other, and Super-K's sd near the wall rose from 0.7 to 44. A bound on the turn of the ray instead of the width: it
 depends on the detector's size (one PMT 15 m away passes 100). Letting stretched paths co-move instead of dropping them:
-WCTE's total came out at 1e19. A different draw among a list's joints: the noise is the number of joints whose sides disagree (it saturates by a
+WCTE's total came out at 1e19. One curved source for a whole track: a track that bends towards its own light focuses it, and
+there the pin has no finite variance (8 of 12 SBND muons drawn through 1 mm points fold); straight pieces never do. A different draw among a list's joints: the noise is the number of joints whose sides disagree (it saturates by a
 turn of 1e-4 rad), not their allocation.
 
 **Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree. Positions under

@@ -32,10 +32,11 @@ from lumen.sources.function import (
 from lumen.sources.point import Point
 from lumen.sources.scintillation import ScintillationPoint, ScintillationSegment
 from lumen.sources.steps import CherenkovSteps, ScintillationSteps
+from lumen.sources.stopping import RangeTable, StoppingTrack
 
 __all__ = [
     "PREFIX", "CherenkovSegment", "CherenkovSteps", "FromArrays", "FunctionSource",
     "GradientNotAvailable", "Photons", "Point", "ScintillationPoint", "ScintillationSegment", "ScintillationSteps",
-    "Source", "SourceError",
+    "RangeTable", "Source", "SourceError", "StoppingTrack",
     "concat", "cone_about", "gaussian", "gaussian_spot", "photon_uniforms", "reweight", "source",
 ]  # fmt: skip

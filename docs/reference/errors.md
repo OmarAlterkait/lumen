@@ -881,6 +881,8 @@ Every message a raise site in lumen builds, with its error and the module that r
 | `Point: give exactly one of a wavelength (lam) and a spectrum` | `ValueError` | `lumen.sources.point` |
 | `<material>: no <missing> (Geant4 11 emits none or aborts<hint>)` | `KeyError` | `lumen.sources.scintillation` |
 | `<material>: the components' shares <tolist> are not finite and >= 0 (Geant4 divides by the sum of the yields)` | `KeyError` | `lumen.sources.scintillation` |
+| `StoppingTrack: end <end> MeV is outside the table [<lo>, <hi>] MeV` | `ValueError` | `lumen.sources.stopping` |
+| `StoppingTrack: energy <e> MeV is outside (end, the table's last energy] = (<end>, <hi>] MeV` | `ValueError` | `lumen.sources.stopping` |
 | `into_opaque: <name>'s facet path decides its own side` | `ValueError` | `lumen.surfaces.types` |
 | `per_normal: a detecting type with eff, got <name>` | `ValueError` | `lumen.surfaces.types` |
 | `(a message built at run time)` | `AssertionError` | `lumen.testing` |

@@ -159,4 +159,8 @@ def _chain(row, x, d):
     def state(dd):
         return polar.cherenkov(dd, a), jnp.zeros(3, F32)
 
-    return moving_source.cone_start(x, d, c.axis, c.hf, c.tf, state)
+    if c.df is None:
+        return moving_source.cone_start(x, d, c.axis, c.hf, c.tf, state)
+    # near its threshold a cone turns as 1 / sin and its second derivatives grow as 1 / sin^3 (3e9 in one of 2^18
+    # photons), whose products leave float32's range; in the regauged variables they are the beam's own size
+    return moving_source.regauge(moving_source.cone_start(x, d, c.axis, c.hf, c.tf, state, (c.df, c.dff, c.dfp)))

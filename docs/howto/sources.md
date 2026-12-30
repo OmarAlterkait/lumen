@@ -54,8 +54,25 @@ print(float(light.arrivals.sum()))
 energy deposit (MeV), reading the material's yield, spectra and time constants from the detector's parameters; the
 toy tank's water does not scintillate, so they need a detector with a scintillator.
 
-The positions of all these sources have derivatives, as have a Cherenkov source's direction, length and speed
-([derivatives in the source position](../explanation/position-derivatives.md)).
+A charge that slows down and stops in the medium is one `StoppingTrack`: its speed, cone angle and light change
+continuously along the track, and its length follows from its energy.
+
+```python
+from lumen.sources import RangeTable, StoppingTrack
+
+# a muon in water: kinetic energies (MeV) and stopping powers (MeV cm^2/g, PDG 2024)
+T = [20, 40, 60, 100, 200, 400, 600, 1000]
+dedx = [4.817, 3.192, 2.654, 2.256, 2.015, 1.988, 2.025, 2.099]
+table = RangeTable.of(T, dedx, density=1.0, mass=105.658)
+muon = StoppingTrack("Water", table, end=table.threshold(1.40), start=(0.0, 0.0, -1.0), direction=(0.0, 0.0, 1.0),
+                     energy=600.0, charge=-1.0)
+```
+
+`end` is the energy below which it gives no light (at the medium's largest index). A bent track gives `direction` one unit
+vector per piece, shape (N, 3): N straight pieces of equal length, one after the other. Bends inside a piece, range
+straggling and the light of secondary electrons are not in it. The positions of all these sources have derivatives, as have a
+Cherenkov source's direction, length and speed and a `StoppingTrack`'s energy ([derivatives in the source
+position](../explanation/position-derivatives.md)).
 
 ## A Geant4 step dump: `CherenkovSteps`, `ScintillationSteps`
 

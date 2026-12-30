@@ -79,6 +79,12 @@ class Source:
         """Check the source before a simulation (a source function's output at first use); its values are checked
         with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``)."""
 
+    def outside(self, params=None):
+        """Return the number of its values outside a range only the source knows (a ``StoppingTrack``'s energy), beside
+        their declared ranges (default 0): ``check`` refuses a concrete one, ``simulate`` counts a traced one in
+        ``health.invalid`` (``lumen.build.values``)."""
+        return 0
+
     def spectra(self) -> tuple:
         """Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/")."""
         return ()

@@ -268,6 +268,158 @@ def test_every_crossing_is_recorded_and_the_walk_refuses_a_trace(film):
     assert np.array_equal(np.asarray(lit(jnp.asarray([1.0, 2.0]))), np.full((2, 1), len(faces)))
 
 
+def test_every_end_on_a_face_names_it_at_any_angle(film):
+    """An end within a float32 rounding of a face is on it, whatever the track's angle to the face: joints on every
+    face (up to 15 nm off, more than float64's reach), and tracks that meet the outer faces at 0.01 and 0.005 rad
+    (measured along the track, 100 and 200 times farther: most of them were on no
+    face; below 1 / GRAZE = 0.004 rad the navigator itself knows no start's face)."""
+    faces = _faces(film)
+    _, cr = _walk(film, np.r_[-0.9, faces, 0.9])
+    assert np.all(cr["srf1"][:-1] >= 0) and np.all(cr["srf0"][1:] >= 0), (cr["srf0"], cr["srf1"])
+    x, y = np.repeat(faces[::3], 40), np.tile(np.linspace(-0.15, 0.15, 40), len(faces[::3]))
+    at = np.stack([x, y, np.full_like(x, LINE[1])], 1).astype(np.float32)
+    for angle in (1e-2, 5e-3):
+        off = 0.02 * np.array([np.sin(angle), 0.0, -np.cos(angle)], np.float32)
+        assert np.all(_record(film, at - off, at)["srf1"] >= 0) and np.all(_record(film, at, at - off)["srf0"] >= 0)
+
+
+def test_a_row_on_a_face_crosses_it_or_not_by_its_direction(film):
+    """The first float32 query of the rows at each face the line crosses, one on either side: towards the face a
+    crossing at no distance into the other side's volume, away from it none. The face and its normal say so, the
+    normal's sign too: the place is up to 15 nm to either side."""
+    from lumen import api
+    from lumen.record import Photons
+    from lumen.transport import state
+    from lumen.transport import step as steps
+
+    det, ops = film
+    model = api._model(det)
+    _, cr = _walk(film, [-0.9, 0.9])
+    m = int(cr["count"][0])
+    rng = np.random.default_rng(4)
+    c = rng.uniform(0.1, 1.0, 64) * np.where(np.arange(64) % 2, 1.0, -1.0)  # the directions' cosines to the line
+    phi = rng.uniform(0, 2 * np.pi, 64)
+    dirs = np.stack([c, np.sqrt(1 - c * c) * np.cos(phi), np.sqrt(1 - c * c) * np.sin(phi)], 1).astype(np.float32)
+
+    @jax.jit
+    def first(x, d, vol, srf, sn):
+        edge = emission.EdgeRow(on=jnp.bool_(True), vol=vol, srf=srf, sn=sn)
+        row = Photons(x=x, d=d, t=F32(0), lam=F32(450.0), w=F32(1), pol=jnp.zeros((2, 3)), edge=edge)
+        q = steps._query(model, ops, state.start(row, vol, 0, moving=True)._replace(chain=None), F32(1e3))
+        return q["hit"], q["t"], q["vol_after"]
+
+    for k in range(m):
+        x = np.array([np.float32(-0.9) + cr["s"][0, k], *LINE], np.float32)
+        for side, other, to in ((cr["vb"], cr["va"], 1.0), (cr["va"], cr["vb"], -1.0)):
+            hit, t, after = (np.asarray(v) for v in jax.vmap(
+                lambda d, k=k, x=x, side=side: first(x, d, jnp.asarray(side[0, k]), jnp.asarray(cr["srf"][0, k]),
+                                                     jnp.asarray(cr["n"][0, k])))(dirs))  # fmt: skip
+            towards = to * c > 0.0
+            assert np.all((hit & (t < 1e-6))[towards]) and np.all(after[towards] == other[0, k]), (k, to)
+            assert np.all((~hit | (t > 1e-6))[~towards]), (k, to)
+
+
+def test_a_free_path_from_a_face_moves_with_the_row_until_it_leaves_the_face(film):
+    """A row's start moves with its source, off the face's plane too: its free path's end is that of a photon that
+    starts there on no face. A photon that met the face moves in its plane (the control). Once a row has met another
+    surface it is such a photon: its ``edge`` names no face any more."""
+    from types import SimpleNamespace
+
+    from lumen import api
+    from lumen.record import Photons
+    from lumen.transport import moving_source as ms
+    from lumen.transport import state
+    from lumen.transport import step as steps
+
+    n, d = jnp.asarray([-1.0, 0.0, 0.0]), jnp.asarray([0.6, 0.0, 0.8])
+    model, z, on = SimpleNamespace(taper=(1e-3, 1e-2)), jnp.zeros(3), jnp.asarray
+    jets = (dict(t=F32(1.0)), [dict(t=F32(0.0))] * 2, None)
+
+    def end(q, srf, face):
+        x = jnp.asarray([0.1, 0.0, 0.0]) + q
+        ax = jnp.asarray([0.3, 0.0, 0.0])
+        ch = ms.cone_start(x, d, ax, F32(0.0), F32(1.0), lambda v: (jnp.cross(v, n), z))
+        ph = SimpleNamespace(x=x, d=d, srf=on(srf), sn=n, alive=on(True), chain=ch, edge=SimpleNamespace(srf=on(face)))
+        sc = SimpleNamespace(ctx=dict(er=z, ei=z), end=SimpleNamespace(jets=jets), q=dict(hit=on(True)),
+                             inside=on(False), chain=ch, s=F32(0.4), scatter=on(True))  # fmt: skip
+        e = steps._free_end(model, None, ph, sc)
+        return jnp.stack([e.f, e.s, e.vf])
+
+    row, free, met = (np.asarray(jax.jacfwd(lambda q, a=a: end(q, *a))(z)) for a in ((3, 3), (-1, -1), (3, -1)))
+    np.testing.assert_allclose(row, free, rtol=1e-5, atol=1e-5)
+    assert np.max(np.abs(met - free)) > 0.1  # (the start's normal motion dropped)
+
+    det, ops = film
+    x, cr = _walk(film, [-0.9, 0.9])
+    k = 1  # the foil's far face, the film beyond it; back through the foil's own volume is opaque, so on through it
+    edge = emission.EdgeRow(on=jnp.bool_(True), vol=on(cr["va"][0, k]), srf=on(cr["srf"][0, k]), sn=on(cr["n"][0, k]))
+    ph = Photons(x=jnp.asarray([x[0][k], *LINE], F32), d=jnp.asarray([1.0, 0.0, 0.0]), t=F32(0), lam=F32(450.0),
+                 w=F32(1), pol=jnp.zeros((2, 3)), edge=edge)  # fmt: skip
+    start = state.start(ph, edge.vol, 0, moving=True)
+    after, _ = jax.jit(lambda p: steps.step(api._model(det, moving=True), ops, p, jax.random.PRNGKey(0)))(start)
+    assert int(start.edge.srf) == int(edge.srf) >= 0 and int(after.srf) not in (-1, int(edge.srf))
+    assert int(after.edge.srf) == -1
+
+
+def _bent_cr(faces, nseg=1):
+    """The record of ``nseg`` segments, the first crossed at the arcs of ``faces`` = [(s, normal)], each a face."""
+    k, nan = len(faces), np.zeros((nseg, len(faces)), np.int32)
+    s, n = np.zeros((nseg, k), np.float32), np.zeros((nseg, k, 3), np.float32)
+    s[0], n[0] = [f[0] for f in faces], [f[1] for f in faces]
+    ends = {key: np.zeros(nseg, np.int32) for key in ("v0", "v1", "srf0", "srf1")}
+    count = np.array([k] + [0] * (nseg - 1), np.int32)
+    cr = dict(s=s, n=n, count=count, vb=nan, va=nan, srf=nan, n0=n[:, 0], n1=n[:, 0], **ends)
+    return {key: jnp.asarray(v) for key, v in cr.items()}
+
+
+@pytest.mark.parametrize("name", ["segment", "steps", "stopping"])
+def test_the_chain_s_columns_are_those_of_the_place_a_photon_was_drawn_at(name):
+    """Between two crossings that move differently a photon's place moves by f = g + Delta(g): its first chain's columns
+    along the segment are the derivatives in the drawn g, so their tangents are the slopes along g of the tangents of
+    x and of the direction's cosine to the segment. (In f alone, Delta' was missing, and with it a seventh of the x
+    derivative of a track through a glass shell; one through both its sides had the wrong sign.)"""
+    from lumen import sources as S  # noqa: N812
+    from lumen.format.calibrations import Table
+
+    p = {"materials/W/RINDEX": Table(np.array([2.0, 4.0]), np.array([1.33, 1.33]))}
+    tab = S.RangeTable.of([20, 60, 100, 200, 300], [4.817, 2.654, 2.256, 2.015, 1.981], 1.0, 105.6583755)
+    faces = [(0.2, (0.6, 0.0, -0.8)), (0.45, (-0.8, 0.0, -0.6))]
+    z = jnp.asarray([0.0, 0.0, 1.0], F32)
+
+    def source(t):
+        a, d = jnp.stack([t, F32(0), F32(0)]), jnp.stack([jnp.sin(t), F32(0), jnp.cos(t)])
+        if name == "segment":
+            return S.CherenkovSegment("W", start=a, direction=d, length=0.7, beta=0.95)
+        if name == "steps":
+            b = jnp.asarray([0.95], F32)
+            return S.CherenkovSteps("W", start=a[None], end=(a + 0.7 * d)[None], t_start=np.zeros(1), t_end=np.ones(1),
+                                    beta_start=b, beta_end=0.9 * b, charge=-np.ones(1))  # fmt: skip
+        return S.StoppingTrack("W", tab, tab.threshold(1.33), start=a, direction=d, energy=200.0, charge=-1.0)
+
+    def rows(t):
+        r = source(t).emitter(p, jax.random.PRNGKey(2), 4096, crossings=_bent_cr(faces))(0, 4096)
+        return r.x, r.d, r.chain, r.edge.on
+
+    (x, _, chain, on), (dx, dd, dchain, _) = jax.jvp(rows, (F32(0.0),), (F32(1.0),))
+    length = float(chain.axis[0, 2])
+    g, src = np.asarray(x[:, 2]), ~np.asarray(on)
+    for lo, hi in ((0.0, 0.2), (0.2, 0.45), (0.45, length)):
+        k = np.flatnonzero(src & (g > lo + 0.01) & (g < hi - 0.01))
+        fit = lambda v, k=k: np.polyfit(g[k] / length, np.asarray(v, np.float64)[k], 1)[0]  # noqa: E731 -- d / dg
+        for c in range(3):
+            got = np.asarray(dchain.axis)[k, c]
+            np.testing.assert_allclose(got, fit(dx[:, c]), atol=2e-3 * length + 0.02 * abs(fit(dx[:, c])))
+        if chain.df is None:
+            continue
+        # the cosine to the segment, c = d . u (the segment's turn du = x at rest d: its own share taken out)
+        turn = np.asarray(jax.jvp(lambda t: jnp.stack([jnp.sin(t), F32(0), jnp.cos(t)]), (F32(0),), (F32(1),))[1])
+        cos = np.asarray(dd) @ np.asarray(z) + np.asarray(rows(F32(0.0))[1]) @ turn
+        want = np.asarray(dchain.df) @ np.asarray(z) + np.asarray(chain.df) @ turn
+        j = k[np.argsort(g[k])]
+        mean = np.trapezoid(want[j], g[j] / length) / ((g[j[-1]] - g[j[0]]) / length)
+        assert mean == pytest.approx((cos[j[-1]] - cos[j[0]]) / ((g[j[-1]] - g[j[0]]) / length), rel=0.02, abs=1e-3)
+
+
 def _cone_rows(kink, n=1 << 16):
     """A sharp cone's rows on four unit steps: 0-1 and 2-3 collinear nodes, 1-2 a node turned by ``kink``, a gap after
     step 2 (free ends); no crossing."""

@@ -16,7 +16,9 @@ The checks, each a predicate on the values (NumPy on concrete values, JAX on tra
   is refused or counted, as at load);
 - every source field declared a direction (``lumen.sources.DIRECTION``) is a unit vector to ``UNIT_TOL``, every
   numeric source field is admitted by its declaration, and a source's wavelengths (``lam``, its spectra's
-  supports) lie inside the light's domain, where the tables are checked.
+  supports) lie inside the light's domain, where the tables are checked;
+- a range only the source knows (``Source.outside``: a ``StoppingTrack``'s energy, between its end and its table's
+  last) is counted here when traced; the source itself refuses a concrete value (``Source.check``) and gives NaN light.
 
 A concrete value that fails raises ``InvalidValue`` naming the check, as the build refuses such a value in a file. A
 traced value (``jax.jit``, ``jax.vmap``, ``jax.grad``) cannot raise: ``invalid`` (int32, ``Light.health.invalid``)
@@ -214,6 +216,7 @@ def check(det, params, source=None, reference=None):
         _check_detection(w, det, params)
     if source is not None:
         _check_source(w, params, source, dom)
+        w.count = w.count + jnp.asarray(source.outside(params), jnp.int32)
     if source is not None and reference is not None:
         _check_support(w, params, source, reference)
     p, s = w.result()

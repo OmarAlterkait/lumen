@@ -11,8 +11,12 @@ now, and what to do.
   on a value that moves where the light starts is a derivative for the isotropic `Point`, the scintillation sources and
   the Cherenkov sources (position, direction, length, speeds). It was `GradientNotAvailable`, which a beam, `FromArrays`
   and source functions still raise. First derivatives only, and for a source along segments not under `jax.jit`. The
-  shadow of a structure on a sensor is left out: that page gives its measured size. Value runs are unchanged, bit for
-  bit; the light returned by a run with a position tangent has the same expectation, not the same bits.
+  shadow of a structure on a sensor is left out: that page gives its measured size. A value run's light
+  moves only as the next section says; the light returned by a run with a position tangent has a value run's
+  expectation, not its bits.
+- **`lumen.sources.StoppingTrack`**, with its `RangeTable`: the Cherenkov light of a charge that slows down and stops, its
+  speed, cone angle and light changing continuously along it; straight, or bent (one direction per equal piece);
+  differentiable in start, direction (each piece's) and energy.
 - `health.unheld`: the detected light whose position derivative is not followed to its end, because curved surfaces
   stretched its beam. It is 0 to 5 % in Super-K, where it is harmless, and 5 % in WCTE and IWCD, whose position
   derivatives are finite but too noisy to fit with: use differences of runs there.

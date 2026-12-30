@@ -11,7 +11,7 @@ import jax
 import jax.numpy as jnp
 import numpy as np
 import pytest
-from toys import A
+from toys import N_WATER, A
 
 import lumen
 from lumen.build import build
@@ -93,12 +93,35 @@ def test_a_feature_weighted_sensor_matches_the_held_reference_difference(toy, tm
         return detection.pe(lumen.simulate(det, src, p, samples=N, seed=seed, reference=reference), p).sum()
 
     h = 1e-2
-    d = []
-    for seed in range(8):
-        ad = float(jax.jvp(lambda x, s=seed: pe(x, s), (x0,), (e,))[1])
-        d.append(ad - float(pe(x0 + h * e, seed, ref) - pe(x0 - h * e, seed, ref)) / (2 * h))
-    d = np.asarray(d)
-    assert abs(d.mean()) < z_limit(df=7) * d.std(ddof=1) / math.sqrt(len(d)), d
+    ad = [float(jax.jvp(lambda x, s=seed: pe(x, s), (x0,), (e,))[1]) for seed in range(8)]
+    _agrees(ad, [float(pe(x0 + h * e, s, ref) - pe(x0 - h * e, s, ref)) / (2 * h) for s in range(8)], 0.02)
+
+
+def _bent(x):
+    """A 140 MeV muon of three pieces, 0.5 m off the sphere's axis (near it the bend moves the light by less than the
+    runs' noise): x = (its start's z, the bend at its first joint)."""
+    t = lumen.sources.RangeTable.of([20.0, 30.0, 60.0, 100.0, 200.0], [4.82, 3.74, 2.65, 2.26, 2.02], 1.0, 105.66)
+    d = [jnp.stack([jnp.sin(a), jnp.zeros((), F32), jnp.cos(a)]) for a in (0.0 * x[1], x[1], x[1] + 0.2)]
+    at = dict(start=jnp.stack([-0.5, 0.0, x[0]]), direction=jnp.stack(d))
+    return lumen.sources.StoppingTrack("Liquid", t, t.threshold(N_WATER), **at, energy=140.0)
+
+
+@pytest.mark.parametrize("column", [0, 1])
+def test_a_bent_track_matches_the_held_reference_difference(toy, column):
+    """The light a bent ``StoppingTrack`` leaves on the sphere, in its absorbing and scattering medium, against its
+    start and the bend at its first joint: the jvp agrees with the held-reference difference."""
+    det = toy("sphere", r=0.0, absorption=2.0, rayleigh=0.5).det
+    x0, e = jnp.asarray([-0.1, 0.3], F32), jnp.eye(2, dtype=F32)[column]
+    ref = _bent(x0).parameters(det.params())
+
+    def light(x, seed, reference=None):
+        src = _bent(x)
+        run = lumen.simulate(det, src, src.parameters(det.params()), samples=N, seed=seed, reference=reference)
+        return run.arrivals.sum()
+
+    h = 1e-3
+    ad = [float(jax.jvp(lambda x, s=seed: light(x, s), (x0,), (e,))[1]) for seed in range(8)]
+    _agrees(ad, [float(light(x0 + h * e, s, ref) - light(x0 - h * e, s, ref)) / (2 * h) for s in range(8)], 0.15)
 
 
 def _patch_light(x):

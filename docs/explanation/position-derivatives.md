@@ -19,7 +19,7 @@ lets the photon's weight take the change instead, so an edge met at a vertex add
 | source | position derivative |
 |---|---|
 | `Point` (isotropic), `ScintillationPoint`, `ScintillationSegment`, `ScintillationSteps` | yes |
-| `CherenkovSegment`, `CherenkovSteps` (position, direction, length, speeds) | yes |
+| `CherenkovSegment`, `CherenkovSteps` (position, direction, length, speeds), `StoppingTrack` (position, direction, each piece's when bent, energy) | yes |
 | `Point` with a `direction`, `FromArrays`, a source function's `method="moving_paths"` parameter | refused: a beam, or directions with no declared density, leave no drawn variable to hold a vertex with |
 
 ## What is exact
@@ -28,7 +28,9 @@ lets the photon's weight take the change instead, so an edge met at a vertex add
 - **A track that crosses a surface** (a film, SBND's cathode, a wall): the photons' places move with the crossing, and a
   share of the photons starts at the segments' ends and crossings to carry the rest. Every crossing is found, however
   many a segment has. A step list's joint that lies on a face is one crossing. Where the light per length differs
-  between the two steps at that joint, the light has a kink there and the derivative is a one-sided one.
+  between the two steps at that joint, the light has a kink there and the derivative is a one-sided one. The exception
+  is a Cherenkov track that leaves a body of another refractive index at a shallow angle, so that part of its cone
+  points back at the face it just left (next section).
 - **Start time, light yield and other weights** taken together with a position: the same run gives them.
 
 Against finite differences (Fisher-projected, 32 seeds): an isotropic point in Super-K 0.96-1.03 +- 0.03, a step list
@@ -37,14 +39,42 @@ inside SBND 0.96-1.01 +- 0.03, Super-K's one-segment muon position 0.995-1.004 a
 ## What is not
 
 **The shadow of a structure.** An edge a path passes *between* two vertices moves with the source, and its term is left
-out: the outline of a PMT, a frame or a foil that hides part of a sensor. Nothing in the run warns of it. The derivative
-is then the slope the light would have if every shadow stayed where it is. It can be off by any factor, sign included: a
-black 8 cm foil in front of a 0.5 m sensor in a 1 m cell, slope of the sensor's light towards the foil, per metre,
+out: the outline of a PMT, a frame or a foil that hides part of a sensor. Nothing in the run warns of it. For a body
+that blocks light, the derivative is the slope the light would have if its shadow stayed where it is. It can be off by
+any factor, sign included: a black 8 cm foil in front of a 0.5 m sensor in a 1 m cell, slope of the sensor's light
+towards the foil, per metre,
 
 | source to foil | 4 cm | 8 cm | 16 cm | 32 cm |
 |---|---|---|---|---|
 | derivative | +0.14 | +0.55 | +0.56 | +0.280 |
 | true slope | -2.68 | -0.09 | +0.48 | +0.273 |
+
+*Glass and other transparent bodies count.* Light that passes just inside the outline of a body of another refractive
+index is bent or reflected, light just outside goes straight on: the outline is an edge like a foil's, and its term is
+left out too. (It is zero where the two indices are equal.) A scintillating track beside a glass shell (1.5 in 1.33), in
+one direction: derivative -0.04, true slope +0.25. The outline's term computed by itself is the whole difference: 0.087
+and 0.292 per metre along two axes, against 0.089 +- 0.003 and 0.293 +- 0.003 missing. It grows as one over the distance
+to the outline. **A source that starts on a glass face** is the extreme: a Cherenkov step that leaves the shell's outer
+face at 35 degrees to it has a derivative of 0.05 and 0.40 per metre along those axes and a true slope of 1.21 and 2.22.
+Take a difference there. **A Cherenkov track through the whole shell** and out again, 0.3 m from its centre; the total
+light's slopes (32 seeds), each with the true one:
+
+| glass in water | speed | turned about its start | moved sideways |
+|---|---|---|---|
+| 1.5 in 1.33 | 2.350 +- 0.003, true 2.121 (11 % off) | 0.16 +- 0.04, true 0.02 | -0.07 +- 0.03, true -0.05 |
+| both 1.33 | 2.255 +- 0.001, true 2.256 | 0.160 +- 0.001, true 0.160 | 0.107 +- 0.001, true 0.107 |
+
+**A Cherenkov track that leaves glass at a shallow angle** is another such case, wherever it started: where its angle to
+the face's normal and the cone's angle add up to more than 90 degrees, light sent back at the face within the first
+millimetres passes its outline. It changes the derivative of the **total** light, and those in the speed and the
+direction as well as the position. A 0.6 m track leaving a glass shell (1.5 in 1.33, radius 0.65 m) at 58 degrees to the
+normal: speed 1.78 where 2.13 is true, rotation 0.36 where 0.12 is. At equal indices, or at 50 degrees, where no light
+goes back, a short step there is right. Take a difference here too.
+
+**Tracks that pass through a PMT.** Through-going tracks that miss the PMTs' insides follow their differences to 0-13 %
+per sensor in Super-K and 2-11 % in WCTE. Tracks picked for the most crossings of touching solids, which run through
+PMTs, do not: differences of 20 to 60 % per sensor in Super-K, mostly in the sensors next to the crossing, 10 to 40 % in
+WCTE, and totals up to several times too large. Take differences of at most 1 cm for them.
 
 *When to trust it.* Compare the source's distance to the nearest structure with the size of what it can shade:
 
@@ -161,7 +191,10 @@ Secondary electrons (short steps, large bends) carry most of the noise and a sma
 position and direction, merge its steps into straight pieces of 5 to 15 cm (first point to last point) for the
 derivative, and keep the full list, electrons included, for the light: leaving the electrons out of the light moves a
 fitted start time by 0.3 to 0.9 of its error. Scintillation needs none of this: its noise does not depend on the step
-length.
+length. A muon that slows down in water is one `StoppingTrack`, with no joint at all, or a bent one: only its bends are
+joints. A 1 GeV muon in Super-K in 4 and 8 pieces, against same-seed differences: positions, energy and every bend right
+to 2 %, at 0.02 to 0.3 times the difference's noise; steps of one speed each over the same pieces lose 6.7 and 2.6 %
+of the light, and the noise of their last bend is 4.6 and 17 times the difference's.
 
 ## What is refused, and why
 
@@ -187,3 +220,16 @@ cheapest where its arrays fit: each column holds the readout's cells once more (
 memory per GPU thread outside JAX's pool, up to 6.1 GiB for a track: on an 11 GB card set
 `XLA_PYTHON_CLIENT_MEM_FRACTION=0.4` before JAX starts (measured with Cherenkov and scintillation tracks in Super-K and
 SBND; 0.5 leaves too little for SBND's scintillation light).
+
+**Compile once.** The first call compiles for minutes; the next ones, at other positions, energies and seeds, take
+seconds. A `StoppingTrack` of two pieces in Super-K (2^16 photons, one column, a 2080 Ti):
+
+| | `jax.jvp` | `jax.grad` |
+|---|---|---|
+| first call, empty caches | 278 s | 237 s |
+| first call of a new process, the caches of an earlier one (`LUMEN_CACHE`, `JAX_COMPILATION_CACHE_DIR`) | 71 s | 121 s |
+| next calls | 0.5 s | 1.3 s |
+| the first at 2^17 photons, after 2^16 | 112 s | 510 s |
+
+So keep `samples` fixed through a fit: another number of photons compiles again. Keep both caches on a disk that outlives
+the process (docs/howto/install.md).

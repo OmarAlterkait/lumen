@@ -105,7 +105,7 @@ src/lumen/
 ├── transport/                 state, step, medium, surface_event, estimator, item, fastpath, moving_source, pin,
 │                              emission
 ├── run.py                     the tallymap runner: the only `import tallymap`
-├── sources/                   point, cherenkov, scintillation, steps, arrays, function (source functions)
+├── sources/                   point, cherenkov, stopping, scintillation, steps, arrays, function (source functions)
 ├── readout/, sensors/         grid (the histograms' cells and memory), fill, detection, waveform, hits, events,
 │                              custom, truth (truth rows); the PMT model, components, features, value sets
 ├── tools/                     check (the gradient check), stats (its pass rules), extend (the checks of extension
@@ -462,7 +462,7 @@ positions, seed, samples) and asserts zero new compilations.
 | Method | Parameters | How | 0.1 |
 |---|---|---|---|
 | reweight | absorption, Rayleigh, Mie and WLS lengths, Mie g and ratio, reflectivities and fractions, σα, polish, source time, intensity and spectrum | reweighting, with the edge rule | forward mode (`jacfwd` per key) the default |
-| moving_paths | source position and direction, a track's length and speed | the moving-source method: vertices held, exact walk, boundary rows | available for an isotropic source (`Source.isotropic`) or a sharp cone (`Source.cone`); else `GradientNotAvailable` (`sources._base.MOVES`) |
+| moving_paths | source position and direction, a track's length, speed and energy | the moving-source method: vertices held, exact walk, boundary rows | available for an isotropic source (`Source.isotropic`) or a sharp cone (`Source.cone`); else `GradientNotAvailable` (`sources._base.MOVES`) |
 | moving_paths+reweight | a medium's RINDEX, a point source's wavelength (`Point.lam`) | – | `GradientNotAvailable` (one rule, `lumen.params.PENDING`, for detector keys and source fields) |
 | after_tracking | QE, CE, efficiency, time offset, TTS, gain, pulse, dark rate, threshold, front end | plain JAX on the readout functions | available |
 | – | geometry | not a parameter | – |

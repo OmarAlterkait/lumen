@@ -123,14 +123,16 @@ def drawn_start(x, d, g=None, E=None, vf=None):
                  Q=jnp.eye(2, dtype=d.dtype), L=jnp.zeros((), d.dtype))  # fmt: skip
 
 
-def cone_start(x, d, axis, hf, tf, pol):
+def cone_start(x, d, axis, hf, tf, pol, turn=None):  # noqa: PLR0913 -- the photon and its segment
     """Return the chain of a photon drawn on a sharp cone about ``axis`` at place f along a segment: u = (f, phi).
 
     ``axis`` = dx/df (the segment's direction times its length), d(phi) on the cone about it (dd/dphi = a x d, a the
     unit axis; d2d/dphi2 = (a . d) a - d), ``hf`` d log(density of f)/df, ``tf`` d(emission time)/df, ``pol(d)`` the
     Jones vector (er, ei) as a function of the direction (its phi-derivative along dd/dphi). Lf = (1, 0): the source's
     place variable is u_1. The columns A, B are live (``jet``): a segment that turns or stretches moves them, unlike an
-    isotropic start's (its direction's tangent frame and A = 0 move with nothing).
+    isotropic start's (its direction's tangent frame and A = 0 move with nothing). ``turn`` = (dd/df live, d2d/df2,
+    d2d/(df dphi)): the direction's own dependence on the place where the cone's angle changes along the segment (None:
+    0).
     """
     ln = jnp.sqrt(jnp.sum(axis * axis))
     a = axis / jnp.where(sg(ln) > 0.0, ln, 1.0)
@@ -138,11 +140,13 @@ def cone_start(x, d, axis, hf, tf, pol):
     ds, a_s, b2s = sg(d), sg(a), sg(b2)
     z3, z = jnp.zeros(3, ds.dtype), jnp.zeros((), ds.dtype)
     er1, ei1 = jax.jvp(pol, (ds,), (b2s,))[1]
+    b1, c11, c12 = (z3, z3, z3) if turn is None else (turn[0], sg(turn[1]), sg(turn[2]))
+    er0, ei0 = (z3, z3) if turn is None else jax.jvp(pol, (ds,), (sg(b1),))[1]
     ax, dx = sg(axis), jnp.sum(sg(axis) * ds)  # the place's width across the ray: the chain's first increment
     G = jnp.zeros(2, ds.dtype).at[0].set(jnp.sum(ax * ax) - dx * dx)
-    return Chain(A=jnp.stack([axis, z3], 1), B=jnp.stack([z3, b2], 1), CA=jnp.zeros((3, 3), ds.dtype),
-                 CB=jnp.stack([z3, z3, jnp.sum(a_s * ds) * a_s - ds], 1), h=jnp.stack([sg(hf), z]),
-                 ht=jnp.stack([sg(tf), z]), Er=sg(jnp.stack([z3, er1], 1)), Ei=sg(jnp.stack([z3, ei1], 1)), xo=x,
+    return Chain(A=jnp.stack([axis, z3], 1), B=jnp.stack([b1, b2], 1), CA=jnp.zeros((3, 3), ds.dtype),
+                 CB=jnp.stack([c11, c12, jnp.sum(a_s * ds) * a_s - ds], 1), h=jnp.stack([sg(hf), z]),
+                 ht=jnp.stack([sg(tf), z]), Er=sg(jnp.stack([er0, er1], 1)), Ei=sg(jnp.stack([ei0, ei1], 1)), xo=x,
                  DU=jnp.zeros((2, 2), ds.dtype), Vf=z, Lf=jnp.stack([jnp.ones((), ds.dtype), z]),
                  Ao=sg(jnp.stack([axis, z3], 1)), G=G,
                  No=sg(jnp.stack([jnp.sum(ax * ax) - dx * dx, z, jnp.sum(b2s * b2s)])),
