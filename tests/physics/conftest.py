@@ -4,8 +4,8 @@
 ``toys.py`` into the session's directory, the navigator from the build cache), one Model per toy and step config, so
 a test changing values never compiles the loop again (``toys.simulate`` keeps one readout per histogram shape).
 
-Without a GPU every test here is skipped except the CPU target's (``test_cpu_target.py``); every test here is marked
-``gpu`` otherwise.
+Without a GPU every test here is skipped except the CPU target's (``test_cpu_target.py``) and the position matrix
+(``test_position_matrix.py``), which run on it; every other test is marked ``gpu``.
 """
 
 import hashlib
@@ -19,7 +19,8 @@ import lumen
 from lumen.transport import step as steps
 
 HERE = Path(__file__).parent
-CPU_FILES = {"test_cpu_target.py"}  # the photon loop's CPU target: runs without a GPU (GitHub's CI)
+# run without a GPU too, on the photon loop's CPU target (GitHub's CI: the first, and a few rows of the second)
+CPU_FILES = {"test_cpu_target.py", "test_position_matrix.py"}
 
 
 def pytest_collection_modifyitems(config, items):

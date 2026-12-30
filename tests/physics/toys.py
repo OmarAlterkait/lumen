@@ -131,17 +131,18 @@ def cube_mesh(name, half_m, centre_m):
 
 
 def sphere(r=0.3, finish="polished", sigma_alpha=0.0, absorption=2.0, rayleigh=None, occluder=None, glass=False,
-           groupvel=None):  # fmt: skip
+           groupvel=None, shell_index=1.5, shell_radii=GLASS):  # fmt: skip
     """Return (GDML, recipe) of the sensor sphere.
 
-    ``occluder``: None, or ("box" | "mesh", half side m, z of its centre m); ``glass``: a glass shell (n 1.5, radii
-    ``GLASS``) about the centre, inside the water; ``groupvel``: the water's user GROUPVEL (mm / ns, a flat table).
+    ``occluder``: None, or ("box" | "mesh", half side m, z of its centre m); ``glass``: a glass shell (index
+    ``shell_index``, radii ``shell_radii`` m) about the centre, inside the water; ``groupvel``: the water's user
+    GROUPVEL (mm / ns, a flat table).
     """
     define = []
     water = dict(RINDEX=N_WATER, ABSLENGTH=absorption) | ({} if rayleigh is None else dict(RAYLEIGH=rayleigh))
     water |= {} if groupvel is None else dict(GROUPVEL=groupvel)
     mats = [material("Liquid", define, **water), material("Vac", define), material("Cathode", define),
-            material("Black", define), material("Glass", define, RINDEX=1.5, ABSLENGTH=1e3)]  # fmt: skip
+            material("Black", define), material("Glass", define, RINDEX=shell_index, ABSLENGTH=1e3)]  # fmt: skip
     props = dict(REFLECTIVITY=r, EFFICIENCY=1.0, SPECULARSPIKECONSTANT=0.0, SPECULARLOBECONSTANT=0.0,
                  BACKSCATTERCONSTANT=0.0)  # fmt: skip
     solids = [f'  <orb name="WorldS" r="{A + 0.5}" lunit="m"/>', f'  <orb name="WaterS" r="{A}" lunit="m"/>',
@@ -159,7 +160,7 @@ def sphere(r=0.3, finish="polished", sigma_alpha=0.0, absorption=2.0, rayleigh=N
             inner = '<physvol name="pvOcc"><volumeref ref="OccLV"/></physvol>'
         occ = '  <volume name="OccLV"><materialref ref="Black"/><solidref ref="OccS"/></volume>\n'
     if glass:
-        solids += shell("GlassS", *GLASS)
+        solids += shell("GlassS", *shell_radii)
         occ += '  <volume name="GlassLV"><materialref ref="Glass"/><solidref ref="GlassS"/></volume>\n'
         inner += '<physvol name="pvGlass"><volumeref ref="GlassLV"/></physvol>'
     structure = (f"{occ}  <volume name=\"WaterLV\"><materialref ref=\"Liquid\"/><solidref ref=\"WaterS\"/>{inner}"
@@ -176,11 +177,12 @@ def sphere(r=0.3, finish="polished", sigma_alpha=0.0, absorption=2.0, rayleigh=N
     return gdml, Recipe("sphere", "WorldLV", groups=(group,))
 
 
-def cell(side):
+def cell(side, index=N_WATER, below=None):
     """Return (GDML, recipe) of a black water cube of side ``side`` (m) with a square sensor of half that side flush in
-    its top wall (z = side / 2): the sensor's rim is an edge between two coplanar faces."""
+    its top wall (z = side / 2): the sensor's rim is an edge between two coplanar faces. ``index``: the water's;
+    ``below``: None, or the index of a second liquid that fills the cube up to z = side / 4."""
     define = []
-    mats = [material("Liq", define, RINDEX=N_WATER, ABSLENGTH=1e4 * side), material("Wall", define),
+    mats = [material("Liq", define, RINDEX=index, ABSLENGTH=1e4 * side), material("Wall", define),
             material("Cath", define), material("Vac", define)]  # fmt: skip
     t = 0.02 * side
     solids = [f'  <box name="{n}" x="{x}" y="{x}" z="{z}" lunit="m"/>'
@@ -200,6 +202,13 @@ def cell(side):
                  '<physvolref ref="pvWall"/></bordersurface>\n'
                  '  <bordersurface name="LS" surfaceproperty="Detect"><physvolref ref="pvLiq"/>'
                  '<physvolref ref="pvSen"/></bordersurface>')  # fmt: skip
+    if below is not None:
+        mats.append(material("Low", define, RINDEX=below, ABSLENGTH=1e4 * side))
+        solids.append(f'  <box name="LowS" x="{side}" y="{side}" z="{0.75 * side}" lunit="m"/>')
+        low = '  <volume name="LowLV"><materialref ref="Low"/><solidref ref="LowS"/></volume>\n'
+        inside = ('<physvol name="pvLow"><volumeref ref="LowLV"/>'
+                  f'<position name="pl" z="{-side / 8}" unit="m"/></physvol></volume>')  # fmt: skip
+        structure = low + structure.replace("</volume>", inside, 1)
     gdml = HEAD.format(define="\n".join(define), materials="\n".join(mats), solids="\n".join(solids),
                        structure=structure)  # fmt: skip
     group = SensorGroup("s", rule="border_into", lv="SenLV", settings={"entry_efficiency": 1.0})

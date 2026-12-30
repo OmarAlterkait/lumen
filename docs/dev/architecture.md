@@ -659,7 +659,7 @@ branches in Python on a parameter value, never closes over a parameter array and
 | Tier | Content | Target |
 |---|---|---|
 | unit and contract (CI: `.github/workflows/ci.yml`, with the CPU target) | units, rng, laws, lobes, surface types, format and digests, importer fixtures, the builder and its toys, round trips, navigator vs the float64 oracle, declared methods, derivative refusals, no-recompile, readout toys, smoke toys | 1.5-5 min per shard of 4 on 4 cores, CPU |
-| physics (closed form) | toys on the navigator: spheres, a WLS slab, coincident pairs, overlaps through the step, border directions, a stuck photon, mesh vs box, the Mie sphere, GPU vs the plain-JAX backend (2.5e-4), GPU vs the CPU target within MC error (`test_cpu_target.py`, also runs without a GPU: the CPU tier) | ~5 min, one GPU |
+| physics (closed form) | toys on the navigator: spheres, a WLS slab, coincident pairs, overlaps through the step, border directions, a stuck photon, mesh vs box, the Mie sphere, GPU vs the plain-JAX backend (2.5e-4), GPU vs the CPU target within MC error (`test_cpu_target.py`, also runs without a GPU, as the position derivatives of `test_position_matrix.py` do: the CPU tier) | ~5 min, one GPU |
 | reference | charge, geometry, overlaps, export | ~1 min per detector |
 | gradients | the gradient check; the per-deposit replay against float64 at fixed random numbers | as measured |
 
