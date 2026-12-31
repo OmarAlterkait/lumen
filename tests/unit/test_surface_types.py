@@ -14,7 +14,7 @@ from surface_reference import full as _full8
 from test_surface_table import table_of
 
 from lumen.rules.entries import SensorEntry
-from lumen.surfaces import fresnel, types
+from lumen.surfaces import fresnel, outcomes, types
 from lumen.surfaces.outcomes import (
     BACKSCATTER,
     DIFFUSE,
@@ -167,6 +167,27 @@ def test_fresnel_against_float64_limits_and_reciprocity():
                 b = float(_unpolarised(F32(ct), F32(n2), F32(n1)))
                 assert abs(a - b) < 2e-6
     assert float(_unpolarised(F32(0.5), F32(1.36), F32(1.36))) < 1e-7
+
+
+@pytest.mark.parametrize("n2", [1.5, 1.5 * (1 + 1.2e-7), 1.6])
+def test_refraction_keeps_its_derivatives_at_grazing_incidence(n2):
+    """At incidence cosine c, 1 - eta^2 (1 - c^2) loses c^2 to float32's rounding of 1, and the refraction's second
+    derivative divides what is left by cos_t^3. The direction's first and second derivatives in the incoming direction
+    and the reflectance match float64's; two indices an ulp apart are one."""
+    n1 = 1.5
+    for c in (0.3, 4e-3, 1e-3):
+
+        def out(a, dt, c=c):
+            eta = jnp.asarray(n1 / (n2 if n2 > 1.501 else (n1 if dt == jnp.float64 else n2)), dt)
+            d = jnp.stack([jnp.sqrt(1 - jnp.asarray(c, dt) ** 2), jnp.zeros((), dt), -jnp.asarray(c, dt)])
+            w = d + a[0] * jnp.asarray([0, 0, 1], dt) + a[1] * jnp.asarray([0, 1, 0], dt)
+            return outcomes.refract(w / jnp.sqrt(jnp.sum(w * w)), jnp.asarray([0, 0, 1], dt), eta)[0]
+
+        with jax.experimental.enable_x64():
+            z = [jnp.zeros(2, t) for t in (jnp.float32, jnp.float64)]
+            for f in (out, jax.jacfwd(out), jax.jacfwd(jax.jacfwd(out))):
+                a, b = (np.asarray(f(q, q.dtype), np.float64) for q in z)
+                assert np.abs(a - b).max() < 2e-3 * max(np.abs(b).max(), 1.0), (c, a, b)
 
 
 def test_absorbing_fresnel_tends_to_dielectric_and_photocathode_shares():

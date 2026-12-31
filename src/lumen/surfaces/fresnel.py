@@ -5,9 +5,10 @@ absorb (n2 = nr + i nk: a photocathode or a metal) and total internal reflection
 has a finite value and derivative at normal and grazing incidence, at the critical angle and at n1 = n2.
 """
 
+import jax
 import jax.numpy as jnp
 
-from lumen.rules.choices import FRESNEL_SMALL
+from lumen.rules.choices import FRESNEL_SMALL, INDEX_MATCH
 
 
 def decaying_sqrt(z):
@@ -34,7 +35,10 @@ def amplitudes(cos_i, n1, n2):
     """
     c1 = jnp.clip(cos_i, 0.0, 1.0).astype(jnp.complex64)
     n1c, n2c = jnp.asarray(n1).astype(jnp.complex64), jnp.asarray(n2).astype(jnp.complex64)
-    q = decaying_sqrt(n2c * n2c - n1c * n1c * (1.0 - c1 * c1))
+    # n2^2 - n1^2 sin_i^2 with c^2 kept at grazing incidence, and no jump between indices that agree to rounding
+    dn = n2c - n1c
+    dn = jnp.where(jnp.abs(dn) <= INDEX_MATCH * jnp.abs(n1c), dn - jax.lax.stop_gradient(dn), dn)
+    q = decaying_sqrt(dn * (n2c + n1c) + n1c * n1c * c1 * c1)
     ds, dp = n1c * c1 + q, n2c * n2c * c1 + n1c * q
     ok_s, ok_p = jnp.abs(ds) > FRESNEL_SMALL, jnp.abs(dp) > FRESNEL_SMALL
     ds, dp = jnp.where(ok_s, ds, 1.0), jnp.where(ok_p, dp, 1.0)

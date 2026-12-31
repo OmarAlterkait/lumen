@@ -10,6 +10,13 @@ now, and what to do.
 - **`CherenkovSteps` with `reference=` draws a photon's place along its step at the reference speeds**, as every other
   random choice, and weights it to the live ones: a difference of runs at one reference keeps its photons. Without a
   reference the photons are the same (on a GPU to the last bits).
+- **Refraction and Fresnel shares at grazing incidence** are formed without a cancellation in float32, and two indices
+  within `INDEX_MATCH` of each other count as equal. The light is not the same bit for bit: with 2^20 photons of point
+  sources, the summed light moves by up to 1e-4 of itself in SBND, 8e-5 in Hyper-K's outer detector, 6e-5 in WCTE, 4e-5
+  in IWCD, 1e-5 in ANNIE, 3e-6 in Hyper-K's inner detector and 1e-6 in Super-K, either way, where a run's own error is
+  7e-4 to 3e-3; MicroBooNE, ICARUS and the DUNE detectors do not move. A photon that takes another path changes single
+  sensors by up to 1.5 % of the brightest one's light (IWCD). Derivatives of light that enters an index-matched surface
+  at grazing incidence were wrong by up to 5e4.
 
 - **`hits_nll` and `expected_hits.p_hit`: a window that is not recorded holds its length.** The probability of no
   recorded hit in an interval is exact (`lumen.readout.hits`, the module docstring); it was exp(-Lambda_r), which took
