@@ -45,6 +45,6 @@ class FromArrays(Source):
     ROWS = {"position": 1, "direction": 1, "time": 0, "lam": 0, "weight": 0, "polarisation": 2}
     PHOTON_ROWS = REQUIRES_ROWS = True  # a row is one photon, traced once: the rows are the run (no sample count)
 
-    def _prepared(self, params, reference=None):
+    def _prepared(self, params, reference=None, crossings=None):
         """Return the prepared rows (drawn at no reference)."""
         return super()._prepared(params)

@@ -5,6 +5,7 @@ _core/checks.py | chi2_passes | 3.0 | 1 | choice | the MC gate's stated rule chi
 _core/rng.py | <module> | 4294967295 | 2 | structural | a fold label: any distinct value (an identity, not a quantity)
 _core/rng.py | <module> | 2051674209 | 1 | structural | a fold label: any distinct value (an identity, not a quantity)
 _core/rng.py | <module> | 2051674210 | 1 | structural | a fold label: any distinct value (an identity, not a quantity)
+_core/rng.py | <module> | 2051674211 | 1 | structural | a fold label: any distinct value (an identity, not a quantity)
 _core/rng.py | <module> | 31249 | 1 | structural | a fold label: any distinct value (an identity, not a quantity)
 _core/rng.py | <module> | 36887 | 1 | structural | a fold label: any distinct value (an identity, not a quantity)
 _core/rng.py | <module> | 3 | 1 | structural | a lobe draws 3 uniforms (the layout's count)
@@ -201,6 +202,11 @@ sensors/value_sets.py | _axis | 180.0 | 1 | derivable | deg -> rad (np.deg2rad /
 sensors/value_sets.py | SensorValuesModel.grid | 1e-09 | 1 | choice | no stated reason in place
 sources/function.py | _check_shapes | 3 | 3 | structural | the 3 components of a vector (a shape)
 sources/point.py | Point.draw | 4 | 1 | structural | uniforms per photon (a count)
+sources/stopping.py | <module> | 16385 | 1 | choice | stated in place: the range table's nodes
+sources/stopping.py | <module> | 40001 | 1 | choice | stated in place: the steps in log T the range and time are integrated on
+sources/stopping.py | <module> | 8 | 1 | choice | stated in place: the Gauss-Legendre points of each step
+sources/stopping.py | <module> | 1024 | 1 | choice | stated in place: the pieces of the place's drawing density
+sources/stopping.py | RangeTable._hermite | 3.0 | 1 | structural | exact math (cubic Hermite basis)
 surfaces/facets.py | <module> | 4.0 | 1 | published | Geant4 G4OpBoundaryProcess::GetFacetNormal f_max = min(1, 4 sigma_alpha) (cited in place)
 surfaces/facets.py | _hermite | 3 | 2 | structural | exact math (cubic Hermite basis)
 surfaces/facets.py | _hermite | -2 | 1 | structural | exact math (cubic Hermite basis)
@@ -346,3 +352,5 @@ _env.py | host_note | 1024.0 | 1 | derivable | bytes per KiB (/proc/meminfo's kB
 _memory.py | free_note | 1000000000.0 | 2 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 _memory.py | Plan.start | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
 _memory.py | Plan.note | 1000000000.0 | 4 | derivable | bytes per GB in an error message (a unit: 1e9 B)
+transport/pin.py | near_focus | 4.0 | 1 | choice | stated in place: an anchor's fall ends at (2 F)^2
+transport/pin.py | near_focus.held | 3.0 | 2 | structural | exact math (the cubic step w^2 (3 - 2 w))

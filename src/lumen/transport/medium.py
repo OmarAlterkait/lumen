@@ -19,6 +19,7 @@ import jax.numpy as jnp
 from lumen.media import bulk
 from lumen.rules.choices import DEFENSIVE_SHARE
 from lumen.surfaces import polar
+from lumen.transport import moving_source
 
 sg = jax.lax.stop_gradient
 F32 = jnp.float32
@@ -73,6 +74,7 @@ class BulkDraw(NamedTuple):
     er: jax.Array
     ei: jax.Array
     reemitted: jax.Array  # the channel re-emits (G4OpWLS)
+    sens: tuple = ()  # moving source: (the drawing density's log gradient in wo, dEr/du, dEi/du); () otherwise
 
 
 def _lobe_fns(lobe):
@@ -83,14 +85,21 @@ def _lobe_fns(lobe):
 
 
 def _draw(ch, params, d, pol, rand, shared):
-    """Return (wo, lp, lpr) of one channel's lobe (params: live, ref)."""
+    """Return (wo, lp, lpr, lp_out) of one channel's lobe (params: live, ref); lp_out(wo) the drawing density's log
+    density in the outgoing direction (values), whose gradient the next chain carries."""
     p, pr = params
     er, ei = pol
     sample, logpdf = _lobe_fns(ch.lobe)
     w_c = sg(sample(pr, d, sg(er), sg(ei), rand))
     lp = logpdf(p, d, er, ei, w_c)
     lpr = sg(lp) if shared else logpdf(pr, d, sg(er), sg(ei), w_c)
-    return w_c, lp, lpr
+    return w_c, lp, lpr, lambda wo: logpdf(sg(p), sg(d), sg(er), sg(ei), wo)
+
+
+def _sens(ch, pol, w_c, lp_out):
+    """Return the moving-source sensitivities of a bulk draw: its log density's gradient in wo and the state's."""
+    E = moving_source.sensitivity(lambda wo: _state_after(ch, *(sg(e) for e in pol), wo), w_c)
+    return (sg(jax.jacfwd(lp_out)(w_c)), *E)
 
 
 def channel_draw(model, ops, mi, c, d, pol, lam, rand):  # noqa: PLR0913 -- the event's inputs
@@ -99,7 +108,7 @@ def channel_draw(model, ops, mi, c, d, pol, lam, rand):  # noqa: PLR0913 -- the 
     A lobe whose parameter is a defensive row (``StepConfig.edge_rows``) is drawn at its cover of the reference
     (``Lobe.cover``: the one defensive mixture), and its weight is the live density over the one drawn from.
     """
-    tables = model.tables
+    tables, moving = model.tables, model.step.moving_source
     shared = ops.reference is None
     covered = {(m, ch) for m, ch, _ in model.step.edge_rows.lobes}
     pm, pmr = ops.params["media"], (ops.params if shared else ops.reference)["media"]
@@ -114,20 +123,22 @@ def channel_draw(model, ops, mi, c, d, pol, lam, rand):  # noqa: PLR0913 -- the 
                 cov = (med.name, ch.name) in covered and ch.lobe.cover is not None
                 if cov:
                     pr = ch.lobe.cover(pr, DEFENSIVE_SHARE)
-                w_c, lp, lpr = _draw(ch, (p, pr), d, pol, rand["lobe"], shared and not cov)
+                w_c, lp, lpr, lp_out = _draw(ch, (p, pr), d, pol, rand["lobe"], shared and not cov)
                 er, ei = _state_after(ch, *pol, w_c)
+                sens = _sens(ch, pol, w_c, lp_out) if moving else ()
                 if ch.emission is None:
                     return BulkDraw(wo=w_c, lp=lp, lpr=lpr, lam=lam, delay=F32(0.0), yield_w=F32(1.0),
                                     yield_r=F32(1.0), er=er, ei=ei,
-                                    reemitted=jnp.bool_(False))  # fmt: skip
+                                    reemitted=jnp.bool_(False), sens=sens)  # fmt: skip
                 v, vr = pm[med.name][ch.name], jax.tree_util.tree_map(sg, pmr[med.name][ch.name])
                 e = ch.emission.sample(v, vr, rand["reemit"], lam, ops.emission[med.name][ch.name])
                 return BulkDraw(wo=w_c, lp=lp, lpr=lpr, lam=e.lam, delay=e.delay, yield_w=e.w,
-                                yield_r=e.w_r, er=er, ei=ei, reemitted=jnp.bool_(True))  # fmt: skip
+                                yield_r=e.w_r, er=er, ei=ei, reemitted=jnp.bool_(True), sens=sens)  # fmt: skip
 
             branches.append(f)
     if not branches:
         return BulkDraw(wo=d, lp=F32(0.0), lpr=F32(0.0), lam=lam, delay=F32(0.0), yield_w=F32(1.0),
-                        yield_r=F32(1.0), er=pol[0], ei=pol[1], reemitted=jnp.bool_(False))  # fmt: skip
+                        yield_r=F32(1.0), er=pol[0], ei=pol[1], reemitted=jnp.bool_(False),
+                        sens=moving_source.no_sensitivities() if moving else ())  # fmt: skip
     idx = jnp.asarray(offset, jnp.int32)[mi] + c
     return jax.lax.switch(jnp.clip(idx, 0, len(branches) - 1), branches, None)

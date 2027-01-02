@@ -102,5 +102,5 @@ def _guarded(params, key):
     info = params.info(key) if key in params._spec else None
     if info is not None and not info.available and traced(v):
         v = refusing(f"{key}: calibrated by value, but the derivative's method ({info.method}) is not available in "
-                     "this version")(v)  # fmt: skip
+                     "this version (docs/explanation/position-derivatives.md, \"What is refused\")")(v)  # fmt: skip
     return v

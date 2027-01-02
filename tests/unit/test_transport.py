@@ -21,6 +21,7 @@ from lumen.record import Photons
 from lumen.surfaces import types
 from lumen.surfaces.outcomes import DIFFUSE, N_OUTCOMES, SPECULAR
 from lumen.transport import estimator, state
+from lumen.transport import step as steps
 
 F32 = jnp.float32
 
@@ -160,7 +161,7 @@ def test_the_traces_integers_are_exact_in_two_halves():
 
 
 # a model stand-in (hashable: a static argument of the loop)
-NO_ANALOG = type("Model", (), {"analog": False, "local": ()})
+NO_ANALOG = type("Model", (), {"analog": False, "local": (), "step": steps.StepConfig()})
 NO_ANALOG.static = Static(NO_ANALOG)  # the jits' static argument (lumen.transport.step.Model.static)
 
 

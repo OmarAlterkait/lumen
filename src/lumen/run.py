@@ -26,7 +26,8 @@ C++/OpenMP on the CPU; exact sums), and the GPU is expected where the environmen
 ``JAX_PLATFORMS=cuda``, Slurm's GPU variables); "cpu": the same on the CPU (tallymap's CPU
 target; on a GPU machine the loop's inputs are put on the CPU and its outputs back, ``on_device``); "xla": tallymap's
 plain-JAX backend, the same exact sums.
-Photon ``i`` uses the key ``fold_in(key, first_id + i)``.
+Photon ``i`` uses the key ``fold_in(key, first_id + i)`` (a sharp cone's boundary pair's second side its first
+side's: ``lumen.record.EdgeRow.mate``).
 tallymap's own names stay in this file.
 
 On the kernel backend the item is one top-level loop, so tallymap refills a lane per step (``SCHEDULE``): a photon's
@@ -51,6 +52,7 @@ stands for, <= 1); ``per_item`` then reports the analog absorption (sensor -1: n
 from __future__ import annotations
 
 import functools
+import math
 from typing import NamedTuple
 
 import jax
@@ -60,6 +62,7 @@ import tallymap as tm
 
 from lumen import _env, _memory
 from lumen._core import rng
+from lumen._core.errors import refusing
 from lumen._core.rng import ANALOG_STREAM
 from lumen._core.static import Static
 from lumen.record import DEPOSIT_FIELDS, VECTOR_FIELDS
@@ -79,7 +82,8 @@ OVERFLOW = (
     "fixed_point_overflow"  # the stats key of the exact sums' count of NaN bins (a non-finite emit, a passed top)
 )
 DEPOSIT_WEIGHTS = ("q", "lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface",
-                   "rouletted", "reweighted", "pushed", "share")  # a Deposit's weights (None: off)  # fmt: skip
+                   "rouletted", "reweighted", "pushed", "unheld",
+                   "share")  # a Deposit's weights (None: off)  # fmt: skip
 RECORDS = "deposits"  # the photon loop's records output (``tallymap.Records``)
 SCHEDULE = "step"  # tallymap refills a lane per step, not per photon (A100, tallymap 0.9.0: forward within 5 %, value
 # and gradient up to 2.18x faster than "item": SK 2.18, HK 1.89, WCTE 1.56)
@@ -198,6 +202,31 @@ def vmap_runner(item, outputs, backend):
     return tm.vmap(item, outputs=outputs, in_axes=0, backend=backend)
 
 
+def per_segment(item, model, ops, rows, *, static=(), steps: int, backend="auto"):  # noqa: PLR0913 -- the walk, its operands
+    """Return ``item(geometry, reach, row, *static)`` per row of ``rows`` (a pytree of (N, ...) arrays): one tallymap
+    item per row, on the photon loop's engine and backend, reading the model's geometry bound to the operands'
+    navigator and the step's ``max_distance`` (``reach``) as operands (nothing closed over), its one top-level loop
+    capped at ``steps`` (a guard: ``item`` bounds its own loop). ``lumen.transport.emission.crossings``' walk."""
+    check_device(backend)
+    key = (model.static, item, tuple(static), int(steps), backend)
+    return on_device(backend, lambda *a: _PER_SEGMENT(key, *a), ops.nav, ops.controls.max_distance, rows)
+
+
+def _per_segment(key, nav, reach, rows):
+    model_static, item, static, steps, backend = key
+    model = model_static()
+
+    def body(tl, row, b):
+        return tl, item(model.geometry.bind(b[0]), b[1], row, *static)
+
+    vm = tm.vmap(body, outputs={"rows": tm.Sum((1,), fixed_point=False)}, max_steps=steps,
+                 backend=resolve_backend(backend)[0], in_axes=(0, None))  # fmt: skip
+    return vm(rows, (nav, reach)).per_item
+
+
+_PER_SEGMENT = jax.jit(_per_segment, static_argnums=0)
+
+
 def sum_output(cells: int):
     """Return a tallymap float sum of ``cells`` cells (no fixed point), an output of ``vmap_runner``."""
     return tm.Sum((cells,), fixed_point=False)
@@ -271,10 +300,11 @@ def _once(fn, model, *args):
     return j(model.static, *args)
 
 
-# the weight the stuck rule pushed (``lumen.api.Health.pushed``): a sum of its own that each step adds to, not a fate
-# total, so that it is not part of the photon's loop state, which a gradient keeps 2C+1 copies of per photon (tallymap's
-# checkpoints) in the reverse kernel's local memory
-PUSHED = "pushed"
+# the weight the stuck rule pushed and the detected light whose position derivative is left out
+# (``lumen.api.Health.pushed``, ``unheld``): sums of their own that each step adds to, not fate totals, so that they are
+# not part of the photon's loop state, which a gradient keeps 2C+1 copies of per photon (tallymap's checkpoints) in
+# the reverse kernel's local memory
+STEP_SUMS = ("pushed", "unheld")
 HEALTH_SUMS = (*HEALTH, "truncated")  # a photon's health, as it ends: its fates and the weight the guard stopped
 
 
@@ -297,13 +327,19 @@ def _health_sums(h, backend):
     return dict(tm.vmap(item, outputs=outputs, in_axes=0, backend=backend)(h).outputs)
 
 
+def _stream(pid, edge):
+    """Return the id whose key a row's transport draws from: its own, or a sharp cone's boundary pair's second side its
+    first side's (``lumen.record.EdgeRow.mate``: the pair at common random numbers)."""
+    return pid if edge is None or edge.mate is None else pid - edge.mate.astype(jnp.int32)
+
+
 def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR0913 -- the launch's operands
     model, max_vertices, diagnostics, backend, fields, capacity = static
     model, diagnostics = model(), tuple(dg() for dg in diagnostics)  # by their structures (``trace``)
     n = rows.x.shape[0]
     name = resolve_backend(backend)[0]
     kernel = name == KERNEL
-    shapes = {PUSHED: (1, True)}  # (cells, exact) of each sum: health.pushed's, the diagnostics'
+    shapes = dict.fromkeys(STEP_SUMS, (1, True))  # (cells, exact) of each sum: the health's, the diagnostics'
     for dg in diagnostics:
         shapes |= dg.outputs()
     outputs = {k: tm.Sum((cells,), fixed_point=exact) for k, (cells, exact) in shapes.items()}
@@ -311,7 +347,7 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
 
     def item(tl, x, b):
         o, k, fid = b
-        pkey = rng.photon_key(k, fid + x["id"])
+        pkey = rng.photon_key(k, _stream(fid + x["id"], x["row"].edge))
         w0 = x["row"].w  # the row's weight: the photon carries its weight relative to it (starting at 1)
 
         # the start's operands are only what it reads (the navigator): the cond that
@@ -335,7 +371,8 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
                 dep = dep._replace(label=x["row"].label)
             tl = tl.append(RECORDS, record(dep, w0, fid + x["id"], fields), when=dep.sensor >= 0)
             acc = acc + fates(dep)  # the photon's fate totals: added to the health once, when it ends
-            tl = tl.add(PUSHED, jnp.int32(0), dep.pushed * w0)  # a tally, not a carry (``PUSHED``)
+            for k in STEP_SUMS:  # a tally, not a carry
+                tl = tl.add(k, jnp.int32(0), getattr(dep, k) * w0)
             adds, mem2 = [], []
             seen = absolute(dep, w0) if diagnostics else dep
             for dg, m in zip(diagnostics, mem, strict=True):
@@ -351,7 +388,9 @@ def _loop(static, ops, rows, key, first_id, n_active, analog=None):  # noqa: PLR
         live = lambda c: ~c[3] | (c[0].alive & (c[0].vertex < max_vertices))  # noqa: E731
         acc0 = jnp.zeros(len(HEALTH), jnp.float32)
         ph, tl, _, _, acc = jax.lax.while_loop(live, body, (ph0, tl, mem0, jnp.bool_(False), acc0))
-        rec = dict(vertices=ph.vertex, health=_photon_health(acc, ph, w0))
+        edge = x["row"].edge  # a boundary row is not a photon: no health (``lumen.record.EdgeRow``)
+        rec = dict(vertices=ph.vertex, health=_photon_health(acc, ph, w0 if edge is None else
+                                                             jnp.where(edge.on, 0.0, w0)))  # fmt: skip
         if model.analog:
             a = ph.analog
             rec = (
@@ -581,18 +620,45 @@ def records_room(free: float, fields, derivative: bool, backend, batch: int = 1)
 
 
 def batch_size(tree) -> int:
-    """Return the product of the jax.vmap batch sizes ``tree``'s leaves carry (1 outside jax.vmap)."""
+    """Return the product of the jax.vmap batch sizes ``tree``'s leaves carry (1 outside jax.vmap), each vmap once: the
+    values' and their tangents' (``jax.jacfwd``: one value, a tangent per column)."""
+    return max((math.prod(_vmaps(x).values()) for x in jax.tree_util.tree_leaves(tree)), default=1)
+
+
+def _vmaps(x) -> dict:
+    """Return {vmap: size} of every jax.vmap a leaf carries, in its value or its tangents."""
     from jax.interpreters import batching
 
-    size = 1
-    for x in jax.tree_util.tree_leaves(tree):
-        b, y = 1, x
-        while isinstance(y, jax.core.Tracer):
-            if isinstance(y, batching.BatchTracer) and isinstance(y.batch_dim, int):
-                b *= y.val.shape[y.batch_dim]
-            y = getattr(y, "val", getattr(y, "primal", None))
-        size = max(size, b)
-    return size
+    if not isinstance(x, jax.core.Tracer):
+        return {}
+    if isinstance(x, batching.BatchTracer):
+        mine = {id(x._trace.tag): x.val.shape[x.batch_dim]} if isinstance(x.batch_dim, int) else {}
+        return mine | _vmaps(x.val)
+    return _vmaps(getattr(x, "val", getattr(x, "primal", None))) | _vmaps(getattr(x, "tangent", None))
+
+
+def copies(tree) -> int:
+    """Return how many arrays a run of the inputs ``tree`` holds for each of its arrays: one per member of a jax.vmap
+    over the values, times (1 + its columns) for each derivative (``jax.jvp``: 2; ``jax.jacfwd`` of T columns: 1 + T,
+    the values held once)."""
+    values, columns = {}, {}  # {vmap: size} over the values; {derivative: the {vmap: size} of its tangents}
+
+    def visit(x):
+        if not isinstance(x, jax.core.Tracer):
+            return
+        if hasattr(x, "tangent"):
+            level = columns.setdefault(id(x._trace), {})
+            level |= _vmaps(x.tangent)
+            visit(x.primal)
+        elif hasattr(x, "val"):
+            inner = _vmaps(x.val)
+            values.update({k: n for k, n in _vmaps(x).items() if k not in inner})  # its own vmap
+            visit(x.val)
+
+    for leaf in jax.tree_util.tree_leaves(tree):
+        visit(leaf)
+    each = (1 + math.prod(n for k, n in level.items() if k not in values) for level in columns.values())
+    return math.prod(values.values()) * math.prod(each)
 
 
 def overflow(appended, dropped, slots: int) -> tuple[bool, int | None]:
@@ -651,7 +717,25 @@ def trace(model, ops, rows, key, *, fields, capacity, max_vertices=MAX_VERTICES,
             "run: give the rows' analog weights (analog=) exactly when the model carries the analog photon"
         )
     first = jnp.asarray(first_id, jnp.int32)
+    moving = model.step.moving_source
+    cone = moving and rows.chain is not None  # a sharp cone's rows: the method holds them through (place, azimuth)
+    rows = rows._replace(x=rows.x if moving else _START(rows.x), d=rows.d if cone else _DIRECTION(rows.d))
     return on_device(backend, lambda *a: _LOOP(static, *a), ops, rows, key, first, n_active, analog)
+
+
+# a tangent on where the photons start is differentiated only by the moving-source method (a step compiled with it,
+# ``lumen.transport.moving_source``, which holds every vertex): the plain step's pathwise derivative of a moving start
+# misses every edge a sliding path crosses; a tangent on their directions by neither, except a sharp cone's (its
+# direction a function of its axis and its drawn azimuth: the method's chain on place and azimuth, ``Photons.chain``)
+_START = refusing(
+    "run: a tangent on the photons' start positions reaches a photon step without the moving-source "
+    "method (its pathwise derivative misses every edge a sliding path crosses): take a source-position "
+    "derivative with lumen.simulate (docs/explanation/position-derivatives.md)"
+)
+_DIRECTION = refusing(
+    "run: a tangent on the photons' start directions is not available (moving a direction slides "
+    "every path: docs/explanation/position-derivatives.md)"
+)
 
 
 class Traced(NamedTuple):

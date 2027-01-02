@@ -68,7 +68,7 @@ Keep caches off a small HOME: set `LUMEN_CACHE` (see `docs/howto/install.md`) an
 | Tier | Command | Needs | Time |
 |---|---|---|---|
 | unit | `pytest -n 4` (`tests/unit`, the default; `-m "not slow"` as GitHub runs it) | a CPU (`JAX_PLATFORMS=cpu`) | 1.5-5 min per shard of 4 on a 4-core node, without `slow` (measured on an AMD EPYC cluster node; on GitHub not yet) |
-| physics | `pytest tests/physics` (or one file at a time); every test is marked `gpu` and skipped without one, except `test_cpu_target.py` | one GPU | 5-10 min per file |
+| physics | `pytest tests/physics` (or one file at a time); every test is marked `gpu` and skipped without one, except `test_cpu_target.py` and `test_position_matrix.py` (the photon loop's CPU target) | one GPU | 5-10 min per file |
 | examples | `python examples/<script>.py` from the repository root | one GPU; `examples/compare_with_geant4.py` also needs a g4ref build (`G4REF`, `tools/g4ref`) | a few minutes each |
 | MC gate | `python -m lumen.compare gate --package PKG [NAME ...] [--base REF]` on each family's detectors: the base ref (default the latest release tag, installed with its own pinned dependencies in an isolated environment) and the working tree, each converting the detectors and running the same photons and seeds, compared bit for bit (validation.md, "The MC gate") | one GPU; network access for the base's first install | minutes per detector, plus the base's install once per commit |
 | comparisons | `python -m lumen.compare overlaps coinc_sib`; the families' `python -m lumen.compare charge|gradients|geometry <names> --package lumen_wc` (and lumen_tpc) | the references, built in lumen-sim into `LUMEN_DATA` (docs/howto/references.md), a GPU | per check |
@@ -78,7 +78,7 @@ What runs where:
 | Where | Runs |
 |---|---|
 | before every push, on the commit to be pushed: `tools/ci/local.sh [REV]` | every job of `.github/workflows/ci.yml` as the workflow writes it (its matrix, pins, shards, pytest flags and `-n` read from the file), each in a fresh clone and virtual environment on a machine sized like GitHub's runner (4 CPUs, 16 GB, the limit visible to lumen); one Slurm job per cell with `LUMEN_CI_SBATCH` set to the site's sbatch options. Run from a family checkout (`cd ../lumen-wc && ../lumen/tools/ci/local.sh`), the same for that family's workflow |
-| GitHub, every push and pull request (`.github/workflows/ci.yml`) | lint (ruff, mypy, the site-path check); the unit tier without the tests marked `slow`, in 4 shards on Python 3.10 and 3.13; the photon loop's CPU target |
+| GitHub, every push and pull request (`.github/workflows/ci.yml`) | lint (ruff, mypy, the site-path check); the unit tier without the tests marked `slow`, in 4 shards on Python 3.10 and 3.13; the photon loop's CPU target and, on it, the position derivatives of points and segments in a black sphere against a closed form |
 | GitHub, every push and pull request to a family (its `.github/workflows/ci.yml`) | lint (its pre-commit hooks); its tests without those marked `slow`, against the lumen it pins, on Python 3.10 and 3.13 (the notebooks skip themselves without a GPU) |
 | a GPU host, before a merge to main and before a tag: `tools/ci/gpu.sh ../lumen-wc ../lumen-tpc` | the physics tier, the `slow` unit tests, the examples, each family's tests and notebooks and its MC gate (bitwise) |
 | the families, before a release | the gradient gates on 64 seeds; the comparisons with Geant4, WCSim and LArSoft |

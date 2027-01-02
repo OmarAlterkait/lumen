@@ -27,7 +27,7 @@ from nav_toys import (
     walk_check,
 )
 
-from lumen.build import lowering
+from lumen.build import lowering, tracked
 from lumen.compare import oracle
 from lumen.geometry import navigate, solids, surface_id
 from lumen.rules import navigation
@@ -174,6 +174,127 @@ def test_live_t_second_derivative_matches_float64_fd(toys):
     # float32 jets against float64 second differences (h^2 and rounding / h^2 about 1e-8), every ray tested
     # (measured on the CPU: median 9.0e-8, largest 1.2e-4 over the 300 rays)
     assert len(errs) == len(O_) and np.median(errs) < 1e-5 and np.max(errs) < 1e-2, (np.median(errs), np.max(errs))
+
+
+def held_and_query(nav, o, d, v, u):
+    """[(t, normal), first and second derivatives along u] of the query (fq) and of the held surface (fs)"""
+    G = tracked.TrackedGeometry(nav, nav.n + 1, np.full(nav.n + 1, -1, np.int32))
+    q = G.query(o, d, 10.0, vol=v)
+
+    def fq(oo, dd):
+        r = G.query(oo, dd, 10.0, vol=v)
+        return r["t"], r["normal"]
+
+    def fs(oo, dd):
+        return G.surface(q, oo, dd)
+
+    out = []
+    for f in (fq, fs):
+
+        def g1(oo, dd, f=f):
+            return jax.jvp(f, (oo, dd), (u[:3], u[3:]))[1]
+
+        out.append((f(o, d), g1(o, d), jax.jvp(g1, (o, d), (u[:3], u[3:]))[1]))
+    return out
+
+
+def test_held_surface_is_the_query_in_value_and_jets(toys):
+    """surface_at (the winner held, no second walk: the moving-source method's) gives the query's own t and normal and
+    their first derivatives along a tangent bit for bit, the second to float32 rounding"""
+    sc, nav = toys("nest")
+    nav = navigate.Navigator(nav.arrays.with_classes(list(range(nav.n)), [], nav.n))
+    O_, Dr = rays(300, 9, half=0.6)
+    vol = locate(nav, O_)
+    tg = np.random.default_rng(11).normal(size=(300, 6)).astype(np.float32)
+    a, b = per_ray(held_and_query, nav, O_, Dr, vol, tg)
+    la, lb = jax.tree_util.tree_leaves(a), jax.tree_util.tree_leaves(b)
+    for x, y in zip(la[:4], lb[:4], strict=False):  # t, normal and their first derivatives: bit for bit
+        assert np.array_equal(np.asarray(x), np.asarray(y))
+    for x, y in zip(la[4:], lb[4:], strict=False):  # second: to float32 rounding (fusion order)
+        x, y = np.asarray(x), np.asarray(y)
+        assert np.allclose(x, y, rtol=1e-4, atol=1e-6 * np.max(np.abs(x))), np.max(np.abs(x - y))
+
+
+def query_and_surface(nav, o, d, v):
+    """the query's dict, and surface_at on its winner"""
+    r = nav.query(o, d, v, t_max=10.0)
+    win = jnp.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(I32)])
+    return r, navigate.surface_at(nav, dict(t=r["t"], hit=r["hit"], normal=r["normal"], win=win), o, d)
+
+
+def test_surface_at_gives_the_query_s_crossing(toys):
+    """surface_at on the query's winner gives the query's t and normal, without walking again"""
+    nav = toys("nest")[1]
+    o, d = np.array([[0.1, 0.0, -0.8]]), np.array([[0.0, 0.0, 1.0]])
+    v = locate(nav, o)
+    _, (t, n) = one(per_ray(query_and_surface, nav, o, d, v))
+    r = one(query(nav, o, d, v))
+    assert float(t) == float(r["t"]) and np.array_equal(np.asarray(n), np.asarray(r["normal"]))
+
+
+def test_a_ray_in_the_face_keeps_its_t():
+    """At a slope below sqrt(eps) = 3.5e-4 a crossing's t has no derivative (-1 / (n . d) of a rounding); above, the
+    implicit function's."""
+    sc = make_scene({"world": defn("world", solids.g4_box(4.0, 4.0, 4.0), 1, [("ball", np.eye(3), (0.0, 0.0, 0.0))]),
+                     "ball": defn("ball", solids.g4_orb(0.6), 2)})  # fmt: skip
+    nav = nav_of(sc)
+    o, d = np.array([[0.0, 0.0, -1.0]]), np.array([[0.0, 0.0, 1.0]])
+    r = one(query(nav, o, d, locate(nav, o)))
+    win = jnp.stack([jnp.asarray(r[k], I32) for k in ("item", "leaf", "face", "zero")])
+    x = jnp.asarray([0.0, 0.0, -0.6], jnp.float32)
+    cx = dict(t=jnp.float32(0.0), hit=jnp.bool_(True), normal=jnp.asarray(r["normal"]), win=win)
+    for slope, want in ((1e-2, -1e2), (1e-3, -1e3), (1e-4, 0.0), (0.0, 0.0)):
+        ray = jnp.asarray([np.sqrt(1 - slope**2), 0.0, slope], jnp.float32)
+        t = jax.jvp(lambda z, ray=ray: navigate.surface_at(nav, cx, x + z * d[0], ray)[0], (0.0,), (1.0,))[1]
+        assert float(t) == pytest.approx(want, rel=1e-3), slope
+
+
+@pytest.mark.parametrize("precision", ["float32", "float64"])
+def test_a_ray_is_in_the_face_exactly_where_its_t_has_no_slope(precision):
+    """``crossed_in_face``, by which the moving-source method lets an end go, and ``surface_at``'s rule are one
+    decision, on a flat face and a curved one, in either precision (float64's limit is 2e4 times lower)."""
+    ends = [("ball", np.eye(3), (0.0, 0.0, 0.0)), ("box", np.eye(3), (1.5, 0.0, 0.0))]
+    sc = make_scene({"world": defn("world", solids.g4_box(4.0, 4.0, 4.0), 1, ends),
+                     "ball": defn("ball", solids.g4_orb(0.6), 2),
+                     "box": defn("box", solids.g4_box(0.5, 0.5, 0.6), 2)})  # fmt: skip
+    with jax.experimental.enable_x64(precision == "float64"):
+        nav, limit = nav_of(sc, precision), float(np.finfo(precision).eps) ** 0.5
+        for x0 in (0.0, 1.5):  # the ball's pole, the box's lower face
+            o, d = jnp.asarray([x0, 0.0, -1.0], nav.F), jnp.asarray([0.0, 0.0, 1.0], nav.F)
+            r = nav.query(o, d, nav.locate(o), t_max=10.0)
+            win = jnp.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(I32)])
+            cx = dict(t=jnp.zeros((), nav.F), hit=r["hit"], normal=r["normal"], win=win)
+            x = o + r["t"] * d
+            for share in (0.0, 0.5, 0.99, 1.01, 2.0, 1e3):
+                ray = jnp.asarray([np.sqrt(1.0 - (share * limit) ** 2), 0.0, share * limit], nav.F)
+                t = jax.jvp(lambda z, ray=ray, cx=cx, x=x: navigate.surface_at(nav, cx, x + z * d, ray)[0],
+                            (nav.F(0.0),), (nav.F(1.0),))[1]  # fmt: skip
+                free = bool(navigate.crossed_in_face(nav, cx, x, ray))
+                assert free == (float(t) == 0.0) == (share < 1.0), (x0, share, float(t))
+
+
+def held_reverse_over_forward(nav, t, normal, win, x, d, v):
+    """reverse mode over a tangent of surface_at on a lane whose winner is not live (hit False)"""
+    cx = dict(t=t, hit=jnp.bool_(False), normal=normal, win=win)
+
+    def h(x_, d_):
+        t1, n1 = jax.jvp(lambda a, b: navigate.surface_at(nav, cx, a, b), (x_, d_), (v[:3], v[3:]))[1]
+        return t1 + jnp.sum(n1)
+
+    return jnp.concatenate(jax.grad(h, argnums=(0, 1))(x, d))
+
+
+def test_a_lane_without_a_live_winner_has_a_zero_derivative_in_reverse_mode_too(toys):
+    """surface_at holds the ray where the winner is not live: reverse mode over its tangent (the moving-source
+    method's jets under jax.grad) is 0, not NaN, also at a far point a dead photon may hold (where a leaf's gradient
+    overflows)"""
+    nav = toys("nest")[1]
+    o, d = rays(16, 5, half=0.6)
+    r = query(nav, o, d, locate(nav, o))
+    win = np.stack([r["item"], r["leaf"], r["face"], r["zero"].astype(np.int32)], 1).astype(np.int32)
+    v = np.random.default_rng(3).normal(size=(16, 6)).astype(np.float32)
+    g = per_ray(held_reverse_over_forward, nav, r["t"], r["normal"], win, o * 1e20, d, v)
+    assert np.array_equal(g, np.zeros_like(g)), g
 
 
 def _q(nav):

@@ -507,3 +507,80 @@ with the rounding bound of the convolutions (Higham's FFT bound), which a split'
 **Revisit.** If a derivative moves photon times through the split (none does in 0.2: the arrival-time derivatives are
 pending), check the linear split's time derivative (exact for the discretised model, 0.8 % off the continuous one at
 sigma / 4 on a smooth spread; on a table the continuous one is itself stepped).
+
+## 34. Source-position derivatives by the moving-source method (replaces the 2026-11-20 removal)
+
+**Decision.** A tangent on a field that moves where the light starts (`Source.MOVING`) runs the moving-source method for a
+source whose photons are isotropic (`Source.isotropic`) or on a sharp cone about a segment (`Source.cone`). One rule:
+every sampled density is read on the variables it was drawn on, at a point held where it was drawn. Three parts: the
+chain and its pinned ends (`transport/moving_source.py`, `pin.py`), the drawn outcomes read at them (`surface_event.py`,
+`medium.py`), and, for a source along segments, the emission layer (`emission.py`). First derivatives only.
+
+**Why each piece stays.** Each was switched off and measured:
+
+| piece | without it |
+|---|---|
+| the pin (ends held, not moved with the source) | biased: a rim inside the co-moving ball z 24-49 |
+| the taper near the chain's origin | no finite variance (Hill index 1.0-1.2) |
+| letting a focused direction go (`FOCUS`) | ANNIE's sd x 1000, IWCD's x 5e4; no finite variance in a mirror sphere |
+| the bound on stretched beams (`MAGNIFICATION`) | non-finite derivatives in WCTE, IWCD and ANNIE (Super-K's stay the same) |
+| grazing incidence without cancellation (`refract`, `amplitudes`) | an index-matched sphere's columns x 5e4 too large |
+| the wall factor (a free path's end near the next wall) | a film toy off by z 90; SBND's cathode x 1 % low, z 5.8 |
+| the free path's end in its start surface's frame | per-sensor derivatives of 1e6 in a 25 um film |
+| the facet hold near the apex | the score has no mean |
+| the anchors, and their divergence | noise x 2600-4500 on Super-K; a toy 6.8 % off |
+| the chain's coordinates made orthonormal at each vertex (`regauge`) | overflow after many bounces between convex windows; x 20 errors |
+| the live surface re-evaluation | noise and non-finite values |
+| the polarisation's and a scatter's own sensitivities | 1-3 % shifts, z 10-17; 0.1 % |
+| the pin's guards, scaled inverses | non-finite derivatives on SBND |
+| the zero-length rule in opaque films | one run's x derivative off by more than itself |
+| the photons' places moving with the crossings | the cathode's film: 0.13 of the true x derivative |
+| the chain's place columns times that move's stretch (`Rows.stretch`) | a track through a glass shell: x + 14 %; one that crosses it twice: the wrong sign |
+| beam widths summed along the chain's first variables (`pin.spread`) | a track through a 10 um film: d/dbeta 8 % low, 18 % at 1 um |
+| no slope at a crossing in the face to sqrt(eps) (`surface_id.live_t`) | NaN for a joint on a glass face met at 3 degrees |
+| nothing held at such a crossing, its anchors' divergence still paid (`surface_id.in_face`) | a point 50 um under a sensor: a slope of 1800 +- 130 for -3e-4; SBND's tracks through the cathode: noise variance x 1e6 to 3e7 |
+
+**The taper's radius** is a share of the geometry's size, not a length: 1/1000 for a surface end, 1/100 for a free-path
+end (SBND 1 and 10 cm, Super-K 7 and 70 cm). It was 5 cm for both. In a black cube with a flush sensor, slope against
+the exact one: 0.18-0.44 in a 5 cm cube, 0.01-0.02 in a 1 cm cube (a point near the middle), and 0.73 in a 1 m cube 2 cm
+from the wall and the sensor's rim; with the shares 1.00 at every size from 1 cm to 40 m. The two radii differ because
+their costs do. A surface end's ball leaves out the edges inside it, and only a track that crosses a surface needs it
+(SBND's cathode, noise variance at 1 mm / 1 cm / 5 cm: 5-12 / 1.2-2 / 1). A free-path end's meets no edge the wall factor
+does not hold, and its noise variance falls as 1 / radius: 5 cm to 70 cm takes a factor 8 to 10 off a Super-K point's
+in the bulk, and 14 to 15 off a Cherenkov track's across its axis, the slopes unchanged. Not kept: the distance to the nearest
+surface (it switches the surface taper off, and a crossing track has no finite variance); a radius from the distance
+along the ray (it jumps where the ray passes a structure's outline: a term of its own); the end's distance to the edges
+of the face it is on (a sensor flush in a wall is an edge its face does not have).
+
+**A sharp cone** has one direction variable, so its first vertex is held through (place on the segment, azimuth). That
+moves the place, so the segments' ends, crossings and joints all carry a flux; half of the photon pairs are rows there
+(`CONE_BOUNDARY_SHARE`). The best share and the best draw among the boundaries depend on the derivative's own moments,
+which no value of the run carries: both are the minimax choice (at most twice the best one's variance). The two sides
+of a joint are a photon pair at common random numbers, so they cancel photon by photon where the steps agree. No joint
+is taken as agreeing from its axes: steps of one axis and different speeds have different cones, and a shortcut that
+skipped them had 25 times the noise; without it collinear steps are as good as their one segment (0.8-1.1 in noise).
+
+**Crossings in float64.** Whether a joint lies on a face, and on which side, is decided by the float64 navigator, in its
+own 64-bit scope, on the host; the photons stay float32. Float32 margins (up to 6 um) placed joints on the wrong side of
+SBND's cathode films (x -0.9 %). A face at a joint is told by the volumes on its two sides, not by its code: two
+touching bodies' common face has two codes, and comparing codes lost the crossing and its whole term. A row at a face is
+its own side's limit, and starts on it as a photon that has just met it does, with the face's code and normal
+(`EdgeRow.srf`, `sn`): its float32 place is on either side of the face, and read by its distance alone a row one ulp past
+it crossed the face unrefracted (a track through a glass shell: d/dbeta -26 %).
+
+**Focus and stretching.** Both are measured against straight light's width (1 in empty space at any detector size), and
+both constants trade bias for noise: nothing derives them. The order of acceptance was Super-K and SBND no worse than
+without the rules, the toys exact, everything finite, and only then WCTE, IWCD and ANNIE; so the rules make those finite
+and leave WCTE and IWCD noisy (docs/explanation/position-derivatives.md has the numbers). Without the bound Super-K,
+WCTE, IWCD and ANNIE give non-finite derivatives.
+
+**Tried and not kept.** A focus measured against the beam's own mean width in all directions: WCTE's sd fell to 15 (from
+660) and its slope was 0.933 +- 0.005, but a convex PMT that stretches a beam in one direction then looks like a focus in
+the other, and Super-K's sd near the wall rose from 0.7 to 44. A bound on the turn of the ray instead of the width: it
+depends on the detector's size (one PMT 15 m away passes 100). Letting stretched paths co-move instead of dropping them:
+WCTE's total came out at 1e19. One curved source for a whole track: a track that bends towards its own light focuses it, and
+there the pin has no finite variance (8 of 12 SBND muons drawn through 1 mm points fold); straight pieces never do. A different draw among a list's joints: the noise is the number of joints whose sides disagree (it saturates by a
+turn of 1e-4 rad), not their allocation.
+
+**Revisit.** The shadow term (an edge passed between two vertices): a design exists outside this tree. Positions under
+`jax.jit`: the walk's output has a data-dependent size, so it needs a fixed room per segment and a host callback.

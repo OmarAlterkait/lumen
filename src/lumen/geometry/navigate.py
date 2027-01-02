@@ -17,6 +17,7 @@ resolved as Geant4 resolves it: a zero-length exit to the mother, or a zero-leng
     nav = Navigator.from_scene(scene)                      # host: build (or read the build cache)
     vol = nav.locate(x)                                     # jnp, one thread (or a jax.vmap batch)
     r = nav.query(o, d, vol, t_max=t_max, last=-1)          # the first visible crossing (t_max: m), a dict
+    t, n = surface_at(nav, cx, o, d)  # cx: r's t, hit, normal and win (item, leaf, face): the winner's, live in (o, d)
 
 A query starts at its origin. ``t`` is the distance along the ray (m) throughout this module.
 """
@@ -41,7 +42,7 @@ I32 = jnp.int32
 STACK = navigator_build.STACK
 sg = lax.stop_gradient
 
-__all__ = ["Navigator"]
+__all__ = ["Navigator", "crossed_in_face", "surface_at"]
 
 
 class _Side(NamedTuple):
@@ -720,3 +721,37 @@ class Navigator:
         _, v_after, _, _, rounds, rec, cls_after, pz = lax.while_loop(lambda c: ~c[3], lambda c: self._round(q, c), c0)
         out = self._finish(q, o, d, (vol, cls0, v_after, rounds, rec, cls_after, pz))
         return dict(out, rounds=rounds)
+
+
+def surface_at(nav, cx, x, d):
+    """Return (t, normal) of the surface crossing ``cx`` met, as functions of the ray (x, d), the winner held.
+
+    The values are the query's own; the derivatives the winner's re-evaluated live (``surface_id.live_t`` and its leaf's
+    gradient), without walking again: what the moving-source method differentiates along a chain
+    (``lumen.transport.moving_source``). ``cx``: a mapping with the query's ``t``, ``hit``, ``normal`` and ``win``
+    (item, leaf, face). Where the winner has no face (no hit, a zero-length event without one) both are the query's,
+    held. There the ray itself is held before any arithmetic (the double where, ``lumen._core.safe``): a leaf's
+    gradient read at a point it does not own can be singular, and reverse mode would multiply that masked branch's
+    non-finite derivative by its zero cotangent (NaN).
+    """
+    t_q, hit, win = cx["t"], cx["hit"], cx["win"]
+    it, lf, fc = win[0], win[1], win[2]
+    live = hit & (lf >= 0)
+    x, d = jnp.asarray(x, nav.F), jnp.asarray(d, nav.F)
+    x, d = jnp.where(live, x, sg(x)), jnp.where(live, d, sg(d))
+    t0 = sg(jnp.asarray(t_q, nav.F))
+    t = jnp.where(live, surface_id.live_t(nav, it, lf, fc, x, d, jnp.where(live, t0, HUGE)), t0)
+    g = surface_id.hit_grad(nav, it, jnp.maximum(lf, 0), fc, x + jnp.where(live, t, 0.0) * d)
+    n = g / safe_norm(g)
+    n = jnp.where(jnp.sum(n * d) > 0, -n, n)
+    return t, jnp.where(live, n, sg(jnp.asarray(cx["normal"], nav.F)))
+
+
+def crossed_in_face(nav, cx, x, d):
+    """Return whether the ray (x, d) lies in the face crossing ``cx`` met (``surface_id.in_face``), where
+    ``surface_at``'s distance has no derivative: the same gradient, at the same point, as its rule reads."""
+    it, lf, fc = cx["win"][0], cx["win"][1], cx["win"][2]
+    live = cx["hit"] & (lf >= 0)
+    x, d, t = (sg(jnp.asarray(a, nav.F)) for a in (x, d, cx["t"]))
+    g = surface_id.hit_grad(nav, it, jnp.maximum(lf, 0), fc, x + jnp.where(live, t, 0.0) * d)
+    return live & surface_id.in_face(nav, g, d)

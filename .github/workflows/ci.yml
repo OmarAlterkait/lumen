@@ -1,5 +1,6 @@
 # GitHub runs what needs no GPU: lint, the unit tier (sharded, without the tests marked slow) and the photon loop's
-# CPU target. The physics tier, the slow tests, the examples and the families' MC gates run on a GPU: tools/ci/gpu.sh.
+# CPU target, with a few position derivatives on it. The physics tier, the slow tests, the examples and the families'
+# MC gates run on a GPU: tools/ci/gpu.sh.
 name: ci
 
 on:
@@ -67,3 +68,6 @@ jobs:
         run: g++ --version && echo 'int main() { return 0; }' | g++ -fopenmp -x c++ - -o /dev/null
       - run: python -m pip install -e ".[test]"
       - run: python -m pytest tests/physics/test_cpu_target.py -q -p no:cacheprovider
+      # position derivatives against a closed form: points, a scintillation and a Cherenkov segment (the GPU host runs
+      # the whole matrix, which takes half an hour on 4 CPUs without its slow rows)
+      - run: python -m pytest tests/physics/test_position_matrix.py -k "closed_form_s and black and not steps" -q -p no:cacheprovider

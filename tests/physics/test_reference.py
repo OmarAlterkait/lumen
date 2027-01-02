@@ -55,9 +55,11 @@ def test_a_fixed_reference_finite_difference_converges_to_the_derivative(sphere,
         assert err[1] < 2e-3 and err[1] < err[0] / 4, (name, seed, ad, err)  # O(h^2): 16x smaller at h / 4
 
 
-def test_a_source_position_derivative_is_refused(sphere):
+def test_a_beam_position_derivative_is_refused(sphere):
     def f(x):
-        src = lumen.sources.Point(position=jnp.stack([x, 0.0, 0.0]), lam=400.0, n_photons=1.0)
+        src = lumen.sources.Point(
+            position=jnp.stack([x, 0.0, 0.0]), lam=400.0, n_photons=1.0, direction=(1.0, 0.0, 0.0)
+        )
         return lumen.simulate(sphere, src, samples=1024, seed=1).arrivals
 
     with pytest.raises(GradientNotAvailable, match="moves where the light starts"):

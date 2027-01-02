@@ -24,29 +24,43 @@ from lumen._core.safe import ratio, safe_div, unit
 from lumen._core.static import Static
 from lumen.record import VECTOR_FIELDS
 from lumen.rules import navigation
-from lumen.rules.choices import FLOOR32, ROULETTE
+from lumen.rules.choices import FLOOR32, MAGNIFICATION, ROULETTE, TAPER_SURFACE, TAPER_VOLUME
 from lumen.surfaces import facets, polar
-from lumen.surfaces.outcomes import FAR_SIDE, STRAIGHT
+from lumen.surfaces.outcomes import DELTA, FAR_SIDE, STRAIGHT
 from lumen.transport import estimator, fastpath, medium, state
+from lumen.transport import moving_source as ms
 from lumen.transport import surface_event as se
 from lumen.units import C_VACUUM
 
 sg = jax.lax.stop_gradient
 F32, I32 = jnp.float32, jnp.int32
 LAYOUT = rng.Layout(path=1, channel=1, outcome=1, lobe=rng.LOBE_UNIFORMS, roulette=1, reemit=rng.REEMIT_UNIFORMS)
+# a sharp cone's boundary row's Deposit weights that are fates (``lumen.api.Health``), 0: it is not a photon
+EDGE_ZEROED = ("lost", "abandoned", "escaped", "distance_cut", "absorbed_bulk", "absorbed_surface", "rouletted",
+               "reweighted", "pushed", "unheld")  # fmt: skip
 
 
 @dataclass(frozen=True)
 class StepConfig:
-    """What the step is compiled for: the edge rows (the detector's) and whether the diffusion jump is compiled in.
+    """What the step is compiled for: the edge rows (the detector's), whether the diffusion jump is compiled in and
+    whether the moving-source method is.
 
     ``jump`` (the default False: the reference code, the plain Rayleigh walk): the diffusion jump
     (``lumen.transport.fastpath``), the same estimator in law with other random numbers. ``lumen.simulate`` turns it
     on; a probe diagnostic, which sees every step, runs without it.
+
+    ``moving_source``: the moving-source method (``lumen.transport.moving_source``), a separately compiled step carrying
+    each photon's chain (``Photon.chain``): on when a field that moves where the light starts carries a tangent. It
+    holds every vertex where it was drawn, so it never compiles with the jump (whose walk has no vertices to hold).
     """
 
     edge_rows: estimator.EdgeRows = estimator.EdgeRows()
     jump: bool = False
+    moving_source: bool = False
+
+    def __post_init__(self):  # noqa: D105
+        if self.jump and self.moving_source:
+            raise ValueError("StepConfig: the moving-source method runs the exact walk (jump=False)")
 
 
 class Controls(NamedTuple):
@@ -100,6 +114,12 @@ class Model:
         nav = self.geometry.nav
         lo, hi = np.min(np.asarray(nav.lo_w, np.float64), 0), np.max(np.asarray(nav.hi_w, np.float64), 0)
         return float(np.linalg.norm(hi - lo))
+
+    @property
+    def taper(self) -> tuple:
+        """The moving-source method's taper radii (m) of a surface end and of a free-path end (``lumen.transport.pin``):
+        fixed shares of the geometry's own size, so the method is the same in a detector scaled up or down."""
+        return TAPER_SURFACE * self.reach, TAPER_VOLUME * self.reach
 
     @functools.cached_property
     def device_tables(self) -> dict:
@@ -173,7 +193,8 @@ class Deposit(NamedTuple):
     ``absorbed_surface`` (``state.Next.fates``), ``rouletted`` (the roulette's net) and ``reweighted`` (the event's
     expected continuing weight minus the weight it goes on with: the drawn direction's and outcome's live / proposal
     factors, 0 in expectation). ``pushed``: the photon's weight when the stuck rule pushes it (``_recover``), once per
-    run of zero-length steps; not a fate.
+    run of zero-length steps; not a fate. ``unheld``: the part of ``q`` whose path keeps no source-position derivative
+    (``moving_source.forget``; 0 in a run without one).
     """
 
     sensor: jax.Array
@@ -189,6 +210,7 @@ class Deposit(NamedTuple):
     rouletted: jax.Array
     reweighted: jax.Array
     pushed: jax.Array
+    unheld: jax.Array
     event: jax.Array
     pair: jax.Array
     label: jax.Array | None = None
@@ -198,6 +220,34 @@ class Deposit(NamedTuple):
     normal: jax.Array | None = None
     gen: jax.Array | None = None
     inv_an: jax.Array | None = None
+
+
+class PinnedEnd(NamedTuple):
+    """The segment's end as the outcome sees it, pinned by the moving-source method (``_pinned_end``).
+
+    ``f`` weight factor; ``dist`` distance (m); ``wi``, ``er``, ``ei`` direction and Jones vector; ``dt`` time shift
+    (ns); ``pr`` the continuing shares, ``detect`` the detect deposit; ``reach`` exp(-mu dist); ``att`` exp(-mu_abs
+    dist); ``n`` normal; ``x`` the crossing point (m; the drawn point's value, the pinned point's derivative); ``jets``
+    the segment function's jets; ``vf`` the source's place move (``moving_source.place_move``, value 0); ``free``: the
+    ray lies in the surface met, so the end is not held (``lumen.geometry.surface_id.in_face``). Every value is the met
+    crossing's: the pin carries only derivatives.
+    """
+
+    f: Any
+    dist: Any
+    wi: Any
+    er: Any
+    ei: Any
+    dt: Any
+    pr: Any
+    detect: Any
+    reach: Any
+    att: Any
+    n: Any
+    x: Any
+    jets: Any
+    vf: Any
+    free: Any
 
 
 class StepContext(NamedTuple):
@@ -211,6 +261,9 @@ class StepContext(NamedTuple):
     from), ``p_proposal`` (the proposal), ``o`` the drawn outcome (-1 none), ``os_`` it clamped, ``drawn`` (o >= 0);
     ``ctx`` the crossing as the surface kernel reads it (lam, wi, n, n1, n2, er, ei: the state, filled for an
     unpolarised photon). ``rand``: the step's uniforms; ``scatter``: the free path ends before the crossing.
+    The moving-source parts (None without): ``chain`` the photon's chain, ``dist_att`` the distance its attenuation
+    reads (``zero_ev``: a zero-length event in a medium opaque on the band's scale, whose length carries no derivative),
+    ``end`` the pinned segment end (``PinnedEnd``), ``free`` the pinned free-path end (``moving_source.FreePathEnd``).
     """
 
     rand: dict
@@ -240,6 +293,12 @@ class StepContext(NamedTuple):
     drawn: Any
     ctx: dict
     scatter: Any
+    chain: Any = None
+    dist_att: Any = None
+    zero_ev: Any = None
+    end: PinnedEnd | None = None
+    free: Any = None
+    inside: Any = False  # a boundary row's first event: its side's bulk before the zero-length crossing of its face
 
 
 def _recover(model, ops, ph):
@@ -265,10 +324,14 @@ def _query(model, ops, ph, s):
     """
     geom = geometry(model, ops)
     # the geometry may stop the query just past the free path where the crossing beyond cannot deposit
-    # (lumen.geometry.reach; the plain TrackedGeometry does not read s_free)
-    r = geom.query(ph.x, ph.d, ops.controls.max_distance, vol=ph.vol, last=ph.srf, sn=ph.sn, s_at=s, s_free=s)
+    # (lumen.geometry.reach; the plain TrackedGeometry does not read s_free); not under the moving-source method, whose
+    # free-path end reads the crossing beyond (its wall factor's wall, ``lumen.transport.pin``)
+    moving = model.step.moving_source
+    r = geom.query(ph.x, ph.d, ops.controls.max_distance, vol=ph.vol, last=ph.srf, sn=ph.sn, s_at=s,
+                   s_free=None if moving else s)  # fmt: skip
     keys = ("t", "hit", "normal", "cls_after", "sensor", "cls_before", "cls_start", "t_pass0", "t_pass1",
             "vol_after", "vol_before", "vol_start", "item", "cont", "vol_at", "cls_at")  # fmt: skip
+    keys += ("win",) if moving else ()
     return {k: r[k].astype(F32) if k != "t" and jnp.issubdtype(r[k].dtype, jnp.floating) else r[k] for k in keys}
 
 
@@ -315,6 +378,53 @@ def _crossing(model, pk, ph, q, surf, n1, pol):  # noqa: PLR0913 -- the crossing
     return ctx, _type_eval(model, pk, surf, ctx)
 
 
+def _held(value, live):
+    """Return ``value`` carrying ``live``'s derivative (the pin moves derivatives only: values are the drawn ones)."""
+    return sg(value) + (live - sg(live))
+
+
+def _pinned_end(model, ops, ph, sc):
+    """Return the PinnedEnd of the segment by the moving-source method (its jets): the end held where it was drawn."""
+    q, o, ctx = sc.q, sc.os_, sc.ctx
+    geom, chain, n1, n2 = geometry(model, ops), sc.chain, ctx["n1"], ctx["n2"]
+
+    def seg(x_, d_):
+        t_, n_ = geom.surface(q, x_, d_)
+        t_, n_ = t_.astype(F32), n_.astype(F32)
+        return dict(y=x_ + t_ * d_, t=t_, n=n_, d=unit(se.outcomes.direction(o, d_, n_, n1 / n2)))
+
+    x32 = ph.x.astype(F32)
+    G, G1, G2 = ms.jet(seg, x32, ph.d, chain)
+    end, free = q["hit"] & ph.alive, geom.in_face(q, x32, ph.d)
+    du, f = ms.surface_end(chain, ph.d, G["y"], q["normal"], [g["y"] for g in G1], [g["y"] for g in G2], end, G["t"],
+                          model.taper[0], free)  # fmt: skip
+    t_c = _held(sc.dist_att, ms.moved(sc.dist_att, jnp.where(sc.zero_ev, 0.0, ms.col(G1, "t")), du))
+    wi_c = ms.moved(ph.d, chain.B, du)
+    er_c, ei_c = ms.moved(ctx["er"], chain.Er, du), ms.moved(ctx["ei"], chain.Ei, du)
+    n_c = _held(q["normal"], ms.moved(G["n"], ms.col(G1, "n"), du))  # the surface's normal at the PINNED end
+    y_c = ms.moved(G["y"], ms.col(G1, "y"), du)  # the crossing point at the pinned end: the drawn value, its derivative
+    x_c = sg(ph.x + q["t"] * ph.d) + (y_c - sg(y_c)).astype(ph.x.dtype)
+    ev_c = _type_eval(model, ops.params, (sc.row, sc.cont), dict(ctx, wi=wi_c, n=n_c, er=er_c, ei=ei_c))
+    m, ma = sc.mu, sc.mu_abs
+    return PinnedEnd(f=f, dist=t_c, wi=wi_c, er=er_c, ei=ei_c, dt=jnp.sum(sg(chain.ht) * du), pr=ev_c.probs,
+                     detect=ev_c.detect, reach=jnp.exp(-m * t_c), att=jnp.exp(-ma * t_c), n=n_c, x=x_c,
+                     jets=(G, G1, G2), vf=ms.place_move(chain, du), free=free)  # fmt: skip
+
+
+def _free_end(model, ops, ph, sc):
+    """Return the FreePathEnd of the free path, pinned in the volume by the moving-source method."""
+    pol = (sc.ctx["er"], sc.ctx["ei"])
+    # the segment starts on a surface and moves in it (its frame; pin.volume_reference); a boundary row still on the
+    # face it started on moves with its source, off that face's plane
+    fixed = ph.srf >= 0 if ph.edge is None else (ph.srf >= 0) & (ph.edge.srf < 0)
+    sn = jnp.where(fixed, sg(ph.sn), 0.0)
+    G, G1, _ = sc.end.jets  # the segment's far wall (the crossing beyond the free path): the wall factor's
+    hit = sc.q["hit"] & ~sc.inside  # a row's own face is behind its one-sided limit's free path: no wall
+    tex = (jnp.where(hit, sg(G["t"]), jnp.inf), jnp.where(hit, sg(ms.col(G1, "t")), 0.0))
+    return ms.free_path_end(sc.chain, (ph.x.astype(F32), ph.d), sc.s, pol, ph.alive & sc.scatter,
+                            model.taper[1], sn, tex)  # fmt: skip
+
+
 def _step_context(model, ops, ph, key):
     """Return (photon after the stuck rule, the band at x, the StepContext) of one step, before its event.
 
@@ -338,8 +448,23 @@ def _step_context(model, ops, ph, key):
     s = sg(-jnp.log(rand["path"][0]) / jnp.maximum(mu_r, FLOOR32))  # the free path at the reference event rate
     q = _query(model, ops, ph, s)
     dist = q["t"].astype(F32)
+    moving = cfg.moving_source
+    chain = ms.fresh_state(ph.chain, ph.d, er0, ei0, polar.unpolarised(ph.er, ph.ei)) if moving else None
+    # a zero-length event (the band snapped it to t = 0) in a medium opaque on the band's scale (mu b0 > 1): the value
+    # took the sliver as length 0, so its attenuation and time carry no derivative
+    zero_ev = ((q["win"][3] > 0) & q["hit"] & ((jnp.sum(mu_c) + mu_abs) * b0 > 1.0)) if moving else None
+    dist_att = jnp.where(zero_ev, sg(dist), dist) if moving else dist
     zero = sg(dist) <= navigation.ZERO_STEP_BANDS * b0  # a zero-length step: below one float32 ulp of the coordinates
-    surf = _surface(model, q, zero)
+    # a boundary row on a face (``EdgeRow.srf``) stands for its side's photons just behind the face, at depths beyond
+    # the navigator's zero length. So a free path of zero length (an optically thick side) ends in the side before the
+    # row's zero-length crossing of its own face (``inside``), and that crossing is a real step to the face, not the
+    # straight pass of a zero-length one (an opaque side absorbs it there, as Geant4 does beyond kCarTolerance)
+    inside, passed = jnp.bool_(False), zero
+    if ph.edge is not None:
+        first = (ph.edge.srf >= 0) & (ph.vertex == 0)
+        inside = first & q["hit"] & zero & (s <= navigation.ZERO_STEP_BANDS * b0) & (mu_r > 0.0) & ph.alive
+        passed = zero & ~first
+    surf = _surface(model, q, passed)
     row, cont = surf
     ctx, live_eval = _crossing(model, ops.params, ph, q, surf, n1, (er0, ei0))
     ref_eval = live_eval if shared else _crossing(model, ops.reference, ph, q, surf, n1_r, (er0, ei0))[1]
@@ -351,31 +476,47 @@ def _step_context(model, ops, ph, key):
     mu = jnp.sum(mu_c)
     sc = StepContext(rand=rand, mu_abs=mu_abs, mu_abs_r=mu_abs_r, mu_c=mu_c, mu_c_r=mu_c_r, mu=mu, mu_r=mu_r,
                      v_g=C_VACUUM / ng, medium_idx=medium_idx, s=s, q=q, dist=dist,
-                     reach_live=jnp.exp(-mu * dist), reach_ref=jnp.exp(-mu_r * sg(dist)),
-                     att_if=jnp.exp(-mu_abs * dist), att_r=jnp.exp(-mu_abs_r * sg(dist)), row=row, cont=cont,
+                     reach_live=jnp.exp(-mu * dist_att), reach_ref=jnp.exp(-mu_r * sg(dist)),
+                     att_if=jnp.exp(-mu_abs * dist_att), att_r=jnp.exp(-mu_abs_r * sg(dist)), row=row, cont=cont,
                      live_eval=live_eval, sigma_r=ref_eval.sigma_alpha, p_draw=p_draw, p_proposal=p_proposal, o=o,
                      os_=jnp.maximum(o, 0), drawn=o >= 0, ctx=ctx,
-                     scatter=(mu_r > 0.0) & (s < sg(dist)) & ph.alive)  # fmt: skip
+                     scatter=((mu_r > 0.0) & (s < sg(dist)) & ph.alive) | inside, chain=chain, dist_att=dist_att,
+                     zero_ev=zero_ev, inside=inside)  # fmt: skip
+    if moving:
+        sc = sc._replace(end=_pinned_end(model, ops, ph, sc))
+        sc = sc._replace(free=_free_end(model, ops, ph, sc))
     return ph, b0, sc
 
 
 def _surface_event(model, ops, ph, sc):
     """Return (the Next of the continuing outcome drawn at the crossing (one ``lax.switch``), the reference weight after
     it) (``_event``)."""
-    tables, q = model.tables, sc.q
+    tables, q, moving = model.tables, sc.q, model.step.moving_source
     o, os_, ctx = sc.o, sc.os_, sc.ctx
-    w_if = se.outcome_weight(ph.w, sc)  # p_live / q
+    delta_o = jnp.asarray(DELTA)[os_]
+    w_if = se.outcome_weight(ph.w, sc, delta_o)  # p_live / q
     nrm = q["normal"]
     width = {"tables": ops.tables["unified"]}
-    lb = se.Lobes(wi=ph.d, n=nrm, er=ctx["er"], ei=ctx["ei"], width={"sigma_alpha": sc.live_eval.sigma_alpha, **width},
+    E = sc.end  # the moving-source method: a drawn outcome read at the pinned end
+    wi_l, n_l, er_l, ei_l = (E.wi, E.n, E.er, E.ei) if moving else (ph.d, nrm, ctx["er"], ctx["ei"])
+    lb = se.Lobes(wi=wi_l, n=n_l, er=er_l, ei=ei_l, width={"sigma_alpha": sc.live_eval.sigma_alpha, **width},
                   width_ref={"sigma_alpha": sc.sigma_r, **width}, rand=sc.rand["lobe"],
-                  shared=ops.reference is None, idx=(ctx["n1"], ctx["n2"]))  # fmt: skip
+                  shared=ops.reference is None, idx=(ctx["n1"], ctx["n2"]), moving=moving)  # fmt: skip
     cross = (ph.d, nrm, ctx["n1"] / ctx["n2"], (ctx["er"], ctx["ei"], sc.live_eval.amps8))
     out = se.outcome_direction(tables, sc.row, os_, cross, lb)
-    d_new = unit(out.d)  # no norm drift over many bounces
+    d_new, w_lobe, er_n, ei_n = unit(out.d), out.w, out.er, out.ei  # no norm drift over many bounces
     far = (jnp.asarray(FAR_SIDE)[os_] | out.far) & sc.drawn  # a dielectric facet path's side is its own
     ok = q["hit"] & sc.drawn & (sc.row >= 0)
     x_hit = ph.x + q["t"] * ph.d  # in the navigator's precision (``_query``)
+    sn, chain, dtime = nrm, None, sc.dist / sc.v_g
+    if moving:
+        # a drawn outcome starts at the pinned end, with its remaining (co-moving) derivative: a start held there
+        # drops that motion from every later vertex (a toy: -6 % of the derivative for a source 2 cm from a reflector)
+        x_hit = jnp.where(delta_o, x_hit, E.x)
+        x_hit, d_new, w_lobe, er_n, ei_n, dtime, chain = _moved_outcome(
+            model, ops, sc, (x_hit, d_new, w_lobe, er_n, ei_n, ok, delta_o), out.sens
+        )
+        sn = jnp.where(delta_o, nrm, sg(E.n))
     # at the reference every live / reference ratio is 1: the reached share (where it is defined), the attenuation at
     # the reference, the outcome at the probabilities it is drawn from, the lobe's density drawn from over itself
     r_o = jnp.where(sc.drawn, safe_div(sc.p_draw[os_], sc.p_proposal[os_]), 0.0)
@@ -387,11 +528,43 @@ def _surface_event(model, ops, ph, sc):
         jnp.where(q["hit"], w_at * (1.0 - sc.att_if), 0.0),
         jnp.where(q["hit"] & (sc.row >= 0), w_at * sc.att_if * (1.0 - s_cont), 0.0),
     )  # state.Next.fates
-    nx = state.Next(x=x_hit, d=d_new, w=w_if * out.w, cls=jnp.where(far, q["cls_after"], q["cls_before"]),
-                    ok=ok, lam=ph.lam, dtime=sc.dist / sc.v_g,
-                    sn=q["normal"].astype(F32), outcome=o.astype(I32), er=out.er, ei=out.ei,
-                    reemitted=jnp.bool_(False), fates=fates, far=far)  # fmt: skip
+    nx = state.Next(x=x_hit, d=d_new, w=w_if * w_lobe, cls=jnp.where(far, q["cls_after"], q["cls_before"]),
+                    ok=ok, lam=ph.lam, dtime=dtime,
+                    sn=sn.astype(F32), outcome=o.astype(I32), er=er_n, ei=ei_n,
+                    reemitted=jnp.bool_(False), fates=fates, far=far, chain=chain)  # fmt: skip
     return nx, wr
+
+
+def _moved_outcome(model, ops, sc, out, sens):
+    """Return the outcome's state with the moving-source chain: propagated through a deterministic outcome (and
+    re-anchored), or started afresh at a drawn one (its lobe's sensitivities ``sens``)."""
+    x_hit, d_new, w_lobe, er_n, ei_n, ok, delta_o = out
+    E, (G, G1, G2) = sc.end, sc.end.jets
+    rule_ctx = se.RuleContext(tables=model.tables, pk=ops.params["surfaces"], row=sc.row, ctx=sc.ctx,
+                              mu_tot=sc.mu + sc.mu_abs, v_g=sc.v_g, zero=sc.zero_ev)  # fmt: skip
+    ch_d = se.propagate(sc.chain, (G, G1, G2), sc.os_, rule_ctx)
+    ch_f = ms.drawn_start(sg(x_hit).astype(F32), d_new, sens[0], E=(sens[1], sens[2]), vf=E.vf)
+    dtime = jnp.where(delta_o, sc.dist_att / sc.v_g, E.dt + E.dist / sc.v_g)
+    # the gauge of u re-anchored where the chain continues (value 0): the vertex just met pinned, every chain-carried
+    # field moved with it, so the photon's own derivative stays O(1); the move's divergence kept on the chain (paid at
+    # the next end, times its co-moving share). A ray in the face is not anchored: its crossing point has no slope
+    dua, DU = ms.anchor_field(ch_d, G["y"], G["n"], delta_o & ok & ~E.free, ms.motion(sc.chain, G["t"]),
+                              (sc.chain, sc.ctx["wi"]), model.taper[0])  # fmt: skip
+    ch_d = ch_d._replace(DU=DU)
+    x_hit = x_hit + jnp.sum(sg(ch_d.A) * dua, -1).astype(x_hit.dtype)
+    d_new = ms.moved(d_new, ch_d.B, dua)
+    w_lobe = w_lobe * jnp.exp(jnp.sum(sg(ch_d.h) * dua))
+    er_n, ei_n = ms.moved(er_n, ch_d.Er, dua), ms.moved(ei_n, ch_d.Ei, dua)
+    dtime = dtime + jnp.sum(sg(ch_d.ht) * dua)
+    ch_d = ms.regauge(ms.rebase(ch_d, dua))
+    # the chain is forgotten, its ray no longer moves: too wide, or sent on from a point that left the face
+    far = (~(ms.widening(ch_d) <= MAGNIFICATION) | E.free) & delta_o
+    div = jnp.where(far & jnp.all(jnp.isfinite(sg(ch_d.DU))), jnp.trace(ch_d.DU), 0.0)  # the vertex is its last end
+    w_lobe = w_lobe * jnp.exp(div - sg(div))
+    ch_d = jax.tree_util.tree_map(lambda a, b: jnp.where(far, a, b), ms.forget(ch_d), ch_d)
+    x_hit, d_new, er_n, ei_n = (jnp.where(far, sg(a), a) for a in (x_hit, d_new, er_n, ei_n))
+    chain = jax.tree_util.tree_map(lambda a, b: jnp.where(delta_o, a, b), ch_d, ch_f)
+    return x_hit, d_new, w_lobe, er_n, ei_n, dtime, chain
 
 
 def _bulk(model, ops, ph, sc):
@@ -406,16 +579,25 @@ def _bulk(model, ops, ph, sc):
     channel's and the lobe's ratios are 1: the reference weight takes the absorption, the emission's weight and the
     jump's factor at the reference values.
     """
-    q, cb, s = sc.q, sc.q["cls_before"], sc.s
+    q, cb, s, moving = sc.q, sc.q["cls_before"], sc.s, model.step.moving_source
     next_cls = jnp.where(s < q["t_pass0"], q["cls_start"], jnp.where(s > q["t_pass1"], cb, q["cls_at"]))
     cs = jnp.maximum(estimator.choose(sc.mu_c_r, sc.rand["channel"][0]), 0)
     path_r = sc.mu_c_r[cs] * jnp.exp(-sc.mu_r * s)
-    w_path, att = ratio(sc.mu_c[cs] * jnp.exp(-sc.mu * s), path_r), jnp.exp(-sc.mu_abs * s)
+    # the moving-source method: the free path's end pinned in the volume (its length live, its weight factor)
+    F = sc.free
+    s_l = F.s if moving else s
+    w_path, att = ratio(sc.mu_c[cs] * jnp.exp(-sc.mu * s_l), path_r), jnp.exp(-sc.mu_abs * s_l)
+    if moving:
+        w_path = w_path * F.f
     w = w_path * att
     # ratio(path_r, path_r): 1 where the reference path density is not 0, else 0 (path_r is stop-gradient)
     w_r = ratio(path_r, path_r) * jnp.exp(-sc.mu_abs_r * s)
     x_s = ph.x + s * ph.d
-    b = medium.channel_draw(model, ops, sc.medium_idx, cs, ph.d, (sc.ctx["er"], sc.ctx["ei"]), ph.lam, sc.rand)
+    wi_b, pol_b, dt0 = ph.d, (sc.ctx["er"], sc.ctx["ei"]), s / sc.v_g
+    if moving:
+        x_s = sg(x_s) + (F.x - sg(F.x)).astype(x_s.dtype)
+        wi_b, pol_b, dt0 = F.wi, (F.er, F.ei), F.dt + F.s / sc.v_g
+    b = medium.channel_draw(model, ops, sc.medium_idx, cs, wi_b, pol_b, ph.lam, sc.rand)
     w_at = ph.w * w_path  # the weight that reaches the event (live / reference)
     fates = (w_at * att * b.yield_w, w_at * (1.0 - att * b.yield_w), jnp.zeros_like(w_at))  # state.Next.fates
     rl = estimator.reweight_log(b.lp, b.lpr)
@@ -430,10 +612,13 @@ def _bulk(model, ops, ph, sc):
                           sn=q["normal"].astype(F32), outcome=jnp.int32(-1), er=er_n, ei=ei_n,
                           reemitted=b.reemitted, fates=fates, far=jnp.bool_(False)), \
             sg(sg(ph.wr) * w_r * b.yield_r * jnp.exp(-sc.mu_abs_r * L))  # fmt: skip
+    # the next chain carries the drawn direction's log-density gradient and the state's sensitivity to it; the
+    # source's place move held from the free-path end that drew it
+    chain = ms.drawn_start(F.x, b.wo, b.sens[0], E=b.sens[1:], vf=F.vf) if moving else None
     return state.Next(x=x_s, d=b.wo, w=ph.w * w * rl * b.yield_w, cls=next_cls,
-                      ok=jnp.bool_(True), lam=b.lam, dtime=s / sc.v_g + b.delay,
+                      ok=jnp.bool_(True), lam=b.lam, dtime=dt0 + b.delay,
                       sn=q["normal"].astype(F32), outcome=jnp.int32(-1), er=b.er, ei=b.ei,
-                      reemitted=b.reemitted, fates=fates, far=jnp.bool_(False)), \
+                      reemitted=b.reemitted, fates=fates, far=jnp.bool_(False), chain=chain), \
         sg(sg(ph.wr) * w_r * b.yield_r)  # fmt: skip
 
 
@@ -519,12 +704,19 @@ def step(model, ops, ph, key):
     tables = model.tables
     ph, b0, sc = _step_context(model, ops, ph, key)
     q, scatter = sc.q, sc.scatter
-    at_if = q["hit"] & ph.alive & (sc.row >= 0)
+    at_if = q["hit"] & ph.alive & (sc.row >= 0) & ~sc.inside  # a row's side's bulk event first: its face not reached
     inv_an = sc.live_eval.inv_an  # 1 / A_n of a type read per normal incidence, else 1 (types.per_normal)
     p_det = sc.live_eval.detect
-    dep_q = jnp.where(at_if, ph.w * sc.reach_live * sc.att_if * p_det, 0.0)  # the physical detected share
-    lost = jnp.where(q["hit"] & ph.alive & (sc.row < 0) & ~scatter,
-                     ph.w * ratio(sc.reach_live, sc.reach_ref) * sc.att_if, 0.0)  # fmt: skip
+    moving = model.step.moving_source
+    if moving:  # the deposit and the loss at the pinned end (``_pinned_end``)
+        E = sc.end
+        dep_q = jnp.where(at_if, ph.w * E.reach * E.att * E.detect * E.f, 0.0)
+        lost = jnp.where(q["hit"] & ph.alive & (sc.row < 0) & ~scatter,
+                         ph.w * ratio(E.reach, sc.reach_ref) * E.att * E.f, 0.0)  # fmt: skip
+    else:
+        dep_q = jnp.where(at_if, ph.w * sc.reach_live * sc.att_if * p_det, 0.0)  # the physical detected share
+        lost = jnp.where(q["hit"] & ph.alive & (sc.row < 0) & ~scatter,
+                         ph.w * ratio(sc.reach_live, sc.reach_ref) * sc.att_if, 0.0)  # fmt: skip
     share = jnp.where(at_if & ~scatter, ph.w * sc.att_if * p_det, 0.0) if model.analog else None
     nx, wr = _event(model, ops, ph, sc)
     expected, bulk, surface = nx.fates
@@ -546,7 +738,7 @@ def step(model, ops, ph, key):
     out_side = False if dpre is None else jnp.asarray(dpre)[cb, c_k]
     local = _local(model, ops, sc, out_side, ph) | ({"inv_an": inv_an} if "inv_an" in model.local else {})
     sensor_dep = _sensor_dep(model, ops, dpre, q)
-    time = ph.t + sc.dist / sc.v_g
+    time = ph.t + (sc.end.dt + sc.end.dist / sc.v_g if moving else sc.dist / sc.v_g)
     an = None
     if model.analog:
         at = (sensor_dep, time, ph.lam, inv_an, _analog_fields(local))
@@ -555,25 +747,60 @@ def step(model, ops, ph, key):
     alive = af.alive
     vol, srf, held = _advance(sc, nx.far, ph, b0)
     gen = None if ph.gen is None else ph.gen + nx.reemitted.astype(I32)
-    ph2 = state.Photon(x=nx.x, d=nx.d, t=ph.t + nx.dtime, lam=nx.lam, w=jnp.where(alive, af.w, 0.0),
-                       wr=jnp.where(alive, af.wr, 0.0), alive=alive, vertex=ph.vertex + 1, er=nx.er.astype(F32),
-                       ei=nx.ei.astype(F32), vol=vol, srf=srf, sn=jnp.where(held, ph.sn, nx.sn), nz=af.nz,
-                       cls=nx.cls,
-                       analog=af.analog, gen=gen)  # fmt: skip
+    ph2 = state.Photon(
+        x=nx.x,
+        d=nx.d,
+        t=ph.t + nx.dtime,
+        lam=nx.lam,
+        w=jnp.where(alive, af.w, 0.0),
+        wr=jnp.where(alive, af.wr, 0.0),
+        alive=alive,
+        vertex=ph.vertex + 1,
+        er=nx.er.astype(F32),
+        ei=nx.ei.astype(F32),
+        vol=vol,
+        srf=srf,
+        sn=jnp.where(held, ph.sn, nx.sn),
+        nz=af.nz,
+        cls=nx.cls,
+        analog=af.analog,
+        gen=gen,
+        chain=None if nx.chain is None else jax.tree_util.tree_map(lambda a: a.astype(F32), nx.chain),
+        edge=None if ph.edge is None else ph.edge._replace(srf=jnp.where(held, ph.edge.srf, -1)),
+    )
     event, pair = jnp.where(scatter, -2, nx.outcome).astype(I32), cb * jnp.asarray(tables.row_of).shape[0] + c_k
     # the stuck rule pushed this photon at the step's start (_recover): a layer the navigator does not resolve
     pushed = jnp.where(ph.alive & (ph.nz == navigation.ZERO_STEPS_BEFORE_PUSH), ph.w, 0.0)
+    unheld = jnp.where(ms.forgotten(ph.chain), sg(dep_q), 0.0) if moving else jnp.zeros_like(dep_q)
     dep = Deposit(sensor=jnp.where(at_if, sensor_dep, -1), q=dep_q, time=time, lam=ph.lam, lost=lost,
                   abandoned=af.abandoned, escaped=escaped, distance_cut=distance_cut, absorbed_bulk=a_bulk,
-                  absorbed_surface=a_surf, rouletted=af.rouletted, reweighted=reweighted, pushed=pushed,
+                  absorbed_surface=a_surf, rouletted=af.rouletted, reweighted=reweighted, pushed=pushed, unheld=unheld,
                   event=event, pair=pair, share=share, **local)  # fmt: skip
-    if tables.born_pair is not None:
-        ph2, dep = _born(model, ops, ph, ph2, dep)
+    return _row_rules(model, ops, ph, ph2, dep, sc.end)
+
+
+def _row_rules(model, ops, ph, ph2, dep, end):
+    """Return (photon, Deposit) of a step after its row's own rules: a photon born in a sensor volume (``_born``), a
+    sharp cone's boundary row (``_edge``; a moving run's, ``end`` its PinnedEnd)."""
+    born = jnp.bool_(False)
+    if model.tables.born_pair is not None:
+        ph2, dep, born = _born(model, ops, ph, ph2, dep)
+    if ph.edge is not None and ph.edge.flux is not None:  # (a deposit at the emission is at no end: no move yet)
+        dep = _edge(ph, dep, jnp.where(born, ph.chain.Vf, end.vf))
     return ph2, dep
 
 
+def _edge(ph, dep, vf):
+    """Return the Deposit of a sharp cone's boundary row (``Photon.edge``): its deposit times flux - vf (value 0: the
+    emission domain's boundary flux, ``lumen.transport.emission``), its fates 0 (not a photon's); any other row's as it
+    is. ``vf``: the source's place move at the step's end (a deposit at the emission, ``_born``'s: none moved yet)."""
+    on = ph.edge.on
+    zero = {k: jnp.where(on, 0.0, getattr(dep, k)) for k in EDGE_ZEROED}
+    return dep._replace(q=jnp.where(on, dep.q * (ph.edge.flux - vf), dep.q), **zero)
+
+
 def _born(model, ops, ph, ph2, dep):
-    """Return (photon, Deposit) of a step, a photon emitted inside a sensor volume counted at its emission.
+    """Return (photon, Deposit, born) of a step, a photon emitted inside a sensor volume counted at its emission.
 
     A sensor group counting by volume (Geant4's sensitive detector: every step in the volume, the first included;
     ``lumen.rules.sensors.counts_born``) deposits at its first step what its entry would detect (the entry's detect
@@ -610,7 +837,7 @@ def _born(model, ops, ph, ph2, dep):
                        reweighted=pick(zero, dep.reweighted),
                        **{k: pick(v, getattr(dep, k)) for k, v in local.items()},
                        share=None if dep.share is None else pick(ph.w * d, dep.share))  # fmt: skip
-    return ph2, dep
+    return ph2, dep, born
 
 
 def _sensor_dep(model, ops, dpre, q):
@@ -683,9 +910,12 @@ def _frame_fields(model, frame, x, d, n, gen) -> dict:
 
 
 def _local(model, ops, sc, out_side, ph) -> dict:
-    """Return the deposit's local fields at a crossing, in the sensor placement's frame (``_frame_fields``)."""
-    x = ph.x + sc.q["t"] * ph.d
-    return _frame_fields(model, lambda: sensor_frame(model, ops, sc, out_side), x, ph.d, sc.q["normal"], ph.gen)
+    """Return the deposit's local fields at a crossing, in the sensor placement's frame (``_frame_fields``). Under the
+    moving-source method the crossing is the pinned end's (``PinnedEnd``: point, direction and normal), as the
+    deposit's weight and time are: the drawn values, the pinned end's derivatives."""
+    E = sc.end
+    x, d, n = (ph.x + sc.q["t"] * ph.d, ph.d, sc.q["normal"]) if E is None else (E.x, E.wi, E.n)
+    return _frame_fields(model, lambda: sensor_frame(model, ops, sc, out_side), x, d, n, ph.gen)
 
 
 def _born_local(model, ops, ph) -> dict:

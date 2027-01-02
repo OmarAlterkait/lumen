@@ -217,8 +217,8 @@ derivative. The derivative differs from seed to seed by about 1 %: that is the M
 A key at an edge of its range (a reflectivity of exactly 0 or 1) gets its one-sided derivative. The refractive index
 is calibrated by value only: its derivative raises `GradientNotAvailable`.
 
-The source position has no derivative in this version: a tangent on `source/position` is refused ([known
-limits](../explanation/known-limits.md#derivatives-in-the-source-position)). The script shows the refusal.
+The position of an isotropic source, this lamp's `source/position`, has a derivative ([derivatives in the source
+position](../explanation/position-derivatives.md)).
 
 ### PMT values: derivatives after tracking, and a calibration
 

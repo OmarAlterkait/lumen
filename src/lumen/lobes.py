@@ -13,9 +13,10 @@ A facet-path lobe (Geant4's facet reflections, repeated until the photon leaves 
 closed-form marginal density (``logpdf`` None). It declares its path instead: ``path(p, wi, n, rand, visit, carry) ->
 (carry, w_prev, wo, k)`` draws the path and folds ``visit(carry, w0, w1, drawn)`` over its k facets (``drawn``: the
 facet as drawn, ``lumen.surfaces.facets.Drawn``; w_prev: the last facet's incoming direction), and
-``facet_logpdf(p, wi, n, wo, drawn)`` is one facet's density: the path density is its sum. A polarised phase function
-also declares its density given the photon's Jones vector: ``pol_sample(p, wi, er, ei, rand)`` and
-``pol_logpdf(p, wi, er, ei, wo)``.
+``facet_logpdf(p, wi, n, wo, drawn)`` is one facet's density: the path density is its sum; ``facet_lognorm(p, wi, n)``
+is the log of its normalisation in wi (the share of facets facing the photon), which the moving-source method reads
+(``lumen.transport.surface_event``). A polarised phase function also declares its density given the photon's Jones
+vector: ``pol_sample(p, wi, er, ei, rand)`` and ``pol_logpdf(p, wi, er, ei, wo)``.
 """
 
 import math
@@ -42,6 +43,7 @@ class Lobe:
     path: Callable | None = None
     facet_logpdf: Callable | None = None
     facet_proposal_logpdf: Callable | None = None  # one facet's density ``path`` draws from, when not ``facet_logpdf``
+    facet_lognorm: Callable | None = None  # log of one facet's normalisation in its incoming direction (its facing cut)
     refracts: bool = False  # a facet path that also refracts (dielectric, ``lumen.surfaces.facets``): own path record
     pol_sample: Callable | None = None
     pol_logpdf: Callable | None = None

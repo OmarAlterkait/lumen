@@ -36,6 +36,7 @@ DIRECTION = Param("", (-1.0, 1.0), method="moving_paths")
 TIME = Param("ns", (-INF, INF), method="reweight")
 COUNT = Param("", (0.0, INF), method="reweight")
 ROW_COUNT = "rows"  # the prepared values' entry holding a one-photon-per-row source's row count
+CROSSINGS = "crossings"  # the prepared values' entry holding the emission segments' visible crossings (a moving run)
 NORMAL_LO = np.nextafter(np.float32(-1.0), np.float32(0.0))  # jax.random.normal's lower bound
 sg = jax.lax.stop_gradient
 
@@ -45,7 +46,10 @@ class Source:
     """The base of every source; ``FIELDS``: {field: lumen.Param}, ``MOVING``: those that move it (``Param.moves``).
 
     ``prefix``: its keys' prefix; ``check(params)``: checks run once before a simulation. A tangent on a ``MOVING``
-    field is refused (``GradientNotAvailable``): a source-position derivative is not in this version.
+    field runs the moving-source method (``lumen.transport.moving_source``) where the source's photons have isotropic
+    directions (``isotropic``: the method holds each photon's first vertex through its direction's two drawn
+    variables) or lie on a sharp cone about a segment (``cone``: through its place along the segment and its azimuth).
+    Elsewhere (a beam, given rows) it is refused (``GradientNotAvailable``).
     """
 
     FIELDS: ClassVar[dict] = {}
@@ -54,16 +58,42 @@ class Source:
 
     @property
     def MOVING(self) -> tuple:  # noqa: N802 -- the Source protocol's name
-        """Return the fields that move where the light starts (declared ``method="moving_paths"``): no derivative."""
+        """Return the fields that move where the light starts (declared ``method="moving_paths"``)."""
         return tuple(f for f, p in self.FIELDS.items() if p.moves)
+
+    @property
+    def isotropic(self) -> bool:
+        """Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the
+        moving-source method then differentiates the ``MOVING`` fields (default False: refused)."""
+        return False
+
+    @property
+    def cone(self) -> bool:
+        """Return whether every photon lies on a sharp cone about the segment it is emitted along (its place drawn along
+        the segment, its azimuth uniform; ``Photons.chain``): the moving-source method then differentiates the
+        ``MOVING`` fields through (place, azimuth), the emission layer adding the flux through the segments' ends and
+        crossings (default False)."""
+        return False
 
     def check(self, params=None) -> None:
         """Check the source before a simulation (a source function's output at first use); its values are checked
         with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``)."""
 
+    def outside(self, params=None):
+        """Return the number of its values outside a range only the source knows (a ``StoppingTrack``'s energy), beside
+        their declared ranges (default 0): ``check`` refuses a concrete one, ``simulate`` counts a traced one in
+        ``health.invalid`` (``lumen.build.values``)."""
+        return 0
+
     def spectra(self) -> tuple:
         """Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/")."""
         return ()
+
+    def emission_segments(self, v):
+        """Return the straight segments the source emits along at the values ``v`` (starts (N, 3), ends (N, 3), lit
+        (N,) bool), whose visible crossings the emission layer walks in a moving run
+        (``lumen.transport.emission.crossings``), None for a source that emits at points or from rows (the default)."""
+        return None
 
     def reads(self) -> tuple:
         """Return the keys of the material values the source reads from the parameters."""
@@ -108,14 +138,16 @@ class Source:
         base = Params({}, {}, {}) if params is None else params
         return base.merged({PREFIX + f: getattr(self, f) for f in fs}, spec, f"source {type(self).__name__}")
 
-    def _differentiable(self, f) -> bool:
-        return self.FIELDS[f].available and f not in self.MOVING
+    def _differentiable(self, f, crossed: bool = True) -> bool:
+        return self.FIELDS[f].available and (f not in self.MOVING or ((self.isotropic or self.cone) and crossed))
 
     def emit(self, params, key, n: int, first_id=0, samples=None, *, reference=None):
         """Return the Photons of photons ``first_id .. first_id + n - 1`` of ``samples`` (default n).
 
         Their weights sum in expectation to the source's photons over the ``samples``. A tangent on a ``MOVING`` field
-        or on a field declared without a derivative (method "none") raises ``GradientNotAvailable``. Every random choice
+        of a source neither isotropic nor a cone or with emission segments (whose derivative needs their visible
+        crossings, which only ``lumen.simulate`` finds: ``emitter``), or on a field declared without a derivative
+        (method "none"), raises ``GradientNotAvailable``. Every random choice
         (a wavelength from a spectrum, a component, a step) is drawn at ``reference`` (values of the same keys and
         fields; default: ``params``, the run's own) and weighted to the live values.
         """
@@ -152,12 +184,17 @@ class Source:
         v = self.values(params) | ({} if self.label is None else {"label": _labels(self.label)})
         return _row_count(type(self).__name__, v, self._ranks())
 
-    def _prepared(self, params, reference=None):
+    def _prepared(self, params, reference=None, crossings=None):
         """Return (the static structure, the guarded values with their ``ROWS`` padded, the reference's values or
-        None): what ``_EMIT`` takes."""
+        None): what ``_EMIT`` takes. A ``MOVING`` field of a source with emission segments is differentiable only with
+        their visible ``crossings`` (``emitter``)."""
         v = self.values(params)
         name = type(self).__name__
-        held = {k: refusing(_refusal(f"{name}.{k}", d)) for k, d in self.FIELDS.items() if not self._differentiable(k)}
+        # whether it has segments, from their shapes alone (computing them would compile per number of rows)
+        crossed = crossings is not None or jax.eval_shape(self.emission_segments, v) is None
+        why = UNCROSSED if not crossed and (self.isotropic or self.cone) else ""
+        held = {k: refusing(_refusal(f"{name}.{k}", d, why))
+                for k, d in self.FIELDS.items() if not self._differentiable(k, crossed)}  # fmt: skip
         v = {k: held[k](a) if k in held else a for k, a in v.items()}
         s = copy.copy(self)  # the structure: the static part of the jitted emission
         for f in (*self.FIELDS, "label"):
@@ -180,13 +217,18 @@ class Source:
         """Return the Photons from the values ``v``, its random choices made at the reference values ``ref``."""
         raise NotImplementedError
 
-    def emitter(self, params, key, samples: int, *, reference=None):
+    def emitter(self, params, key, samples: int, *, reference=None, crossings=None):
         """Return ``rows(first_id, n)``: photons first_id .. first_id + n - 1 of one run of ``samples`` photons.
 
         ``simulate`` reads a run's photons through it, chunk by chunk; photon i is the same row whatever the chunks.
-        A source that draws all its photons at once (``FunctionSource``) draws them here, once per run.
+        A source that draws all its photons at once (``FunctionSource``) draws them here, once per run. ``crossings``:
+        the emission segments' visible crossings at the run's values (``lumen.transport.emission.crossings``; a moving
+        run of a source with ``emission_segments``), read by its ``draw`` as ``v[CROSSINGS]``.
         """
-        prepared = self._prepared(params, reference)  # once per run: the rows padded once
+        prepared = self._prepared(params, reference, crossings)  # once per run: the rows padded once
+        if crossings is not None:
+            s, v, ref = prepared
+            prepared = (s, v | {CROSSINGS: crossings}, ref)
         rows = prepared[1].get(ROW_COUNT)
         if rows is not None and int(samples) != int(rows):
             raise ValueError(f"{type(self).__name__} emits its {int(rows)} rows, one photon each: simulate it with "
@@ -277,21 +319,30 @@ def _pad_rows(v, ranks, lightless):
     return out
 
 
-# the one refusal of a source-position derivative (a tangent on a field that moves where the light starts)
+# the one refusal of a source-position derivative (a tangent on a field that moves where the light starts, of a source
+# whose directions are neither isotropic nor a sharp cone)
 MOVES = (
-    "moves where the light starts: a source-position derivative is not available in this version "
-    "(docs/explanation/known-limits.md)"
+    "moves where the light starts, and the source's directions are neither drawn isotropically nor on a sharp cone (a "
+    "beam, given rows): the moving-source method cannot hold its photons' first vertex (docs/explanation/"
+    "position-derivatives.md)"
+)
+# a source emitting along segments, emitted without their visible crossings (``Source.emit``, not ``lumen.simulate``)
+UNCROSSED = (
+    "moves where the light starts along emission segments: its derivative needs the segments' visible crossings (the "
+    "emission layer's boundary term, lumen.transport.emission), which lumen.simulate finds and Source.emit does not "
+    "(docs/explanation/position-derivatives.md)"
 )
 
 
-def _refusal(name, declared=None) -> str:
-    """Return why the field ``name`` (its declared Param ``declared``) has no derivative: the guard's message."""
+def _refusal(name, declared=None, moves="") -> str:
+    """Return why the field ``name`` (its declared Param ``declared``) has no derivative: the guard's message
+    (``moves``: a source's own reason for a moving field, default ``MOVES``)."""
     method = None if declared is None else declared.method
     why = ("is a bound of the wavelength range the photons are drawn from: no derivative (calibrate it by value)"
            if method == "none" else
            f"has a derivative whose method ({method}) is not available in this version: calibrate it by value "
-           "(docs/explanation/known-limits.md)" if method in PENDING else
-           MOVES)  # fmt: skip
+           "(docs/explanation/position-derivatives.md, \"What is refused\")" if method in PENDING else
+           moves or MOVES)  # fmt: skip
     return f"{name} {why}"
 
 

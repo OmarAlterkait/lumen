@@ -115,15 +115,13 @@ values and its gradient).
 
 ## Derivatives in the source position
 
-A derivative that moves where the light starts (a source's position or direction, a photon list's positions,
-directions or wavelengths, a source function's parameter declared `method="moving_paths"`) is not available in this
-version: a tangent on one raises `GradientNotAvailable` (`... moves where the light starts: a source-position derivative
-is not available in this version`). Moving the source with the random numbers fixed moves every light path, and the
-plain derivative of a Monte Carlo sample misses the terms where a sliding path crosses an edge (a sensor's rim, a
-shadow, the switch between scattering first and reaching a wall first). Use a finite difference of runs at the two
-positions with the same seed. A wavelength derivative (`source/lam` of a `Point`, and RINDEX) is refused for the same
-reason: a refraction vertex slides as the index changes (in a slab toy a pathwise derivative missed 19 % of the
-wavelength derivative, from paths carrying 4 % of the light).
+[Derivatives in the source position](position-derivatives.md) says which sources have one, what is exact and what is
+refused. Its limits in short: the shadow of a structure on a sensor is left out. Per sensor that is 0 to 2 % for a
+Cherenkov track in Super-K and up to 5 % for a track in SBND's bulk, 20 to 30 % for a point half a metre from a wall and
+more for one nearer; the slope of the *total* light near a wall, and of the light on the far side of SBND's cathode, is
+wrong. An edge closer to the emission point than a thousandth of the detector's size is not followed; the slope of a step list that crosses SBND's
+cathode holds over less than a step; a Cherenkov step list of millimetre steps gives a right but very noisy
+derivative.
 
 ## A reference far from the live values
 

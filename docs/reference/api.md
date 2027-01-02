@@ -29,7 +29,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.MadeRecipe.groups` | `property` |  |
 | `lumen.MadeRecipe.inputs` | `property` |  |
 | `lumen.Param` | `(unit, range, shape, default, method, note)` | A parameter's declaration: its unit, allowed range, shape, default, gradient method and a note. |
-| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): no derivative. |
+| `lumen.Param.moves` | `property` | Return whether the parameter moves where the light starts (method "moving_paths..."): its derivative is the moving-source method's, for the sources it covers (``Source.isotropic``, ``Source.cone``). |
 | `lumen.Param.available` | `property` | Return whether its derivative is available (a method neither pending nor "none"). |
 | `lumen.Param.value` | `(self)` | Return the default: a float, or a float32 array of the declared shape (None without a default). |
 | `lumen.Params` | `(values: 'dict', spec: 'Mapping', layers: 'dict')` | An immutable mapping of parameter values with their declared spec and the layer each value came from. |
@@ -39,7 +39,7 @@ lumen: a differentiable optical-photon simulation for neutrino detectors, writte
 | `lumen.Params.scale` | `(self, key, factor) -> 'Params'` | Return a copy with a key's values multiplied by ``factor`` (a table's values, not its energies). |
 | `lumen.Params.merged` | `(self, values: 'dict', spec: 'Mapping', layer: 'str') -> 'Params'` | Return a copy with new keys (their values and Param) from one layer; a key already here keeps its own. |
 | `lumen.Params.with_layer` | `(self, values: 'dict', layer: 'str') -> 'Params'` | Return a copy with several values replaced by one layer (a calibration, sensor defaults). |
-| `lumen.Photons` | `(x: ForwardRef('jax.Array'), d: ForwardRef('jax.Array'), t: ForwardRef('jax.Array'), lam: ForwardRef('jax.Array'), w: ForwardRef('jax.Array'), pol: ForwardRef('jax.Array \| None') = None, label: ForwardRef('jax.Array \| None') = None)` | n photons (a batch, one row each); ``pol`` and ``label`` are optional. |
+| `lumen.Photons` | `(x: ForwardRef('jax.Array'), d: ForwardRef('jax.Array'), t: ForwardRef('jax.Array'), lam: ForwardRef('jax.Array'), w: ForwardRef('jax.Array'), pol: ForwardRef('jax.Array \| None') = None, label: ForwardRef('jax.Array \| None') = None, chain: ForwardRef('ChainStart \| None') = None, edge: ForwardRef('EdgeRow \| None') = None)` | n photons (a batch, one row each); ``pol`` and ``label`` are optional. |
 | `lumen.Recipe` | `(name, detector_volume, groups, decisions, inputs, sensor_columns, material_keys, precision)` | A detector's recipe (see the module docstring). |
 | `lumen.Recipe.apply` | `(self, df: 'schema.DetectorFile', inputs: 'dict \| None' = None)` | Return the ImportResult of a detector file read from its source under this recipe. |
 | `lumen.SensorGroup` | `(name, rule, lv, lv_pattern, settings, readout, where, values)` | One group of sensors: the logical volume(s) it binds, the counting rule, its settings and its value set. |
@@ -66,7 +66,7 @@ The public API: ``convert``, ``load``, ``simulate``, ``Detector`` and ``Light``.
 |---|---|---|
 | `lumen.api.Detector` | | the same as `lumen.Detector` |
 | `lumen.api.DetectorEntry` | | the same as `lumen.DetectorEntry` |
-| `lumen.api.Health` | `(lost: ForwardRef('Any'), abandoned: ForwardRef('Any'), escaped: ForwardRef('Any'), distance_cut: ForwardRef('Any'), truncated: ForwardRef('Any'), absorbed_bulk: ForwardRef('Any'), absorbed_surface: ForwardRef('Any'), rouletted: ForwardRef('Any'), reweighted: ForwardRef('Any'), pushed: ForwardRef('Any'), records: ForwardRef('Any'), records_dropped: ForwardRef('Any'), records_mismatch: ForwardRef('Any'), nonfinite: ForwardRef('Any'), invalid: ForwardRef('Any'))` | A run's health (``Light.health``, a pytree): what no sensor counted, the record counts and what was refused. |
+| `lumen.api.Health` | `(lost: ForwardRef('Any'), abandoned: ForwardRef('Any'), escaped: ForwardRef('Any'), distance_cut: ForwardRef('Any'), truncated: ForwardRef('Any'), absorbed_bulk: ForwardRef('Any'), absorbed_surface: ForwardRef('Any'), rouletted: ForwardRef('Any'), reweighted: ForwardRef('Any'), pushed: ForwardRef('Any'), unheld: ForwardRef('Any'), records: ForwardRef('Any'), records_dropped: ForwardRef('Any'), records_mismatch: ForwardRef('Any'), nonfinite: ForwardRef('Any'), invalid: ForwardRef('Any'))` | A run's health (``Light.health``, a pytree): what no sensor counted, the record counts and what was refused. |
 | `lumen.api.Health.balance` | `(self, start)` | Return ``start`` (the run's start weight: its rows' weights summed) minus every fate (``FATES``): 0 to float32 rounding per step at the reference values, and in expectation everywhere (float64). |
 | `lumen.api.Light` | | the same as `lumen.Light` |
 | `lumen.api.SensorTable` | `(name: ForwardRef('list'), sensor: ForwardRef('list'), position: ForwardRef('np.ndarray'), axis: ForwardRef('np.ndarray'), columns: ForwardRef('dict'))` | The sensors in the order of ``Light.arrivals`` (``Detector.sensor_table``). |
@@ -308,11 +308,15 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 |---|---|---|
 | `lumen.sources.PREFIX` | `str` | a value |
 | `lumen.sources.CherenkovSegment` | `(label, material, start, direction, length, beta, charge, time)` | A charge ``charge`` (e) from ``start`` (m) along the unit ``direction`` for ``length`` (m) at ``beta``, at ``start`` at ``time`` (ns), in ``material``; its light over the RINDEX table's span. |
+| `lumen.sources.CherenkovSegment.cone` | `property` | Return True: every photon is on the sharp cone about the segment (``Source.cone``). |
 | `lumen.sources.CherenkovSegment.reads` | `(self) -> 'tuple'` | Return the medium's RINDEX key. |
-| `lumen.sources.CherenkovSegment.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring). |
+| `lumen.sources.CherenkovSegment.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); with the segment's visible crossings (``CROSSINGS``, a moving run) its first chains on (place, azimuth) and a share of boundary rows (``cone_rows``). |
+| `lumen.sources.CherenkovSegment.emission_segments` | `(self, v)` | Return the segment the light is emitted along (start (1, 3), end (1, 3), lit (1,)) at the values ``v`` (``lumen.transport.emission.crossings`` walks it). |
 | `lumen.sources.CherenkovSteps` | `(label, material, start, end, t_start, t_end, beta_start, beta_end, charge, step_length)` | A step dump's Cherenkov light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m, ``t_start``, ``t_end`` (n,) ns, ``beta_start``, ``beta_end`` (n,), ``charge`` (n,) e, ``step_length`` (n,) m or None; its light over the RINDEX table's span. |
+| `lumen.sources.CherenkovSteps.cone` | `property` | Return True: every photon is on the sharp cone about its step (``Source.cone``). |
 | `lumen.sources.CherenkovSteps.reads` | `(self) -> 'tuple'` | Return the medium's RINDEX key. |
-| `lumen.sources.CherenkovSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``, with a defensive share (``_proposal``). |
+| `lumen.sources.CherenkovSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``, with a defensive share (``_proposal``); with the steps' visible crossings (``CROSSINGS``, a moving run) its first chains on (place, azimuth) and a share of boundary rows (``cone_rows``). |
+| `lumen.sources.CherenkovSteps.emission_segments` | `(self, v)` | Return the steps the light is emitted along (starts (N, 3), ends (N, 3), lit (N,): a step with charge, chord and speed) at the values ``v`` (``lumen.transport.emission.crossings`` walks them). |
 | `lumen.sources.FromArrays` | `(label, position, direction, time, lam, weight, polarisation)` | Photons from arrays (see the module docstring); emits rows first_id .. first_id + n - 1. |
 | `lumen.sources.FromArrays.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the rows (``key`` and ``samples`` are not used). |
 | `lumen.sources.FunctionSource` | `(label, fn, name, declared)` | A source given as one function (see the module docstring); hashed by its function and declaration. |
@@ -323,19 +327,33 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 | `lumen.sources.FunctionSource.emit` | `(self, params, key, n: 'int', first_id=0, samples=None, *, reference=None)` | Return photons ``first_id .. first_id + n - 1`` of the function's ``samples`` (default n) photons under ``key``: one draw of them all, so photon i is the same whatever the chunks. A tangent on a parameter that moves the light (``MOVING``), or reaching the photons' x, d or lam, is refused. A ``reference`` is refused when the function has parameters: it draws its photons at their live values, never at a reference's. |
 | `lumen.sources.FunctionSource.emitter` | `(self, params, key, samples: 'int', *, reference=None)` | Return ``rows(first_id, n)`` of one draw of all ``samples`` photons: the function is called once per run. |
 | `lumen.sources.FunctionSource.check` | `(self, params=None) -> 'None'` | Check the function's output at first use (see the module docstring); raise SourceError. |
-| `lumen.sources.GradientNotAvailable` | `(ValueError)` | A derivative the method cannot give (docs/explanation/known-limits.md); public as ``lumen.sources``'s. |
+| `lumen.sources.GradientNotAvailable` | `(ValueError)` | A derivative the method cannot give (docs/explanation/position-derivatives.md, "What is refused, and why"); public as ``lumen.sources``'s. |
 | `lumen.sources.Photons` | | the same as `lumen.Photons` |
 | `lumen.sources.Point` | `(label, position, n_photons, lam, spectrum, direction, time)` | Photons from ``position`` (m) at ``time`` (ns), weights summing in expectation to ``n_photons``. |
+| `lumen.sources.Point.isotropic` | `property` | Return whether the photons are isotropic (no ``direction``): then a position derivative runs the moving-source method; a beam's is refused (its one direction holds no vertex). |
 | `lumen.sources.Point.spectra` | `(self) -> 'tuple'` | Return ("spectrum",) for a spectrum, else (). |
 | `lumen.sources.Point.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see Point): photon i's uniforms are its own (``photon_uniforms``): direction, lam. |
 | `lumen.sources.ScintillationPoint` | `(label, material, share_keys, components, rises, position, energy, time)` | ``energy`` (MeV) deposited at ``position`` (m) at ``time`` (ns) in ``material``; build it with ``of``. |
 | `lumen.sources.ScintillationSegment` | `(label, material, share_keys, components, rises, start, end, t_start, t_end, energy, birks)` | A charged step from ``start`` (time ``t_start``) to ``end`` (``t_end``) depositing ``energy`` (MeV). |
 | `lumen.sources.ScintillationSteps` | `(label, material, share_keys, components, rises, start, end, t_start, t_end, edep, step_length, birks)` | A step dump's scintillation light in ``material`` (see the module docstring): ``start``, ``end`` (n, 3) m, ``t_start``, ``t_end`` (n,) ns, ``edep`` (n,) MeV, ``step_length`` (n,) m or None, Birks' ``birks`` (m/MeV); build it with ``of``. |
-| `lumen.sources.ScintillationSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``. |
+| `lumen.sources.ScintillationSteps.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); the step is chosen by its light at the reference ``ref``; with the steps' visible crossings (``CROSSINGS``, a moving run) their places move with the crossings and a share of them are flux rows (``lumen.transport.emission.boundary``). |
+| `lumen.sources.ScintillationSteps.emission_segments` | `(self, v)` | Return the steps the light is emitted along (starts (N, 3), ends (N, 3), lit (N,): a step with visible energy) at the values ``v`` (``lumen.transport.emission.crossings`` walks them). |
+| `lumen.sources.RangeTable` | `(dr, t, s, ds, tau, mass)` | Kinetic energy ``t`` (MeV), stopping power ``s`` (MeV/m), its slope ``ds`` = dS/dT (1/m) and the time ``tau`` (ns) the charge takes from there to the first node, on nodes uniform in the range (spacing ``dr``, m). |
+| `lumen.sources.RangeTable.of` | `(energy, dedx, density: 'float', mass: 'float') -> 'RangeTable'` | Build it from kinetic energies (MeV) and total mass stopping powers (MeV cm^2/g): log S a natural cubic spline in log T, the range and the time its integrals from the first energy (Gauss-Legendre). |
+| `lumen.sources.RangeTable.stopping` | `(self, r)` | Return S (MeV/m) at the residual ranges ``r`` (m); its derivative is dS/dT S. |
+| `lumen.sources.RangeTable.energy` | `(self, r)` | Return T (MeV) at the residual ranges ``r`` (m, from the table's first energy); its derivative is S. |
+| `lumen.sources.RangeTable.range` | `(self, energy)` | Return the residual range (m) at the kinetic energy ``energy`` (MeV): the inverse of ``energy``. |
+| `lumen.sources.RangeTable.beta` | `(self, energy)` | Return the speed (c) at the kinetic energies ``energy`` (MeV). |
+| `lumen.sources.RangeTable.time` | `(self, r)` | Return the time (ns) from the residual ranges ``r`` (m) to the table's first energy. |
+| `lumen.sources.RangeTable.threshold` | `(self, n: 'float') -> 'float'` | Return the kinetic energy (MeV) at which beta n = 1. |
 | `lumen.sources.Source` | `(label)` | The base of every source; ``FIELDS``: {field: lumen.Param}, ``MOVING``: those that move it (``Param.moves``). |
-| `lumen.sources.Source.MOVING` | `property` | Return the fields that move where the light starts (declared ``method="moving_paths"``): no derivative. |
+| `lumen.sources.Source.MOVING` | `property` | Return the fields that move where the light starts (declared ``method="moving_paths"``). |
+| `lumen.sources.Source.isotropic` | `property` | Return whether every photon's direction is drawn uniformly in solid angle, whatever the fields: the moving-source method then differentiates the ``MOVING`` fields (default False: refused). |
+| `lumen.sources.Source.cone` | `property` | Return whether every photon lies on a sharp cone about the segment it is emitted along (its place drawn along the segment, its azimuth uniform; ``Photons.chain``): the moving-source method then differentiates the ``MOVING`` fields through (place, azimuth), the emission layer adding the flux through the segments' ends and crossings (default False). |
 | `lumen.sources.Source.check` | `(self, params=None) -> 'None'` | Check the source before a simulation (a source function's output at first use); its values are checked with every value (``lumen.build.values``: a direction is a unit vector to ``UNIT_TOL``). |
+| `lumen.sources.Source.outside` | `(self, params=None)` | Return the number of its values outside a range only the source knows (a ``StoppingTrack``'s energy), beside their declared ranges (default 0): ``check`` refuses a concrete one, ``simulate`` counts a traced one in ``health.invalid`` (``lumen.build.values``). |
 | `lumen.sources.Source.spectra` | `(self) -> 'tuple'` | Return the spectra the source draws wavelengths from: its fields (a name) or material keys (with a "/"). |
+| `lumen.sources.Source.emission_segments` | `(self, v)` | Return the straight segments the source emits along at the values ``v`` (starts (N, 3), ends (N, 3), lit (N,) bool), whose visible crossings the emission layer walks in a moving run (``lumen.transport.emission.crossings``), None for a source that emits at points or from rows (the default). |
 | `lumen.sources.Source.reads` | `(self) -> 'tuple'` | Return the keys of the material values the source reads from the parameters. |
 | `lumen.sources.Source.values` | `(self, params=None) -> 'dict'` | Return {field: value} and {material key: value}, float32 (see the module docstring). |
 | `lumen.sources.Source.refuse_overridden` | `(self, params=None) -> 'None'` | Refuse a ``source/<field>`` key of ``params`` that holds another value than the source's field where the key would replace it silently: a field traced on the source (its derivative lost), or a key ``parameters()`` added (the copy of a field, so another source's). A key set (``Params.set``, a dict) is the value given; the key holding the field itself is one value. ``simulate`` and ``emit`` call it. |
@@ -343,8 +361,15 @@ Light sources: ``emit(params, key, n, first_id, samples) -> Photons`` (``lumen.r
 | `lumen.sources.Source.emit` | `(self, params, key, n: 'int', first_id=0, samples=None, *, reference=None)` | Return the Photons of photons ``first_id .. first_id + n - 1`` of ``samples`` (default n). |
 | `lumen.sources.Source.photon_rows` | `(self, params=None) -> 'int \| None'` | Return the photons a source of one photon per row emits (its rows), None for a source that draws them. |
 | `lumen.sources.Source.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons from the values ``v``, its random choices made at the reference values ``ref``. |
-| `lumen.sources.Source.emitter` | `(self, params, key, samples: 'int', *, reference=None)` | Return ``rows(first_id, n)``: photons first_id .. first_id + n - 1 of one run of ``samples`` photons. |
+| `lumen.sources.Source.emitter` | `(self, params, key, samples: 'int', *, reference=None, crossings=None)` | Return ``rows(first_id, n)``: photons first_id .. first_id + n - 1 of one run of ``samples`` photons. |
 | `lumen.sources.SourceError` | `(ValueError)` | A source function whose output breaks its declaration (shapes, dtypes, a host callback). |
+| `lumen.sources.StoppingTrack` | `(label, material, table, end, start, direction, energy, charge, time)` | A charge ``charge`` (e) of kinetic energy ``energy`` (MeV) at ``start`` (m) and ``time`` (ns) along the unit ``direction`` (3,), or bent: (N, 3), one per equal piece; slowing down in ``material`` by ``table`` to ``end`` (MeV): see the module docstring. |
+| `lumen.sources.StoppingTrack.cone` | `property` | Return True: every photon is on the sharp cone about the track (``Source.cone``). |
+| `lumen.sources.StoppingTrack.outside` | `(self, params=None)` | Return 1 where the energy is outside (end, the table's last], else 0. |
+| `lumen.sources.StoppingTrack.check` | `(self, params=None) -> 'None'` | Refuse an energy outside (end, the table's last] or an end outside the table (a traced energy's light is NaN there, and counted in ``health.invalid``). |
+| `lumen.sources.StoppingTrack.reads` | `(self) -> 'tuple'` | Return the medium's RINDEX key. |
+| `lumen.sources.StoppingTrack.draw` | `(self, v, ref, key, n, first_id, samples)` | Return the Photons (see the module docstring); with the track's visible crossings (``CROSSINGS``, a moving run) its first chains on (place on the piece, azimuth) and a share of boundary rows (``cone_rows``). |
+| `lumen.sources.StoppingTrack.emission_segments` | `(self, v)` | Return the track's pieces (starts (N, 3), ends (N, 3), lit (N,)) at the values ``v`` (``lumen.transport.emission.crossings`` walks them). |
 | `lumen.sources.concat` | | the same as `lumen.concat` |
 | `lumen.sources.cone_about` | `(axis, c, phi)` | Return (n, 3) unit directions at cosine ``c`` and azimuth ``phi`` (rad) about ``axis`` (normalised here). |
 | `lumen.sources.gaussian` | `(rand)` | Return standard normals from uniforms (``rng.uniforms``): ``jax.random.normal``'s map of the same bits. |

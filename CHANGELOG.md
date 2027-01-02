@@ -5,7 +5,34 @@ now, and what to do.
 
 ## Unreleased
 
+### Added
+
+- **Source-position derivatives, back** (docs/explanation/position-derivatives.md; docs/dev/decisions.md, 34). A tangent
+  on a value that moves where the light starts is a derivative for the isotropic `Point`, the scintillation sources and
+  the Cherenkov sources (position, direction, length, speeds). It was `GradientNotAvailable`, which a beam, `FromArrays`
+  and source functions still raise. First derivatives only, and for a source along segments not under `jax.jit`. The
+  shadow of a structure on a sensor is left out: that page gives its measured size. A value run's light
+  moves only as the next section says; the light returned by a run with a position tangent has a value run's
+  expectation, not its bits.
+- **`lumen.sources.StoppingTrack`**, with its `RangeTable`: the Cherenkov light of a charge that slows down and stops, its
+  speed, cone angle and light changing continuously along it; straight, or bent (one direction per equal piece);
+  differentiable in start, direction (each piece's) and energy.
+- `health.unheld`: the detected light whose position derivative is not followed to its end, because curved surfaces
+  stretched its beam. It is 0 to 5 % in Super-K, where it is harmless, and 5 % in WCTE and IWCD, whose position
+  derivatives are finite but too noisy to fit with: use differences of runs there.
+
 ### Results that change
+
+- **`CherenkovSteps` with `reference=` draws a photon's place along its step at the reference speeds**, as every other
+  random choice, and weights it to the live ones: a difference of runs at one reference keeps its photons. Without a
+  reference the photons are the same (on a GPU to the last bits).
+- **Refraction and Fresnel shares at grazing incidence** are formed without a cancellation in float32, and two indices
+  within `INDEX_MATCH` of each other count as equal. The light is not the same bit for bit: with 2^20 photons of point
+  sources, the summed light moves by up to 1e-4 of itself in SBND, 8e-5 in Hyper-K's outer detector, 6e-5 in WCTE, 4e-5
+  in IWCD, 1e-5 in ANNIE, 3e-6 in Hyper-K's inner detector and 1e-6 in Super-K, either way, where a run's own error is
+  7e-4 to 3e-3; MicroBooNE, ICARUS and the DUNE detectors do not move. A photon that takes another path changes single
+  sensors by up to 1.5 % of the brightest one's light (IWCD). Derivatives of light that enters an index-matched surface
+  at grazing incidence were wrong by up to 5e4.
 
 - **`hits_nll` and `expected_hits.p_hit`: a window that is not recorded holds its length.** The probability of no
   recorded hit in an interval is exact (`lumen.readout.hits`, the module docstring); it was exp(-Lambda_r), which took
@@ -40,6 +67,11 @@ now, and what to do.
 
 ### Fixed
 
+- **A derivative of many columns at once (`jax.jacfwd`) is planned within the memory.** The run counted the values, not
+  the tangents' columns, and asked for several times the device's memory (Super-K's timed hits, 13 columns: 21 GB of an
+  11 GB card). It now holds the values once and each column's arrays beside them, in launches that fit (those 13
+  columns: a peak of 4.3 GB), or raises `MemoryError` naming the bytes when the columns' own arrays do not: then take
+  fewer columns at a time.
 - **A NaN derivative of a timed group's expected light.** An overflow cell (light past the last time node) holding only
   a cubic split's tiny signed share (about 1e-35 of a photoelectron) made the derivative of its mean time infinite
   (the quotient rule squared it to 0 in float32) and every bin of that sensor NaN: 83 of 192 SBND runs, on which

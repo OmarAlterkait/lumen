@@ -28,6 +28,7 @@ HUGE = 1e30
 MM = 1e-3  # one millimetre in m
 US = 1e3  # one microsecond in ns
 MM_PER_M = 1000.0  # Geant4's internal length unit is the mm
+CM_PER_M = 100.0  # a stopping power in MeV/cm times this is in MeV/m
 NM_PER_M = 1e9
 S_PER_NS = 1e-9  # a rate in Hz times this is per ns
 EV_PER_MEV = 1e6  # Geant4's internal energy unit is the MeV

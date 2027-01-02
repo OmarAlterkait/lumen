@@ -461,6 +461,12 @@ class Health(NamedTuple):
     happens to it; 0 where the navigator resolves every layer the photons meet. Above 0, part of the light went
     through layers the run did not track: load the detector in float64 (docs/explanation/known-limits.md).
 
+    ``unheld``: the detected light whose path keeps no source-position derivative (a run with one only; 0
+    otherwise), not a fate: light whose beam curved surfaces stretched (domes, PMT glass, mirrors around them), or
+    sent on by a surface it ran in the face of. It says where to look, not how wrong the slope is: a few per cent is
+    harmless in Super-K, while the same share goes with a very noisy derivative in WCTE and IWCD
+    (docs/explanation/position-derivatives.md).
+
     ``records``: the deposit records its launches appended; ``records_dropped``, ``records_mismatch``: records past
     the capacity and photons whose two passes differed (either makes the outputs NaN; 0 in a run that fits).
     ``nonfinite``: exact-sum cells that are NaN; ``invalid``: traced values a concrete one would be refused for.
@@ -476,6 +482,7 @@ class Health(NamedTuple):
     rouletted: Any
     reweighted: Any
     pushed: Any
+    unheld: Any
     records: Any
     records_dropped: Any
     records_mismatch: Any
@@ -634,9 +641,9 @@ def _group_layouts(det, gate, events: int) -> list:
     return out
 
 
-def _model(det, local: tuple = (), analog=False, jump: bool = False):
-    """Return the detector's Model of a layout (per deposit fields, analog, the diffusion jump on), with
-    the rows of the detector's edge rule (``_edge_rows``)."""
+def _model(det, local: tuple = (), analog=False, jump: bool = False, moving: bool = False):
+    """Return the detector's Model of a layout (per deposit fields, analog, the diffusion jump on, the moving-source
+    method on), with the rows of the detector's edge rule (``_edge_rows``)."""
     from lumen.build import tracked
     from lumen.geometry import reach
     from lumen.rules import navigation
@@ -644,7 +651,7 @@ def _model(det, local: tuple = (), analog=False, jump: bool = False):
 
     navigation.check_x64("simulate", det.precision)
     models = _MODELS.setdefault(det.parts, {})
-    k = (local, analog, jump, det.precision)
+    k = (local, analog, jump, det.precision, moving)
     if k not in models:
         geom = tracked.from_parts(det.parts, cache=True, precision=det.precision)
         geom = reach.reach_of(geom)  # a bulk step's query bounded by its free path where no sensor is reachable (exact)
@@ -654,9 +661,28 @@ def _model(det, local: tuple = (), analog=False, jump: bool = False):
 
             data = fastpath.prepare(geom, det.parts.optics, det.parts.library)
             jump = bool(data.media)
-        cfg = steps.StepConfig(edge_rows=_edge_rows(det), jump=jump)
+        cfg = steps.StepConfig(edge_rows=_edge_rows(det), jump=jump, moving_source=moving)
         models[k] = steps.Model(geom, det.parts.optics, cfg, local=local, analog=analog, jump=data)  # fmt: skip
     return models[k]
+
+
+def _crossings(det, ops, segments, backend):
+    """Return the visible crossings of a source's emission ``segments`` (``lumen.transport.emission.crossings``), walked
+    by the detector's navigator in float64 (every face a step list's row or joint is placed by is decided in float64)
+    in JAX's 64-bit mode whatever the caller's; the photons' own arrays stay float32."""
+    from jax.experimental import enable_x64
+
+    from lumen.build import tracked
+    from lumen.transport import emission
+    from lumen.transport import step as steps
+
+    with enable_x64():
+        models = _MODELS.setdefault(det.parts, {})
+        if "crossings" not in models:
+            geom = tracked.from_parts(det.parts, cache=True, precision="float64")
+            models["crossings"] = steps.Model(geom, det.parts.optics, steps.StepConfig())
+        m64 = models["crossings"]
+        return emission.crossings(m64, ops._replace(nav=m64.geometry.nav.operands()), *segments, backend=backend)
 
 
 @jax.jit
@@ -706,19 +732,38 @@ class _Inputs:
         return Params(pv, self.params._spec, self.params._layers), src, ref, new.get(("seed",), self.seed), ctl
 
 
+def _moving(source, entries) -> bool:
+    """Return whether a tangent on the entries ``entries`` moves where the source's light starts: a ``MOVING`` field of
+    the source, as a field or its key (the moving-source method runs; ``lumen.transport.moving_source``)."""
+    for e in entries:
+        key = source.prefix + e[1] if e[0] == "s" else e[1] if e[0] == "p" else None
+        if key and key.startswith(source.prefix) and key.removeprefix(source.prefix) in source.MOVING:
+            return True
+    return False
+
+
+_SECOND = refusing(
+    "simulate: a second derivative through a source position (a nested jax.jvp, jax.hessian, a mixed "
+    "derivative of a position and another value) is not available: the moving-source method carries "
+    "first derivatives only (docs/explanation/position-derivatives.md)"
+)
+
+
 def _with_rule(run, inputs):
     """Return the run's arrays through one ``custom_jvp(symbolic_zeros=True)`` rule.
 
-    ``run(params, source, reference, seed, controls, derivative)`` is the run's arrays (``derivative`` False: a value;
-    True: inside the rule, whose run plans its memory for tangents). The traced inputs are the rule's arguments (every
-    other value is concrete, closed over; a traced value closed over, e.g. by a source function, is refused): the
-    primal is the plain run; the derivative rule runs ``jax.jvp`` of the run, differentiating only the inputs that
+    ``run(params, source, reference, seed, controls, derivative, moving)`` is the run's arrays (``derivative`` False: a
+    value; True: inside the rule, whose run plans its memory for tangents; ``moving``: a tangent moves where the light
+    starts, ``_moving``: the run is built with the moving-source method). The traced inputs are the rule's arguments
+    (every other value is concrete, closed over; a traced value closed over, e.g. by a source function, is refused):
+    the primal is the plain run; the derivative rule runs ``jax.jvp`` of the run, differentiating only the inputs that
     carry a tangent that is not a symbolic zero, so every guard inside (a method not available, a field without a
     derivative) sees symbolic zeros as symbolic. A value only traced (``jax.jit``, ``jax.vmap``) is a value run.
     """
     hot, vals = inputs.split()
     leaves, tree = jax.tree_util.tree_flatten(vals)
     at_ = [i for i, x in enumerate(leaves) if traced(x)]  # the rule's arguments: the traced leaves
+    owner = [hot[j] for j, v in enumerate(vals) for _ in jax.tree_util.tree_leaves(v)]  # each leaf's entry
 
     def values(xs):
         full = list(leaves)
@@ -727,16 +772,23 @@ def _with_rule(run, inputs):
         return inputs.rebuilt(hot, jax.tree_util.tree_unflatten(tree, full))
 
     def plain(*xs):
-        return run(*values(xs), False)
+        return run(*values(xs), False, False)
 
     def rule(primals, tangents):
         live = [i for i, t in enumerate(tangents) if not isinstance(t, jax.custom_derivatives.SymbolicZero)]
+        moving = _moving(inputs.source, [owner[at_[i]] for i in live])
+        # a derivative of this derivative (a tangent from an enclosing jax.jvp or jax.grad on an input: a Hessian, a
+        # mixed second derivative): the moving-source method carries first derivatives only, and a run without it
+        # differentiates a position pathwise (biased), so it is refused on every input of a moving run and on the
+        # positions of any run
+        primals = tuple(_SECOND(p) if moving or _moving(inputs.source, [owner[at_[i]]]) else p
+                        for i, p in enumerate(primals))  # fmt: skip
 
         def on(*ys):
             xs = list(primals)
             for i, y in zip(live, ys, strict=True):
                 xs[i] = y
-            return run(*values(xs), True)
+            return run(*values(xs), True, moving)
 
         return jax.jvp(on, tuple(primals[i] for i in live), tuple(tangents[i] for i in live))
 
@@ -846,10 +898,19 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
     params : Params, optional
         Parameter values (default ``det.params()``). Any value may be traced (``jax.jit``, ``jax.vmap``, ``jax.jvp``,
         ``jax.grad``, ``jax.linearize``), with no declaration of which: changing them never recompiles. The derivative
-        follows from which values carry a tangent (one ``custom_jvp`` rule, symbolic zeros kept). A field (or
-        ``source/<field>`` key) that moves where the light starts (``source.MOVING``: a position, a direction) has no
-        derivative in this version: a tangent on it raises ``GradientNotAvailable`` (docs/explanation/known-limits.md).
-        A value-only run and the primal of a derivative are the same, bitwise. A traced value must reach the run as a
+        follows from which values carry a tangent (one ``custom_jvp`` rule, symbolic zeros kept). A tangent on a field
+        (or ``source/<field>`` key) that moves where the light starts (``source.MOVING``: a position) runs the
+        moving-source method (``lumen.transport.moving_source``) for a source with isotropic directions
+        (``source.isotropic``) or on a sharp Cherenkov cone (``source.cone``), with the exact walk (``Light.provenance``
+        speed "exact (source-position derivative)"); for any other source (a beam, given rows) it raises
+        ``GradientNotAvailable`` (docs/explanation/position-derivatives.md); first
+        derivatives only: a second derivative through a position (a nested ``jax.jvp``, ``jax.hessian``) raises it. A
+        value-only run and the primal of a derivative are the same, bitwise, except under a source-position derivative.
+        Its primal is the moving-source run's own light: the exact walk with a share of the photons boundary rows of
+        value 0, so the same expectation as a value run but other photons, and not the bits of an exact-walk value run
+        (``_jump=False``) either where a segment has rows (a crossing segment, every sharp cone). A segment or step
+        source's position derivative needs concrete positions outside the derivative (its segments' crossings are found
+        on the host: not under ``jax.jit`` or a ``jax.vmap`` over the positions). A traced value must reach the run as a
         source field or in ``params`` (a source function closing over a tracer is refused). Traced values that a
         concrete one would be refused for are counted in ``health.invalid``.
     samples : int, optional
@@ -969,9 +1030,12 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         no = refusing("simulate: truth rows are not differentiable; take the derivative of a run without truth=")
         inputs.slots = {k: no(v) if traced(v) else v for k, v in inputs.slots.items()}
 
-    def run(params, source, reference, seed, controls, derivative):  # noqa: C901, PLR0915 -- the run, in order
-        """Return the run's arrays; ``derivative``: inside the derivative's rule."""
-        model = _model(det, local, truth is not None, on)
+    def run(params, source, reference, seed, controls, derivative, moving):  # noqa: C901, PLR0912, PLR0913, PLR0915
+        """Return the run's arrays; ``derivative``: inside the derivative's rule; ``moving``: a tangent moves where the
+        light starts (the moving-source method, with the exact walk)."""
+        if moving:
+            ran[0] = "exact (source-position derivative)"
+        model = _model(det, local, truth is not None, on and not moving, moving)
         packed = _to_device(pack.pack(det, params))
         ref = None if reference is None else jax.tree_util.tree_map(jax.lax.stop_gradient,
                                                                     _to_device(pack.pack(det, reference)))  # fmt: skip
@@ -980,21 +1044,32 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         key = jax.random.key_data(jax.random.PRNGKey(seed if traced(seed) else int(seed)))
         skey = jax.random.fold_in(key, SOURCE_STREAM)
         acc, nonfinite, bad = None, jnp.int32(0), _roulette_invalid(controls.roulette)
-        emit = source.emitter(params, skey, int(samples), reference=reference)
+        cross = None
+        seg = source.emission_segments(jax.tree_util.tree_map(jax.lax.stop_gradient, source.values(params))) \
+            if moving else None  # fmt: skip
+        if seg is not None:  # the segments' visible crossings at the run's values: the emission layer's boundary rows
+            cross = _crossings(det, ops, seg, backend)
+        # ``crossings`` only to a source that declared emission segments: a source overriding ``emitter`` without it
+        # (``FunctionSource``, a user's own) keeps working
+        more = {} if cross is None else {"crossings": cross}
+        emit = source.emitter(params, skey, int(samples), reference=reference, **more)
         fields = runner.record_fields(model.local, bool(n_ev))
         # the run's memory (``lumen._memory``): every array it holds once per copy, a derivative's tangents and
-        # every jax.vmap member
+        # every jax.vmap member (``lumen.run.copies``); a launch's records by tallymap's statement of ``batch`` members
         batch = runner.batch_size(_Inputs(params, source, reference, seed, controls).slots)
-        copies = (1 + derivative) * batch
+        copies = runner.copies(_Inputs(params, source, reference, seed, controls).slots)
+        members = copies / (1 + derivative)  # a readout launch's cells are planned for one member and its one tangent
         plan = _memory.Plan.start(
             backend,
             kept=fill.cell_count(r) * ro.CELL_BYTES * copies,
-            least=_least_readout(r, derivative, backend) * batch,
+            least=_least_readout(r, derivative, backend) * members,
             slot_bytes=sum(np.dtype(dt).itemsize for _, dt in fields) * copies,
             records=lambda room: runner.records_room(room, fields, derivative, backend, batch),
             end=fill.histogram_cells([x.layout for x in layouts if x.group is not None]) * ro.CELL_BYTES * copies,
         )
         size = size0 if chunk is not None or probes else plan.photons(size0, _row_bytes(emit) * copies)
+        least_rows = 2 if cross is not None and source.cone else 1  # a sharp cone's rows come in pairs: never split
+        size += size % least_rows  # (an odd chunk's launches: one row more)
         emit_rows = lambda first, count: _active(emit(first, size), count)  # noqa: E731
         first_rows = emit_rows(0, min(size, int(samples)))  # emitted once: the checks read it, the first launch runs it
         if jax.core.is_concrete(first_rows.t):  # float32 times resolve the time nodes (``check_times``)
@@ -1017,7 +1092,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
 
         def add(acc, nonfinite, bad, t, ev_bad):  # one launch's readout, added into the run's cells
             held = sum(math.prod(x.shape) * x.dtype.itemsize for x in jax.tree_util.tree_leaves(t.records))
-            blocks = fill.plan(r, plan.readout(held * copies) / batch, derivative, backend)
+            blocks = fill.plan(r, plan.readout(held * copies) / members, derivative, backend)
             bad = bad + ev_bad
             nonfinite = nonfinite + jnp.asarray(t.overflow, jnp.int32)
             hist = None if acc is None else {k: acc.pop(k) for k in fill.readout(r).outputs()}
@@ -1057,11 +1132,11 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
                     continue
                 # (a wrapped count, need None, is a lower bound of 2 * slots: it keeps the halving's divisor positive)
                 appended = max(appended, 2 * slots) if need is None else appended
-                if chunk is not None or probes or size == 1:
+                if chunk is not None or probes or size == least_rows:
                     raise MemoryError(f"simulate: a launch of {size} photons appends {appended} deposit records, "
                                       f"over the {room} that fit the device beside the readout's cells: give a "
                                       f"smaller chunk ({why()})") from None  # fmt: skip
-                size = max(1, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
+                size = max(least_rows, min(size // 2, 1 << max(int(size * room / appended), 1).bit_length() - 1))
                 first_rows, cap = None, None
                 continue  # the same photons again, in launches of the size that fits
             first_rows = None
@@ -1119,7 +1194,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
 
     # the diffusion jump (``lumen.transport.fastpath``), unless a probe diagnostic sees every step: then the exact loop
     on = bool(_jump) and not probes
-    ran = "fast" if on else ("exact (diagnostics)" if probes else "exact")
+    ran = ["fast" if on else ("exact (diagnostics)" if probes else "exact")]
     read, _truth_rows, sizes = [controls], [None], [size0]
     arrivals, err, mean_t, health, groups, diag = _with_rule(run, inputs)
     health = health._replace(invalid=health.invalid + invalid)
@@ -1133,7 +1208,7 @@ def simulate(det, source, params=None, *, samples: int | None = None, seed: int,
         ("calibration", det.calibration),
         ("controls", tuple(zip(controls._fields, map(_recorded, read[0]), strict=True))),
         ("gate", gates),
-        ("speed", ran),
+        ("speed", ran[0]),
     )
     prov += (("parts", parts),) if (parts := _parts_record(det, on)) else ()
     prov += (("events", n_ev),) if n_ev else ()

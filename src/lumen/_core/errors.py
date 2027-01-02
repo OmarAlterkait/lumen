@@ -2,7 +2,8 @@
 
 
 class GradientNotAvailable(ValueError):  # noqa: N818 -- the documented error catalogue's name
-    """A derivative the method cannot give (docs/explanation/known-limits.md); public as ``lumen.sources``'s."""
+    """A derivative the method cannot give (docs/explanation/position-derivatives.md, "What is
+    refused, and why"); public as ``lumen.sources``'s."""
 
 
 class ModelError(ValueError):

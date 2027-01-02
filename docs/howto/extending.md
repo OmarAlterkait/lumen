@@ -6,9 +6,9 @@ parameter becomes a `Params` key, so `Params.set`, `jax.jvp`, calibrations and t
 lumen's own. You never edit the photon loop.
 
 Every code block below comes from `examples/extending.py`, and `tests/physics/test_extend.py` checks each one's
-derivatives, AD against finite differences, on the tutorial tank (`examples/data/example_tank.gdml`). A derivative
-that moves where the light starts (a position, a direction) is not available in this version: a tangent on one is
-refused (docs/explanation/known-limits.md).
+derivatives, AD against finite differences, on the tutorial tank (`examples/data/example_tank.gdml`). A source
+function's parameter that moves where the light starts (a position, a direction) has no derivative: a tangent on one is
+refused (docs/explanation/position-derivatives.md).
 
 ## 1. Change a value
 

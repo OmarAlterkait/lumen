@@ -34,8 +34,8 @@ print(light.arrivals.shape, float(light.arrivals.sum()))
 ```
 
 A spectrum instead of one wavelength: `spectrum=` a table of photon energies (eV) and intensities, as
-`lumen.Table(energy, value)`. The position has no derivative in this version: a tangent on
-`source/position` is refused ([known limits](../explanation/known-limits.md#derivatives-in-the-source-position)).
+`lumen.Table(energy, value)`. An isotropic point's position has a derivative; a beam's is
+refused ([derivatives in the source position](../explanation/position-derivatives.md)).
 
 ## Charged particles: `CherenkovSegment`, `ScintillationPoint`, `ScintillationSegment`
 
@@ -53,6 +53,26 @@ print(float(light.arrivals.sum()))
 `ScintillationPoint.of(params, material, position=, energy=)` and `ScintillationSegment` give the scintillation of an
 energy deposit (MeV), reading the material's yield, spectra and time constants from the detector's parameters; the
 toy tank's water does not scintillate, so they need a detector with a scintillator.
+
+A charge that slows down and stops in the medium is one `StoppingTrack`: its speed, cone angle and light change
+continuously along the track, and its length follows from its energy.
+
+```python
+from lumen.sources import RangeTable, StoppingTrack
+
+# a muon in water: kinetic energies (MeV) and stopping powers (MeV cm^2/g, PDG 2024)
+T = [20, 40, 60, 100, 200, 400, 600, 1000]
+dedx = [4.817, 3.192, 2.654, 2.256, 2.015, 1.988, 2.025, 2.099]
+table = RangeTable.of(T, dedx, density=1.0, mass=105.658)
+muon = StoppingTrack("Water", table, end=table.threshold(1.40), start=(0.0, 0.0, -1.0), direction=(0.0, 0.0, 1.0),
+                     energy=600.0, charge=-1.0)
+```
+
+`end` is the energy below which it gives no light (at the medium's largest index). A bent track gives `direction` one unit
+vector per piece, shape (N, 3): N straight pieces of equal length, one after the other. Bends inside a piece, range
+straggling and the light of secondary electrons are not in it. The positions of all these sources have derivatives, as have a
+Cherenkov source's direction, length and speed and a `StoppingTrack`'s energy ([derivatives in the source
+position](../explanation/position-derivatives.md)).
 
 ## A Geant4 step dump: `CherenkovSteps`, `ScintillationSteps`
 
@@ -89,7 +109,7 @@ print(float(light.arrivals.sum()))
 ```
 
 A tangent on their positions, directions or wavelengths moves where the light starts: `simulate` raises
-`GradientNotAvailable` (no source-position derivative in this version). Their weights can carry a derivative.
+`GradientNotAvailable` (a list declares no density its directions were drawn from). Their weights can carry a derivative.
 
 **Give the photons equal weights.** Every photon is followed with the same effort, so a list whose weights are spread
 spends most of it on photons that carry little light, and its noise is set by the few heavy ones. Resample such a list
